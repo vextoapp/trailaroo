@@ -70,6 +70,9 @@ export const trailFileSchema = z.object({
 });
 export type TrailFile = z.infer<typeof trailFileSchema>;
 
+/** When a trail was first seen: the UUIDv7 id's timestamp (its first 48 bits), in epoch milliseconds. */
+export const firstSeenMs = (id: string): number => Number.parseInt(id.replace(/-/g, "").slice(0, 12), 16);
+
 /** URL-safe slug from a trail name and its OSM id, e.g. "mt-ainslie-summit-1234". */
 export function slugify(name: string, osmId: number): string {
   const base = name

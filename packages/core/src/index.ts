@@ -1,6 +1,7 @@
 export * from "./config";
 export * from "./difficulty";
 export * from "./elevation";
+export * from "./explore";
 export * from "./features";
 export * from "./fire";
 export * from "./format";
