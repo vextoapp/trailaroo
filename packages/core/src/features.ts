@@ -129,7 +129,7 @@ export function middle(g: MappedFeature["geometry"]): Position {
 }
 
 /** Nearest approach between a feature and the route. Areas the route enters count as 0 m. */
-function nearest(f: MappedFeature, lines: Position[][], samples: { at: Position; distM: number }[]): { distM: number; atM: number } {
+function nearest(f: MappedFeature, lines: Position[][], samples: Sample[]): { distM: number; atM: number } {
   if (f.geometry.type === "area") {
     const polygons = f.geometry.polygons;
     const inside = samples.find((s) => inMultiPolygon(s.at, polygons));
@@ -140,23 +140,32 @@ function nearest(f: MappedFeature, lines: Position[][], samples: { at: Position;
     const r = nearestOnLines(v, lines);
     if (r.distM < best.distM) best = r;
   }
-  // A long straight river can cross the route far from any of its vertices: measure from the route to it too.
-  if (f.geometry.type === "lines") {
+  // A long straight river or shoreline can pass the route far from any of its vertices: measure from the route to it too.
+  const edges = f.geometry.type === "lines" ? f.geometry.lines : f.geometry.type === "area" ? f.geometry.polygons.flat() : undefined;
+  if (edges) {
     for (const s of samples) {
-      const d = nearestOnLines(s.at, f.geometry.lines).distM;
+      const d = nearestOnLines(s.at, edges).distM;
       if (d < best.distM) best = { distM: d, atM: Math.round(s.distM) };
     }
   }
   return best;
 }
 
+/** A route sample: where it is, its distance from the start, and how many metres of route it stands for. */
+type Sample = { at: Position; distM: number; weightM: number };
+
 /** Samples every 100 m along the whole route, with distance from the start across lines. */
-function routeSamples(lines: Position[][]): { at: Position; distM: number }[] {
+function routeSamples(lines: Position[][]): Sample[] {
   let offset = 0;
   return lines.flatMap((l) => {
-    const s = sampleLine(l, SAMPLE_STEP_M).map((x) => ({ at: x.at, distM: offset + x.distM }));
-    offset += s.at(-1)?.distM ?? 0;
-    return s;
+    const s = sampleLine(l, SAMPLE_STEP_M);
+    const out = s.map((x, i) => ({
+      at: x.at,
+      distM: offset + x.distM,
+      weightM: ((s[i + 1]?.distM ?? x.distM) - (s[i - 1]?.distM ?? x.distM)) / 2,
+    }));
+    offset = out.at(-1)?.distM ?? offset;
+    return out;
   });
 }
 
@@ -181,11 +190,12 @@ export function nearbyTags(lines: Position[][], start: Position, features: Mappe
     const r = nearest(f, lines, samples);
     if (r.distM <= TAG_RADIUS_M) offer(tag, { kind: "nearby", feature: featureLabel(f.tags), ...r, osm: f.osm });
   }
-  if (forests.length && samples.length) {
+  const totalM = samples.reduce((t, s) => t + s.weightM, 0);
+  if (forests.length && totalM > 0) {
     const inside = samples.filter((s) => forests.some((f) => f.geometry.type === "area" && inMultiPolygon(s.at, f.geometry.polygons)));
-    const share = Math.round((inside.length / samples.length) * 100) / 100;
+    const share = inside.reduce((t, s) => t + s.weightM, 0) / totalM; // by distance, so short bits of line don't count extra
     const label = featureLabel(forests[0]?.tags ?? {});
-    if (share >= FOREST_MIN_SHARE) offer("forest", { kind: "inside", feature: label, share });
+    if (share >= FOREST_MIN_SHARE) offer("forest", { kind: "inside", feature: label, share: Math.round(share * 100) / 100 });
   }
   return [...best].map(([tag, evidence]) => ({ tag, evidence }));
 }

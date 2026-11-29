@@ -166,3 +166,27 @@ describe("pickSights", () => {
     expect(got.map((s) => [s.name, s.distM])).toEqual([["Falls", 120], ["Peak", 250], ["Lookout A", 20], ["Ruin", 30], ["Lookout B", 60], ["Lookout C", 70]]);
   });
 });
+
+describe("nearbyTags (review fixes)", () => {
+  const ev = (tags: TrailTag[], tag: string) => tags.find((t) => t.tag === tag)?.evidence;
+  const east = (m: number): Position => [149 + m * LON_M, -35];
+  it("measures distance along the route correctly past the second line", () => {
+    const three: Position[][] = [[east(0), east(1000)], [east(1000), east(2000)], [east(2000), east(3000)]];
+    const at = (n: number): Position => [149 + 2300 * LON_M, -35 + n * M];
+    const river: MappedFeature = { tags: { waterway: "river" }, osm: "w9", geometry: { type: "lines", lines: [[at(-1000), at(1000)]] } };
+    const got = ev(nearbyTags(three, three[0]?.[0] as Position, [river]), "river");
+    if (got?.kind !== "nearby") throw new Error("expected nearby");
+    expect(Math.abs(got.atM - 2300)).toBeLessThanOrEqual(100);
+  });
+  it("finds a lake whose shore runs alongside the route, far from any corner", () => {
+    const got = ev(nearbyTags(route, start, [box({ natural: "water", water: "lake" }, -1000, 2000, 150, 1500)]), "lake");
+    expect(got).toMatchObject({ kind: "nearby", feature: "water=lake" });
+    if (got?.kind !== "nearby") throw new Error("expected nearby");
+    expect(Math.abs(got.distM - 150)).toBeLessThanOrEqual(5);
+  });
+  it("weights forest by distance: three 1 m bits inside a wood don't make a 1 km trail a forest walk", () => {
+    const bit = (m: number): Position[] => [[149.03 + m * LON_M, -35], [149.03 + (m + 1) * LON_M, -35]];
+    const lines = [...route, bit(0), bit(10), bit(20)];
+    expect(nearbyTags(lines, start, [box({ natural: "wood" }, 2600, 2800, -50, 50)])).toEqual([]);
+  });
+});

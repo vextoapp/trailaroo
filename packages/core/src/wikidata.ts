@@ -21,9 +21,10 @@ function tidy(text: string): string {
 /** English descriptions by Q-id from a Wikidata `wbgetentities` response (CC0). Items without one are left out. */
 export function descriptionsFrom(body: unknown): Map<string, string> {
   const out = new Map<string, string>();
-  for (const e of Object.values(bodySchema.parse(body).entities)) {
+  // Keyed by the id asked for: a redirected item answers under that key with its new id inside.
+  for (const [id, e] of Object.entries(bodySchema.parse(body).entities)) {
     const en = e.descriptions?.en?.value?.trim();
-    if (e.missing === undefined && en) out.set(e.id, tidy(en));
+    if (e.missing === undefined && en) out.set(id, tidy(en));
   }
   return out;
 }

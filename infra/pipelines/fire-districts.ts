@@ -89,7 +89,8 @@ async function main() {
   for (const trail of file.trails) {
     const [w, s, e, n] = trail.bbox;
     const near = areas.filter((a) => a.bbox[0] <= e && a.bbox[2] >= w && a.bbox[1] <= n && a.bbox[3] >= s);
-    const samples = trail.lines.flatMap((l) => sampleLine(l, STEP_M).map((x) => x.at));
+    // Every mapped vertex as well as every 100 m, so a short crossing of a district's corner still counts.
+    const samples = trail.lines.flatMap((l) => [...l, ...sampleLine(l, STEP_M).map((x) => x.at)]);
     const found = districtsFor(samples, near);
     if (found.length) trail.fireDistricts = found;
     else { delete trail.fireDistricts; without.push(trail.name); }

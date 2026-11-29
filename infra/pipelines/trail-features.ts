@@ -19,7 +19,7 @@ const EXPORT = ".data/features.geojsonseq";
 /** Features further than this from a trail's bounding box can't matter (the largest radius is 300 m). */
 const BUFFER_DEG = 0.005;
 const FILTERS = [
-  "n/amenity=drinking_water,toilets,shelter",
+  "nwr/amenity=drinking_water,toilets,shelter",
   "n/man_made=water_tap",
   "nwr/amenity=parking",
   "nwr/tourism=viewpoint",

@@ -147,6 +147,7 @@ function rejectReason(info: ImageInfo): string | null {
   if (!stripHtml(meta(info, "Artist")) && !/^(pd|cc0)$/i.test(meta(info, "License"))) return "no named author";
   if (info.width < MIN_WIDTH) return "too small";
   if (info.width <= info.height) return "not landscape";
+  if (!photoPosition(meta(info, "GPSLatitude"), meta(info, "GPSLongitude"))) return "no GPS";
   return null;
 }
 
@@ -161,7 +162,7 @@ function attribution(title: string, info: ImageInfo) {
   };
 }
 
-/** Where the photo was taken, from its Commons GPS metadata. Every candidate came from a geosearch, so a pick without one is an error. */
+/** Where the photo was taken, from its Commons GPS metadata (rejectReason has already turned away photos without it). */
 function photoAt(title: string, info: ImageInfo): [number, number] {
   const at = photoPosition(meta(info, "GPSLatitude"), meta(info, "GPSLongitude"));
   if (!at) throw new Error(`${title} has no coordinates on Commons`);

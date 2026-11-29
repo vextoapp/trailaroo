@@ -25,3 +25,10 @@ describe("descriptionsFrom", () => {
   });
   it("throws on a body it doesn't recognise", () => expect(() => descriptionsFrom({ error: { code: "x", info: "y" } })).toThrow());
 });
+
+describe("descriptionsFrom (redirects)", () => {
+  it("keeps a redirected item's description under the Q-id that was asked for", () => {
+    const body = { entities: { Q100: { id: "Q200", descriptions: { en: { language: "en", value: "lake in New South Wales" } } } } };
+    expect(descriptionsFrom(body)).toEqual(new Map([["Q100", "Lake in New South Wales"]]));
+  });
+});
