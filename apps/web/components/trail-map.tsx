@@ -37,6 +37,13 @@ const startsFC = (trails: readonly MapTrail[]): FeatureCollection => ({
 const inSlugs = (trails: readonly MapTrail[]): ExpressionSpecification => ["in", ["get", "slug"], ["literal", trails.map((x) => x.slug)]];
 const isSlug = (slug: string | null): ExpressionSpecification => ["==", ["get", "slug"], slug ?? ""];
 
+/** Puts Explore's list on the map: start pins, route lines, and the count on the canvas. */
+function showTrails(map: maplibregl.Map, node: HTMLElement, trails: readonly MapTrail[]): void {
+  map.getSource<maplibregl.GeoJSONSource>("starts")?.setData(startsFC(trails));
+  for (const id of ["trail-casing", "trail-line"]) map.setFilter(id, inSlugs(trails));
+  node.dataset.trailCount = String(trails.length);
+}
+
 let protocolAdded = false;
 function ensureProtocol() {
   if (protocolAdded) return;
@@ -189,14 +196,16 @@ export default function TrailMap(props: Props) {
       node.addEventListener("keydown", input, { signal });
       let byPerson = false;
       map.on("movestart", () => { byPerson = pointerDown || performance.now() - lastInput < 300; });
-      map.on("moveend", () => {
+      const markCenter = () => {
         const c = map.getCenter();
         node.dataset.center = `${c.lng.toFixed(4)},${c.lat.toFixed(4)}`;
+      };
+      map.on("moveend", () => {
+        markCenter();
         if (byPerson) setAreaButton(true);
         byPerson = false;
       });
-      const c = map.getCenter();
-      node.dataset.center = `${c.lng.toFixed(4)},${c.lat.toFixed(4)}`;
+      markCenter();
     }
 
     // The elevation profile moves a dot along the route (components/elevation-profile.tsx).
@@ -235,21 +244,14 @@ export default function TrailMap(props: Props) {
     if (!trails) return;
     explore.current = { ...explore.current, trails };
     const map = mapRef.current;
-    if (!map || !el.current) return;
-    const source = map.getSource<maplibregl.GeoJSONSource>("starts");
-    if (!source) return;
-    source.setData(startsFC(trails));
-    for (const id of ["trail-casing", "trail-line"]) map.setFilter(id, inSlugs(trails));
-    el.current.dataset.trailCount = String(trails.length);
+    if (!map || !el.current || !map.getSource("starts")) return;
+    showTrails(map, el.current, trails);
   }, [trails]);
   // The style may still be loading when the first filtered list arrives; apply it once it's there.
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !el.current || props.mode !== "all") return;
-    const now = explore.current.trails;
-    map.getSource<maplibregl.GeoJSONSource>("starts")?.setData(startsFC(now));
-    for (const id of ["trail-casing", "trail-line"]) map.setFilter(id, inSlugs(now));
-    el.current.dataset.trailCount = String(now.length);
+    showTrails(map, el.current, explore.current.trails);
   }, [ready, props.mode]);
 
   // Explore: a newly chosen location moves the map there.

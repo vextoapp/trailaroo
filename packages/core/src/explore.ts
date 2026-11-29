@@ -101,7 +101,7 @@ export function matches(t: ExploreTrail, f: Filters, from: Position): boolean {
 /** Trails missing the value a sort needs go last. */
 const last = (v: number | undefined, dir: 1 | -1) => (v === undefined ? Number.POSITIVE_INFINITY : dir * v);
 
-export function sortTrails(list: readonly ExploreTrail[], sort: Sort, from: Position, scores?: Map<string, number>): ExploreTrail[] {
+export function sortTrails<T extends ExploreTrail>(list: readonly T[], sort: Sort, from: Position, scores?: Map<string, number>): T[] {
   const away = new Map(list.map((t) => [t.slug, distanceM(from, t.start)]));
   const closest = (a: ExploreTrail, b: ExploreTrail) => (away.get(a.slug) ?? 0) - (away.get(b.slug) ?? 0);
   const by: Record<Sort, (a: ExploreTrail, b: ExploreTrail) => number> = {

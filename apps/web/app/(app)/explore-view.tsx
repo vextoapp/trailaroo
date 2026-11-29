@@ -68,6 +68,13 @@ function ChipRow<K extends string>({ label, any, value, options, onChange, rende
   );
 }
 
+/** The sort in use: "Most relevant" only while searching, and the default while searching. */
+function effectiveSort(choice: Sort | undefined, searching: boolean): Sort {
+  if (choice === "relevant" && !searching) return "closest";
+  if (choice) return choice;
+  return searching ? "relevant" : "closest";
+}
+
 export function ExploreView({ cards }: { cards: ExploreCard[] }) {
   const [view, setView] = useState<View>("list");
   const [q, setQ] = useState("");
@@ -134,7 +141,7 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
     return () => mq.removeEventListener("change", update);
   }, []);
   const query = useDeferredValue(q.trim());
-  const sort: Sort = sortChoice === "relevant" && !query ? "closest" : (sortChoice ?? (query ? "relevant" : "closest"));
+  const sort = effectiveSort(sortChoice, query !== "");
 
   // Search, filters, sort and view live in the URL (?q=…&feat=waterfall&view=map) so a filtered list can be shared.
   // The chosen location never does: it stays on the device.
@@ -167,11 +174,11 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
     const scores = query ? new Map(rank(query, searchItems, from, cards.length).map((r) => [r.item.value, r.score])) : undefined;
     const inArea = ({ start: [lon, lat] }: ExploreCard) => !area || (lon >= area[0] && lon <= area[2] && lat >= area[1] && lat <= area[3]);
     const kept = cards.filter((c) => (!scores || scores.has(c.slug)) && matches(c, filters, from) && inArea(c));
-    return sortTrails(kept, sort, from, scores) as ExploreCard[];
+    return sortTrails(kept, sort, from, scores);
   }, [cards, searchItems, query, filters, sort, from, area]);
   const mapTrails = useMemo(() => shown.map(({ slug, start }) => ({ slug, start })), [shown]);
-  const anyFilter = filters.fam || filters.diff || filters.len || filters.climb || activeCount(filters) > 0 || area;
   const sheetCount = activeCount(filters);
+  const anyFilter = filters.fam || filters.diff || filters.len || filters.climb || sheetCount > 0 || area;
   const count = shown.length === 1 ? t("explore.countOne") : t("explore.count", { count: shown.length });
   const [osmCreditBefore, osmCreditAfter] = t("credit.osm").split("{osm}");
   const [capadBefore, capadAfter] = t("credit.capad").split("{capad}");
