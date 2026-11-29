@@ -6,7 +6,7 @@
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import type { Position } from "../../packages/core/src/geo";
+import { bbox, type Position } from "../../packages/core/src/geo";
 import { ACTIVE_REGION } from "../../packages/core/src/regions";
 import { parkName } from "../../packages/core/src/trail";
 
@@ -36,9 +36,7 @@ export async function loadParks(): Promise<Park[]> {
     const p = f.properties;
     if (!states.has(p.STATE) || p.GOVERNANCE === "P" || p.TYPE === "Wilderness Zone") continue;
     const polygons = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
-    let w = 180, s = 90, e = -180, n = -90;
-    for (const [x, y] of polygons.flat(2)) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); }
-    parks.push({ name: parkName(p.NAME, p.TYPE), polygons, bbox: [w, s, e, n] });
+    parks.push({ name: parkName(p.NAME, p.TYPE), polygons, bbox: bbox(polygons.flat()) });
   }
   return parks;
 }

@@ -7,7 +7,8 @@
 import { execFileSync } from "node:child_process";
 import { createReadStream, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { featureTag, type MappedFeature, mergeTags, nearbyTags, parseFeatureLine, poiKind, poisFor, sightKind, sightsFor } from "../../packages/core/src/features";
+import { featureTag, type MappedFeature, mergeTags, nearbyTags, parseFeatureLine, poiKind, poisFor, sightKind, sightsFor, vertices } from "../../packages/core/src/features";
+import { bbox } from "../../packages/core/src/geo";
 import { ACTIVE_REGION } from "../../packages/core/src/regions";
 import { trailFileSchema } from "../../packages/core/src/trail";
 
@@ -32,13 +33,6 @@ const FILTERS = [
 
 type Box = [number, number, number, number];
 const overlaps = (a: Box, b: Box) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
-function boxOf(f: MappedFeature): Box {
-  const g = f.geometry;
-  const pts = g.type === "point" ? [g.at] : g.type === "lines" ? g.lines.flat() : g.polygons.flat(2);
-  let w = 180, s = 90, e = -180, n = -90;
-  for (const [x, y] of pts) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); }
-  return [w, s, e, n];
-}
 const relevant = (t: Record<string, string>) => !!(poiKind(t) || sightKind(t) || featureTag(t) || t.leisure === "playground");
 
 async function main() {
@@ -54,7 +48,7 @@ async function main() {
   for await (const line of createInterface({ input: createReadStream(EXPORT) })) {
     const f = parseFeatureLine(line);
     if (!f || !relevant(f.tags)) continue;
-    const box = boxOf(f);
+    const box = bbox([vertices(f.geometry)]);
     if (boxes.some((b) => overlaps(b, box))) near.push({ f, box });
   }
   console.log(`${near.length} mapped features near trails.`);

@@ -9,7 +9,7 @@ import { createReadStream, readFileSync, statSync, writeFileSync } from "node:fs
 import { createInterface } from "node:readline";
 import { gzipSync } from "node:zlib";
 import { z } from "zod";
-import { parseFeatureLine } from "../../packages/core/src/features";
+import { middle, parseFeatureLine } from "../../packages/core/src/features";
 import { inMultiPolygon, type Position } from "../../packages/core/src/geo";
 import { dedupePlaces, type Place, type PlaceKind, placeFileSchema, placeKind } from "../../packages/core/src/places";
 import { ACTIVE_REGION } from "../../packages/core/src/regions";
@@ -27,6 +27,7 @@ const MAX_GZIP_BYTES = 200 * 1024;
 const round5 = (v: number) => Math.round(v * 1e5) / 1e5;
 const KIND_ORDER: readonly PlaceKind[] = ["place", "park", "peak", "lake", "waterfall", "lookout"];
 
+const multiPolygonSchema = z.array(z.array(z.array(z.tuple([z.number(), z.number()]))));
 const statesSchema = z.object({
   features: z.array(z.object({ properties: z.object({ name: z.string().optional(), admin_level: z.string().optional() }), geometry: z.object({ type: z.string(), coordinates: z.unknown() }) })),
 });
@@ -34,7 +35,7 @@ function regionShapes(): Position[][][][] {
   return statesSchema
     .parse(JSON.parse(readFileSync(STATES, "utf8")))
     .features.filter((f) => f.properties.admin_level === "4" && ACTIVE_REGION.states.includes(f.properties.name ?? "") && f.geometry.type === "MultiPolygon")
-    .map((f) => f.geometry.coordinates as Position[][][]);
+    .map((f) => multiPolygonSchema.parse(f.geometry.coordinates));
 }
 
 async function main() {
@@ -48,13 +49,9 @@ async function main() {
     const f = parseFeatureLine(line);
     const kind = f && placeKind(f.tags);
     if (!f || !kind) continue;
-    const g = f.geometry;
     // Towns and suburbs are mapped as a node and often again as a boundary area; the node is the place itself.
-    if (kind === "place" && g.type !== "point") continue;
-    // A point, or the middle of an area's outline (closing point left out). Lines (e.g. a mapped waterfall edge) use their vertices.
-    const pts = g.type === "point" ? [g.at] : g.type === "lines" ? g.lines.flat() : (g.polygons[0]?.[0] ?? []).slice(0, -1);
-    if (!pts.length) continue;
-    const at: Position = [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+    if (kind === "place" && f.geometry.type !== "point") continue;
+    const at = middle(f.geometry);
     if (inRegion(at)) osm.push([(f.tags.name as string).trim(), kind, round5(at[0]), round5(at[1])]);
   }
 

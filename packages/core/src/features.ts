@@ -52,14 +52,17 @@ export function parseFeatureLine(line: string): MappedFeature | undefined {
   const text = (line.startsWith("\u001e") ? line.slice(1) : line).trim();
   if (!text) return undefined;
   const f = exportedSchema.parse(JSON.parse(text));
-  const g = f.geometry;
-  const geometry: MappedFeature["geometry"] =
-    g.type === "Point" ? { type: "point", at: g.coordinates }
-    : g.type === "LineString" ? { type: "lines", lines: [g.coordinates] }
-    : g.type === "MultiLineString" ? { type: "lines", lines: g.coordinates }
-    : g.type === "Polygon" ? { type: "area", polygons: [g.coordinates] }
-    : { type: "area", polygons: g.coordinates };
-  return { tags: f.properties, osm: osmId(f.id), geometry };
+  return { tags: f.properties, osm: osmId(f.id), geometry: toGeometry(f.geometry) };
+}
+
+function toGeometry(g: z.infer<typeof exportedSchema>["geometry"]): MappedFeature["geometry"] {
+  switch (g.type) {
+    case "Point": return { type: "point", at: g.coordinates };
+    case "LineString": return { type: "lines", lines: [g.coordinates] };
+    case "MultiLineString": return { type: "lines", lines: g.coordinates };
+    case "Polygon": return { type: "area", polygons: [g.coordinates] };
+    case "MultiPolygon": return { type: "area", polygons: g.coordinates };
+  }
 }
 
 export const poiKindSchema = z.enum(["water", "toilets", "parking", "shelter", "viewpoint"]);
@@ -109,13 +112,18 @@ function featureLabel(t: Tags): string {
   return `historic=${t.historic}`;
 }
 
-const vertices = (g: MappedFeature["geometry"]): Position[] =>
-  g.type === "point" ? [g.at] : g.type === "lines" ? g.lines.flat() : g.polygons.flatMap((p) => p[0] ?? []);
+/** A feature's points: the point itself, its lines' vertices, or its polygons' outer rings. */
+export function vertices(g: MappedFeature["geometry"]): Position[] {
+  switch (g.type) {
+    case "point": return [g.at];
+    case "lines": return g.lines.flat();
+    case "area": return g.polygons.flatMap((p) => p[0] ?? []);
+  }
+}
 
-/** Where a feature sits: the point itself, or the average of its outline. */
-function middle(g: MappedFeature["geometry"]): Position {
-  const ring = g.type === "area" ? (g.polygons[0]?.[0] ?? []) : [];
-  const pts = g.type === "point" ? [g.at] : g.type === "lines" ? g.lines.flat() : ring.slice(0, -1); // a ring repeats its first point
+/** Where a feature sits: the point itself, the average of its line vertices, or of its first outline. */
+export function middle(g: MappedFeature["geometry"]): Position {
+  const pts = g.type === "area" ? (g.polygons[0]?.[0] ?? []).slice(0, -1) : vertices(g); // a ring repeats its first point
   const n = Math.max(1, pts.length);
   return [pts.reduce((s, p) => s + p[0], 0) / n, pts.reduce((s, p) => s + p[1], 0) / n];
 }
@@ -228,7 +236,8 @@ export function sightsFor(lines: Position[][], features: MappedFeature[]): Sight
     if (!kind) continue;
     const at = middle(f.geometry);
     const r = nearestOnLines(at, lines);
-    const wikidata = /^Q\d+$/.test(f.tags.wikidata ?? "") ? { wikidata: f.tags.wikidata as string } : {};
+    const qid = f.tags.wikidata;
+    const wikidata = qid && /^Q\d+$/.test(qid) ? { wikidata: qid } : {};
     out.push({ kind, name: (f.tags.name as string).trim(), at: [round6(at[0]), round6(at[1])], ...r, osm: f.osm, ...wikidata });
   }
   return pickSights(out);

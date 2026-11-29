@@ -10,7 +10,7 @@ import { createInterface } from "node:readline";
 import { z } from "zod";
 import { sampleLine } from "../../packages/core/src/elevation";
 import { councilKey, districtsFor, districtsForCouncil, FIRE_DISTRICT_COUNCILS, type FireDistrict } from "../../packages/core/src/fire";
-import type { Position } from "../../packages/core/src/geo";
+import { bbox, type Position } from "../../packages/core/src/geo";
 import { ACTIVE_REGION } from "../../packages/core/src/regions";
 import { trailFileSchema } from "../../packages/core/src/trail";
 
@@ -32,11 +32,6 @@ const featureSchema = z.object({ properties: z.record(z.string(), z.unknown()), 
 const polygonsOf = (g: z.infer<typeof geometrySchema>): Position[][][] => (g.type === "Polygon" ? [g.coordinates] : g.coordinates);
 
 type Area = { name: FireDistrict; polygons: Position[][][]; bbox: [number, number, number, number] };
-const boxOf = (polygons: Position[][][]): Area["bbox"] => {
-  let w = 180, s = 90, e = -180, n = -90;
-  for (const [x, y] of polygons.flat(2)) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); }
-  return [w, s, e, n];
-};
 
 /** Warns when the live feed's districts or councils differ from the snapshot; fails only on a real difference. */
 async function checkFeed() {
@@ -75,16 +70,16 @@ async function loadAreas(): Promise<Area[]> {
     if (!districts.length) continue;
     matched.add(councilKey(name));
     const polygons = polygonsOf(f.geometry);
-    for (const d of districts) areas.push({ name: d, polygons, bbox: boxOf(polygons) });
+    for (const d of districts) areas.push({ name: d, polygons, bbox: bbox(polygons.flat()) });
   }
-  const missing = Object.values(FIRE_DISTRICT_COUNCILS).flat().filter((c: string) => !NO_AREA.has(c) && !matched.has(c));
+  const missing = Object.values(FIRE_DISTRICT_COUNCILS).flat().filter((c) => !NO_AREA.has(c) && !matched.has(c));
   if (missing.length) throw new Error(`No OpenStreetMap council area for: ${missing.join(", ")}. Add an alias in packages/core/src/fire.ts.`);
 
   const states = z.object({ features: z.array(featureSchema) }).parse(JSON.parse(readFileSync(STATES, "utf8")));
   const act = states.features.find((f) => f.properties.admin_level === "4" && f.properties.name === "Australian Capital Territory");
   if (!act) throw new Error(`No ACT border in ${STATES}`);
   const actPolygons = polygonsOf(act.geometry);
-  areas.push({ name: "ACT", polygons: actPolygons, bbox: boxOf(actPolygons) });
+  areas.push({ name: "ACT", polygons: actPolygons, bbox: bbox(actPolygons.flat()) });
   return areas;
 }
 
@@ -98,7 +93,7 @@ async function main() {
     const near = areas.filter((a) => a.bbox[0] <= e && a.bbox[2] >= w && a.bbox[1] <= n && a.bbox[3] >= s);
     const samples = trail.lines.flatMap((l) => sampleLine(l, STEP_M).map((x) => x.at));
     const found = districtsFor(samples, near);
-    if (found.length) trail.fireDistricts = found as [FireDistrict, ...FireDistrict[]];
+    if (found.length) trail.fireDistricts = found;
     else { delete trail.fireDistricts; without.push(trail.name); }
   }
   writeFileSync(FILE, `${JSON.stringify(trailFileSchema.parse(file))}\n`);
