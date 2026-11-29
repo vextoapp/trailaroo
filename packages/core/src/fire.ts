@@ -1,0 +1,73 @@
+import { inMultiPolygon, type Position } from "./geo";
+
+/**
+ * Fire weather districts as the NSW RFS fire danger feed (rfs.nsw.gov.au/feeds/fdrToban.xml, CC BY 3.0 AU)
+ * defines them: each one is a list of councils. Snapshot of 29 Nov 2026; `pnpm data:trails` checks it against
+ * the live feed. "ACT" is the whole territory, rated by the ACT Emergency Services Agency.
+ * The conditions worker (M2 plan 5) matches ratings to trails on these exact names.
+ */
+export const FIRE_DISTRICT_COUNCILS = {
+  "Far North Coast": ["Ballina", "Byron", "Clarence Valley", "Kyogle", "Lismore", "Richmond Valley", "Tweed"],
+  "North Coast": ["Bellingen", "Coffs Harbour", "Port Macquarie-Hastings", "Kempsey", "Nambucca", "Mid-Coast"],
+  "Greater Hunter": ["Cessnock", "Dungog", "Lake Macquarie", "Maitland", "Muswellbrook", "Newcastle", "Port Stephens", "Singleton", "Upper Hunter"],
+  "Greater Sydney Region": ["The Hills", "Blacktown", "Blue Mountains", "Burwood", "Camden", "Campbelltown", "Canada Bay", "Fairfield", "Hawkesbury", "Hornsby", "Hunters Hill", "Kogarah", "Ku-ring-gai", "Lane Cove", "Liverpool", "Mosman", "North Sydney", "Parramatta", "Penrith", "Randwick", "Ryde", "Strathfield", "Sutherland", "Sydney", "Waverley", "Willoughby", "Woollahra", "Bayside", "Canterbury-Bankstown", "Central Coast", "Cumberland", "Georges River", "Inner West", "Northern Beaches"],
+  "Illawarra/Shoalhaven": ["Kiama", "Shellharbour", "Shoalhaven", "Wingecarribee", "Wollondilly", "Wollongong"],
+  "Far South Coast": ["Bega Valley", "Eurobodalla"],
+  "Monaro Alpine": ["Snowy Monaro"],
+  "ACT": [],
+  "Southern Ranges": ["Goulburn Mulwaree", "Upper Lachlan", "Yass Valley", "Queanbeyan-Palerang"],
+  "Central Ranges": ["Bathurst", "Blayney", "Cabonne", "Cowra", "Lithgow", "Mid-Western", "Oberon", "Orange"],
+  "New England": ["Glen Innes Severn", "Tenterfield", "Uralla", "Walcha", "Armidale"],
+  "Northern Slopes": ["Gunnedah", "Gwydir", "Inverell", "Liverpool Plains", "Tamworth"],
+  "North Western": ["Moree Plains", "Narrabri", "Walgett", "Warrumbungle"],
+  "Upper Central West Plains": ["Bogan", "Coonamble", "Gilgandra", "Warren"],
+  "Lower Central West Plains": ["Bland", "Forbes", "Lachlan", "Narromine", "Parkes", "Temora", "Weddin", "Dubbo"],
+  "Southern Slopes": ["Cootamundra-Gundagai", "Hilltops", "Snowy Valleys"],
+  "Eastern Riverina": ["Albury", "Coolamon", "Greater Hume", "Junee", "Lockhart", "Wagga Wagga"],
+  "Southern Riverina": ["Berrigan", "Edward River", "Federation", "Murray River", "Southern parts of Murrumbidgee"],
+  "Northern Riverina": ["Carrathool", "Griffith", "Hay", "Leeton", "Narrandera", "Northern parts of Murrumbidgee"],
+  "South Western": ["Balranald", "Wentworth"],
+  "Far Western": ["Bourke", "Brewarrina", "Broken Hill", "Central Darling", "Cobar"],
+} as const satisfies Record<string, readonly string[]>;
+
+export type FireDistrict = keyof typeof FIRE_DISTRICT_COUNCILS;
+export const FIRE_DISTRICTS = Object.keys(FIRE_DISTRICT_COUNCILS) as [FireDistrict, ...FireDistrict[]];
+
+/** OSM council names whose short form differs from the feed's, or that the feed splits or leaves out. */
+const ALIASES: Record<string, readonly FireDistrict[]> = {
+  "Nambucca Valley": ["North Coast"],
+  // The feed lists "Northern parts of" and "Southern parts of" Murrumbidgee; we can't tell which, so both.
+  Murrumbidgee: ["Northern Riverina", "Southern Riverina"],
+  "Unincorporated Far West Area": ["Far Western"],
+};
+
+const byCouncil = new Map<string, FireDistrict>(
+  Object.entries(FIRE_DISTRICT_COUNCILS).flatMap(([d, councils]) => councils.map((c) => [c, d as FireDistrict] as const)),
+);
+
+/** "The Council of the Shire of Hornsby" → "Hornsby", "Blue Mountains City Council" → "Blue Mountains". */
+export function councilKey(osmName: string): string {
+  return osmName
+    .trim()
+    .replace(/^(The )?Council of the (City|Municipality|Shire) of /, "")
+    .replace(/^City of /, "")
+    .replace(/ (City|Shire|Regional|Municipal)? ?Council$/, "")
+    .replace(/ Shire$/, "")
+    .trim();
+}
+
+/** The fire weather districts an OSM council (admin_level=6) belongs to; empty outside NSW. */
+export function districtsForCouncil(osmName: string): FireDistrict[] {
+  const key = councilKey(osmName);
+  const alias = ALIASES[osmName] ?? ALIASES[key];
+  if (alias) return [...alias];
+  const d = byCouncil.get(key);
+  return d ? [d] : [];
+}
+
+/** Every district any of the sample points falls in, sorted. A trail crossing a border gets both. */
+export function districtsFor<T extends string>(samples: Position[], districts: { name: T; polygons: Position[][][] }[]): T[] {
+  const found = new Set<T>();
+  for (const d of districts) if (samples.some((p) => inMultiPolygon(p, d.polygons))) found.add(d.name);
+  return [...found].sort();
+}

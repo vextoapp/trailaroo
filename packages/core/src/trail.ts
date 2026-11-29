@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FIRE_DISTRICTS } from "./fire";
 import { trailTagSchema } from "./suitability";
 import { surfaceRunSchema } from "./surface";
 
@@ -45,6 +46,8 @@ export const trailSchema = z.object({
   stats: statsSchema.optional(),
   /** The protected area most of the route runs through (CAPAD 2024, CC BY 4.0). */
   park: z.string().optional(),
+  /** NSW RFS fire weather districts (or "ACT") the route runs through; the app shows the worst rating. */
+  fireDistricts: z.array(z.enum(FIRE_DISTRICTS)).min(1).optional(),
   /** Surface along the full-resolution route, metres from the start (OSM way `surface`, else the route's). */
   surface: z.array(surfaceRunSchema).min(1).optional(),
   /** Feature and suitability tags, each with its evidence. Absent means unknown, never "no". */
