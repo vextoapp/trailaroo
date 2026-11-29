@@ -1,7 +1,8 @@
 name: Trail data refresh
 # Rebuilds packages/core/data/trails.json from the latest OpenStreetMap extract every night and opens
 # (or updates) a PR when trails change, so a person reviews every data change. A failed run opens an
-# issue. Free for public repos; downloads about 1 GB from Geofabrik a night, CAPAD and terrain are cached.
+# issue. Free for public repos; downloads about 1 GB from Geofabrik a night, CAPAD, terrain and Wikidata answers are
+# cached. Also reads the small NSW RFS fire danger feed to check the fire weather district list.
 on:
   workflow_dispatch:
   schedule:
@@ -24,6 +25,7 @@ defaults:
 env:
   BRANCH: data/nightly-refresh
   TRAILS: packages/core/data/trails.json
+  PLACES: packages/core/data/places.json
   MAX_DROP: "0.1" # fail if more than 10% of yesterday's trails vanish in one night: that's a broken extract, not real edits
 
 jobs:
@@ -56,12 +58,19 @@ jobs:
           path: .data/terrain
           key: terrain-${{ github.run_id }}
           restore-keys: terrain-
+      - name: Cache Wikidata descriptions
+        uses: actions/cache@v4
+        with:
+          path: .data/wikidata.json
+          key: wikidata-${{ github.run_id }}
+          restore-keys: wikidata-
       - name: Download OpenStreetMap extract
         # -R keeps Geofabrik's timestamp, which becomes the file's importedAt.
         run: curl -sSfL -R https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf -o .data/australia-latest.osm.pbf
       - name: Rebuild trails
         run: |
           cp "$TRAILS" .data/trails-before.json
+          cp "$PLACES" .data/places-before.json
           pnpm data:trails | tee .data/trails.log
       - name: Check the rebuild
         run: |
@@ -80,9 +89,10 @@ jobs:
         run: |
           # The import date changes every night; only a change to the trails themselves is worth a PR.
           # With nothing left to change, the PR step below closes any open data PR, which is now out of date.
-          if [ "$(jq -c 'del(.importedAt)' .data/trails-before.json)" = "$(jq -c 'del(.importedAt)' "$TRAILS")" ]; then
+          if [ "$(jq -c 'del(.importedAt)' .data/trails-before.json)" = "$(jq -c 'del(.importedAt)' "$TRAILS")" ] &&
+             [ "$(jq -c 'del(.builtAt)' .data/places-before.json)" = "$(jq -c 'del(.builtAt)' "$PLACES")" ]; then
             echo "No trail changes."
-            git checkout -- "$TRAILS" packages/core/data/trail-ids.json
+            git checkout -- "$TRAILS" "$PLACES" packages/core/data/trail-ids.json
             echo "No trail changes since this PR was opened; closing it." > .data/pr-body.md
             exit 0
           fi
@@ -96,7 +106,9 @@ jobs:
             "### Removed\n" + names([$A | keys[] | select($B[.] == null)]; $A) + "\n",
             "### Changed\n" + names([$B | keys[] | select($A[.] != null and $A[.] != $B[.])]; $B) + "\n"
           ' > .data/pr-body.md
+          echo "**Places (search list):** $(jq '.places | length' .data/places-before.json) → $(jq '.places | length' "$PLACES")" >> .data/pr-body.md
           {
+            echo
             echo "### Left out for gaps in the map data"
             grep '^Left out for gaps' .data/trails.log | sed 's/^Left out for gaps in the map data: //'
             echo
@@ -112,6 +124,7 @@ jobs:
           delete-branch: true # closes the PR when the rebuild matches main again
           add-paths: |
             ${{ env.TRAILS }}
+            ${{ env.PLACES }}
             packages/core/data/trail-ids.json
           commit-message: "Trail data: nightly rebuild from OpenStreetMap"
           title: "Trail data: nightly rebuild from OpenStreetMap"

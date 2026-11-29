@@ -6,7 +6,34 @@ import { inMultiPolygon, type Position } from "./geo";
  * the live feed. "ACT" is the whole territory, rated by the ACT Emergency Services Agency.
  * The conditions worker (M2 plan 5) matches ratings to trails on these exact names.
  */
-export const FIRE_DISTRICT_COUNCILS = {
+/** District names, exactly as the feed writes them. Kept apart from the council lists so the app's bundle needs only these. */
+export const FIRE_DISTRICTS = [
+  "Far North Coast",
+  "North Coast",
+  "Greater Hunter",
+  "Greater Sydney Region",
+  "Illawarra/Shoalhaven",
+  "Far South Coast",
+  "Monaro Alpine",
+  "ACT",
+  "Southern Ranges",
+  "Central Ranges",
+  "New England",
+  "Northern Slopes",
+  "North Western",
+  "Upper Central West Plains",
+  "Lower Central West Plains",
+  "Southern Slopes",
+  "Eastern Riverina",
+  "Southern Riverina",
+  "Northern Riverina",
+  "South Western",
+  "Far Western",
+] as const;
+export type FireDistrict = (typeof FIRE_DISTRICTS)[number];
+
+/** Councils in each district (pipeline only). */
+export const FIRE_DISTRICT_COUNCILS: Record<FireDistrict, readonly string[]> = {
   "Far North Coast": ["Ballina", "Byron", "Clarence Valley", "Kyogle", "Lismore", "Richmond Valley", "Tweed"],
   "North Coast": ["Bellingen", "Coffs Harbour", "Port Macquarie-Hastings", "Kempsey", "Nambucca", "Mid-Coast"],
   "Greater Hunter": ["Cessnock", "Dungog", "Lake Macquarie", "Maitland", "Muswellbrook", "Newcastle", "Port Stephens", "Singleton", "Upper Hunter"],
@@ -28,10 +55,7 @@ export const FIRE_DISTRICT_COUNCILS = {
   "Northern Riverina": ["Carrathool", "Griffith", "Hay", "Leeton", "Narrandera", "Northern parts of Murrumbidgee"],
   "South Western": ["Balranald", "Wentworth"],
   "Far Western": ["Bourke", "Brewarrina", "Broken Hill", "Central Darling", "Cobar"],
-} as const satisfies Record<string, readonly string[]>;
-
-export type FireDistrict = keyof typeof FIRE_DISTRICT_COUNCILS;
-export const FIRE_DISTRICTS = Object.keys(FIRE_DISTRICT_COUNCILS) as [FireDistrict, ...FireDistrict[]];
+};
 
 /** OSM council names whose short form differs from the feed's, or that the feed splits or leaves out. */
 const ALIASES: Record<string, readonly FireDistrict[]> = {
@@ -41,9 +65,11 @@ const ALIASES: Record<string, readonly FireDistrict[]> = {
   "Unincorporated Far West Area": ["Far Western"],
 };
 
-const byCouncil = new Map<string, FireDistrict>(
-  Object.entries(FIRE_DISTRICT_COUNCILS).flatMap(([d, councils]) => councils.map((c) => [c, d as FireDistrict] as const)),
-);
+let byCouncil: Map<string, FireDistrict> | undefined;
+const councilDistrict = (council: string) => {
+  byCouncil ??= new Map(FIRE_DISTRICTS.flatMap((d) => FIRE_DISTRICT_COUNCILS[d].map((c) => [c, d] as const)));
+  return byCouncil.get(council);
+};
 
 /** "The Council of the Shire of Hornsby" → "Hornsby", "Blue Mountains City Council" → "Blue Mountains". */
 export function councilKey(osmName: string): string {
@@ -61,7 +87,7 @@ export function districtsForCouncil(osmName: string): FireDistrict[] {
   const key = councilKey(osmName);
   const alias = ALIASES[osmName] ?? ALIASES[key];
   if (alias) return [...alias];
-  const d = byCouncil.get(key);
+  const d = councilDistrict(key);
   return d ? [d] : [];
 }
 
