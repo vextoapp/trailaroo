@@ -35,6 +35,7 @@ const et = (over: Partial<ExploreTrail> = {}): ExploreTrail => ({
   family: "foot",
   lengthM: 5000,
   tags: [],
+  surfaces: [],
   start: from,
   firstSeenMs: 0,
   ...over,
@@ -52,11 +53,14 @@ describe("firstSeenMs", () => {
 
 describe("exploreTrail", () => {
   it("keeps the surface covering at least half the route", () => {
-    expect(exploreTrail(trail({ surface: [["gravel", 0, 600], ["dirt", 600, 1000]] })).surface).toBe("gravel");
+    expect(exploreTrail(trail({ surface: [["gravel", 0, 600], ["dirt", 600, 1000]] })).surfaces).toEqual(["gravel"]);
+  });
+  it("keeps both surfaces when each covers exactly half", () => {
+    expect(exploreTrail(trail({ surface: [["sealed", 0, 500], ["gravel", 500, 1000]] })).surfaces).toEqual(["sealed", "gravel"]);
   });
   it("has no surface when none covers half, or when it's unknown", () => {
-    expect(exploreTrail(trail({ surface: [["gravel", 0, 400], ["dirt", 400, 700], ["unknown", 700, 1000]] })).surface).toBeUndefined();
-    expect(exploreTrail(trail({ surface: [["unknown", 0, 1000]] })).surface).toBeUndefined();
+    expect(exploreTrail(trail({ surface: [["gravel", 0, 400], ["dirt", 400, 700], ["unknown", 700, 1000]] })).surfaces).toEqual([]);
+    expect(exploreTrail(trail({ surface: [["unknown", 0, 1000]] })).surfaces).toEqual([]);
   });
   it("keeps tag names, time, route type and first-seen time", () => {
     const out = exploreTrail(
@@ -92,8 +96,8 @@ describe("matches", () => {
     expect(matches(et(), dogs, from)).toBe(false);
   });
   it("matches any chosen surface", () => {
-    expect(matches(et({ surface: "gravel" }), f({ surf: ["sealed", "gravel"] }), from)).toBe(true);
-    expect(matches(et({ surface: "dirt" }), f({ surf: ["sealed", "gravel"] }), from)).toBe(false);
+    expect(matches(et({ surfaces: ["gravel"] }), f({ surf: ["sealed", "gravel"] }), from)).toBe(true);
+    expect(matches(et({ surfaces: ["dirt"] }), f({ surf: ["sealed", "gravel"] }), from)).toBe(false);
     expect(matches(et(), f({ surf: ["sealed"] }), from)).toBe(false);
   });
   it("keeps starts within the chosen distance", () => {
@@ -122,6 +126,9 @@ describe("parseFilters and filterParams", () => {
     expect(filterParams(NO_FILTERS, "closest").toString()).toBe("");
     expect(filterParams({ ...NO_FILTERS, feat: ["views", "lake"] }, "closest").toString()).toBe("feat=views%2Clake");
   });
+  it("ignores values repeated or of the wrong shape", () => {
+    expect(parseFilters(new URLSearchParams("fam=foot&fam=bike&within=25.0&diff=EASY")).filters).toEqual({ ...NO_FILTERS, fam: "foot", within: 25 });
+  });
   it("ignores an unknown sort", () => expect(parseFilters(new URLSearchParams("sort=rating")).sort).toBeUndefined());
 });
 
@@ -144,7 +151,7 @@ describe("sortTrails", () => {
 describe("chipsWithData and activeCount", () => {
   it("offers only chips some trail matches", () => {
     expect(chipsWithData([et({ tags: ["views"] })])).toEqual({ feat: ["views"], suit: [], surf: [] });
-    expect(chipsWithData([et({ tags: ["dogs-leashed", "kid-friendly"], surface: "dirt" })])).toEqual({ feat: [], suit: ["dogs", "kids"], surf: ["dirt"] });
+    expect(chipsWithData([et({ tags: ["dogs-leashed", "kid-friendly"], surfaces: ["dirt"] })])).toEqual({ feat: [], suit: ["dogs", "kids"], surf: ["dirt"] });
   });
   it("counts the chips chosen in the filters sheet", () => {
     expect(activeCount(NO_FILTERS)).toBe(0);

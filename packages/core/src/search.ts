@@ -46,7 +46,7 @@ function close(q: string, word: string): boolean {
   const max = allowedEdits(q.length);
   if (max === 0) return false;
   if (editDistance(q, word, max) <= max) return true;
-  for (let len = q.length - 1; len <= q.length + 1; len++) {
+  for (let len = q.length - max; len <= q.length + max; len++) {
     if (len < word.length && len > 0 && editDistance(q, word.slice(0, len), max) <= max) return true;
   }
   return false;

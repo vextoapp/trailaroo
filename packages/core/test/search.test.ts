@@ -22,6 +22,7 @@ describe("matchScore", () => {
     ["tidbinblila", "Tidbinbilla", 1], // swapped letters count once
     ["gibraltr", "Gibraltar Peak", 1],
     ["tidbnbil", "Tidbinbilla Nature Reserve", 1], // a typo in a prefix still matches
+    ["abcdefgh", "Abxycdefghijk", 1], // two letters extra inside a prefix
     ["bla", "Black Mountain", 3],
     ["blk", "Black Mountain", 0], // short words must match as typed
     ["mountian", "Black Mountain", 1],

@@ -2,6 +2,7 @@
  * Explore's filters and sorts. Honest by design: a trail without the data a filter needs never matches it.
  * Thresholds are recorded in SPEC > Models in use.
  */
+import { z } from "zod";
 import type { Difficulty } from "./difficulty";
 import { distanceM, type Position } from "./geo";
 import type { TagKind } from "./suitability";
@@ -20,18 +21,18 @@ export type ExploreTrail = {
   timeS?: number;
   routeType?: "loop" | "one-way";
   tags: TagKind[];
-  /** The surface covering at least half the route; absent when none does or it's unknown. */
-  surface?: Exclude<SurfaceKind, "unknown">;
+  /** Each surface covering at least half the route (two when they split it evenly); empty when none does or it's unknown. */
+  surfaces: Exclude<SurfaceKind, "unknown">[];
   start: Position;
   firstSeenMs: number;
 };
 
 export function exploreTrail(trail: Trail, facts?: { difficulty: Difficulty; timeS: number }): ExploreTrail {
-  let surface: ExploreTrail["surface"];
+  let surfaces: ExploreTrail["surfaces"] = [];
   if (trail.surface) {
     const metres = surfaceBreakdown(trail.surface);
     const total = Object.values(metres).reduce((a, b) => a + b, 0);
-    surface = (["sealed", "gravel", "dirt"] as const).find((k) => total > 0 && metres[k] / total >= 0.5);
+    surfaces = SURFACE_CHIPS.filter((k) => total > 0 && metres[k] / total >= 0.5);
   }
   return {
     slug: trail.slug,
@@ -44,7 +45,7 @@ export function exploreTrail(trail: Trail, facts?: { difficulty: Difficulty; tim
     timeS: facts?.timeS,
     routeType: trail.stats?.routeType,
     tags: (trail.tags ?? []).map((t) => t.tag),
-    surface,
+    surfaces,
     start: trail.start,
     firstSeenMs: firstSeenMs(trail.id),
   };
@@ -93,7 +94,7 @@ export function matches(t: ExploreTrail, f: Filters, from: Position): boolean {
   if (f.route && t.routeType !== f.route) return false;
   if (!f.feat.every((x) => t.tags.includes(x))) return false;
   if (!f.suit.every((x) => SUIT_TAGS[x].some((tag) => t.tags.includes(tag)))) return false;
-  if (f.surf.length && !(t.surface && f.surf.includes(t.surface))) return false;
+  if (f.surf.length && !f.surf.some((x) => t.surfaces.includes(x))) return false;
   if (f.within && distanceM(from, t.start) > f.within * 1000) return false;
   return true;
 }
@@ -116,27 +117,34 @@ export function sortTrails<T extends ExploreTrail>(list: readonly T[], sort: Sor
   return [...list].sort(by[sort]);
 }
 
-const pick = <T extends string>(allowed: readonly T[], v: string | null): T | undefined => (allowed.includes(v as T) ? (v as T) : undefined);
-const pickList = <T extends string>(allowed: readonly T[], v: string | null): T[] =>
-  [...new Set((v ?? "").split(","))].filter((x): x is T => allowed.includes(x as T));
+/** One allowed value, or undefined for anything else. */
+const one = <const T extends readonly [string, ...string[]]>(allowed: T) => z.enum(allowed).optional().catch(undefined);
+/** A comma-separated list, keeping only allowed values, each once. */
+const list = <T extends string>(allowed: readonly T[]) =>
+  z.preprocess(
+    (v) => [...new Set(String(v ?? "").split(","))].filter((x) => allowed.includes(x as T)),
+    z.array(z.enum(allowed as readonly [T, ...T[]])),
+  );
+const linkSchema = z.object({
+  fam: one(FAMILIES),
+  diff: one(DIFFICULTIES),
+  len: one(["short", "mid", "long"]),
+  climb: one(["low", "mid", "high"]),
+  time: one(["under1", "1to3", "over3"]),
+  route: one(ROUTES),
+  feat: list(FEATURE_CHIPS),
+  suit: list(SUIT_CHIPS),
+  surf: list(SURFACE_CHIPS),
+  within: z.coerce.number().pipe(z.literal(WITHIN_KM)).optional().catch(undefined),
+  sort: one(SORTS),
+});
 
 /** Filters and sort from a shareable Explore link. Unknown values are ignored, never an error. */
 export function parseFilters(p: URLSearchParams): { filters: Filters; sort?: Sort } {
-  const within = Number(p.get("within"));
-  const filters: Filters = {
-    fam: pick(FAMILIES, p.get("fam")),
-    diff: pick(DIFFICULTIES, p.get("diff")),
-    len: pick(["short", "mid", "long"] as const, p.get("len")),
-    climb: pick(["low", "mid", "high"] as const, p.get("climb")),
-    time: pick(["under1", "1to3", "over3"] as const, p.get("time")),
-    route: pick(ROUTES, p.get("route")),
-    feat: pickList(FEATURE_CHIPS, p.get("feat")),
-    suit: pickList(SUIT_CHIPS, p.get("suit")),
-    surf: pickList(SURFACE_CHIPS, p.get("surf")),
-    within: WITHIN_KM.find((k) => k === within),
-  };
+  const raw = Object.fromEntries(Object.keys(linkSchema.shape).map((k) => [k, p.get(k) ?? undefined]));
+  const { sort, ...filters } = linkSchema.parse(raw);
   for (const k of Object.keys(filters) as (keyof Filters)[]) if (filters[k] === undefined) delete filters[k];
-  return { filters, sort: pick(SORTS, p.get("sort")) };
+  return { filters, sort };
 }
 
 export function filterParams(f: Filters, sort: Sort): URLSearchParams {
@@ -154,7 +162,7 @@ export function filterParams(f: Filters, sort: Sort): URLSearchParams {
 /** The feature, suitability and surface chips at least one trail would match; the rest are hidden. */
 export function chipsWithData(trails: readonly ExploreTrail[]): { feat: FeatureChip[]; suit: SuitChip[]; surf: SurfaceChip[] } {
   const tags = new Set(trails.flatMap((t) => t.tags));
-  const surfaces = new Set(trails.map((t) => t.surface));
+  const surfaces = new Set(trails.flatMap((t) => t.surfaces));
   return {
     feat: FEATURE_CHIPS.filter((c) => tags.has(c)),
     suit: SUIT_CHIPS.filter((c) => SUIT_TAGS[c].some((tag) => tags.has(tag))),
