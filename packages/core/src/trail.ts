@@ -99,6 +99,14 @@ export function isOpenPhotoLicence(code: string): boolean {
   return /^(cc-by(-sa)?-\d(\.\d)?(-[a-z]{2})?|cc0|pd)$/.test(code.trim().toLowerCase());
 }
 
+/** [lon, lat] from Commons' GPSLatitude and GPSLongitude metadata, rounded to 6 decimals; undefined if either is missing or invalid. */
+export function photoPosition(lat: string, lon: string): [number, number] | undefined {
+  if (!lat.trim() || !lon.trim()) return undefined;
+  const y = Number(lat), x = Number(lon);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(y) > 90 || Math.abs(x) > 180) return undefined;
+  return [Math.round(x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6];
+}
+
 /** A picked trail photo, stored in packages/core/data/trail-photos.json by `pnpm data:photos --apply`. */
 export const trailPhotoSchema = z.object({
   /** Key in the tiles bucket, served at TILES_URL/<file>. Named after the trail and the photo, so a new pick gets a new name. */

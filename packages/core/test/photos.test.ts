@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOpenPhotoLicence, trailPhotosSchema } from "../src/trail";
+import { isOpenPhotoLicence, photoPosition, trailPhotosSchema } from "../src/trail";
 import { getTrailPhotos } from "../src/trails";
 
 describe("isOpenPhotoLicence", () => {
@@ -42,4 +42,9 @@ describe("trailPhotosSchema", () => {
 
 describe("getTrailPhotos", () => {
   it("returns an empty list for a trail without photos", () => expect(getTrailPhotos(-1)).toEqual([]));
+});
+
+describe("photoPosition", () => {
+  it("reads Commons GPS metadata as [lon, lat], 6 decimals", () => expect(photoPosition("-30.8185251", "152.1467391")).toEqual([152.146739, -30.818525]));
+  it.each([["", "152.1"], ["-30.8", ""], ["abc", "152.1"], ["-95", "152.1"], ["-30.8", "190"]])("rejects %j, %j", (lat, lon) => expect(photoPosition(lat, lon)).toBeUndefined());
 });

@@ -31,7 +31,7 @@ import { dirname } from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
 import { distanceM, type Position } from "../../packages/core/src/geo";
-import { isOpenPhotoLicence, type Trail, type TrailPhoto, trailFileSchema, trailPhotosSchema } from "../../packages/core/src/trail";
+import { isOpenPhotoLicence, photoPosition, type Trail, type TrailPhoto, trailFileSchema, trailPhotosSchema } from "../../packages/core/src/trail";
 
 const TRAILS = "packages/core/data/trails.json";
 const PHOTOS_JSON = "packages/core/data/trail-photos.json";
@@ -162,12 +162,10 @@ function attribution(title: string, info: ImageInfo) {
 }
 
 /** Where the photo was taken, from its Commons GPS metadata. Every candidate came from a geosearch, so a pick without one is an error. */
-function photoPosition(title: string, info: ImageInfo): [number, number] {
-  const lat = Number(meta(info, "GPSLatitude")), lon = Number(meta(info, "GPSLongitude"));
-  if (!meta(info, "GPSLatitude") || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
-    throw new Error(`${title} has no coordinates on Commons`);
-  }
-  return [Math.round(lon * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6];
+function photoAt(title: string, info: ImageInfo): [number, number] {
+  const at = photoPosition(meta(info, "GPSLatitude"), meta(info, "GPSLongitude"));
+  if (!at) throw new Error(`${title} has no coordinates on Commons`);
+  return at;
 }
 
 // ---- Step 1: find candidates and write the picker ----
@@ -347,7 +345,7 @@ async function applyPicks(path: string, trails: Trail[]) {
       if (!info) throw new Error(`${title} not found on Commons`);
       const why = rejectReason(info);
       if (why) throw new Error(`${title} can't be used: ${why}`);
-      return { file: photoKey(osmId, title), commonsTitle: title, ...attribution(title, info), at: photoPosition(title, info) };
+      return { file: photoKey(osmId, title), commonsTitle: title, ...attribution(title, info), at: photoAt(title, info) };
     });
     if (list.length) photos[osmId] = list;
     else delete photos[osmId];
