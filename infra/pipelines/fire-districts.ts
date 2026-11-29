@@ -67,7 +67,7 @@ async function loadAreas(): Promise<Area[]> {
   const areas: Area[] = [];
   const matched = new Set<string>();
   for await (const raw of createInterface({ input: createReadStream(COUNCILS) })) {
-    const line = raw.replace(/^\x1e/, "").trim();
+    const line = (raw.startsWith("\u001e") ? raw.slice(1) : raw).trim();
     if (!line) continue;
     const f = featureSchema.parse(JSON.parse(line));
     const name = typeof f.properties.name === "string" ? f.properties.name : "";

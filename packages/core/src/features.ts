@@ -49,7 +49,7 @@ function osmId(id: string): string {
 
 /** One line of `osmium export -f geojsonseq --add-unique-id=type_id` (a leading record separator is allowed). */
 export function parseFeatureLine(line: string): MappedFeature | undefined {
-  const text = line.replace(/^\x1e/, "").trim();
+  const text = (line.startsWith("\u001e") ? line.slice(1) : line).trim();
   if (!text) return undefined;
   const f = exportedSchema.parse(JSON.parse(text));
   const g = f.geometry;
