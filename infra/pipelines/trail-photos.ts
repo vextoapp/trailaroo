@@ -31,7 +31,7 @@ import { dirname } from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
 import { distanceM, type Position } from "../../packages/core/src/geo";
-import { isOpenPhotoLicence, type Trail, type TrailPhoto, trailFileSchema, trailPhotosSchema } from "../../packages/core/src/trail";
+import { isOpenPhotoLicence, photoPosition, type Trail, type TrailPhoto, trailFileSchema, trailPhotosSchema } from "../../packages/core/src/trail";
 
 const TRAILS = "packages/core/data/trails.json";
 const PHOTOS_JSON = "packages/core/data/trail-photos.json";
@@ -128,7 +128,7 @@ async function imageInfo(titles: string[], thumbWidth: number): Promise<Map<stri
       prop: "imageinfo",
       iiprop: "url|size|mime|extmetadata",
       iiurlwidth: String(thumbWidth),
-      iiextmetadatafilter: "License|LicenseShortName|LicenseUrl|Artist|Credit|ObjectName",
+      iiextmetadatafilter: "License|LicenseShortName|LicenseUrl|Artist|Credit|ObjectName|GPSLatitude|GPSLongitude",
       titles: titles.slice(i, i + 50).join("|"),
     });
     for (const page of body.query?.pages ?? []) {
@@ -147,6 +147,7 @@ function rejectReason(info: ImageInfo): string | null {
   if (!stripHtml(meta(info, "Artist")) && !/^(pd|cc0)$/i.test(meta(info, "License"))) return "no named author";
   if (info.width < MIN_WIDTH) return "too small";
   if (info.width <= info.height) return "not landscape";
+  if (!photoPosition(meta(info, "GPSLatitude"), meta(info, "GPSLongitude"))) return "no GPS";
   return null;
 }
 
@@ -159,6 +160,13 @@ function attribution(title: string, info: ImageInfo) {
     ...(licenceUrl ? { licenceUrl: licenceUrl.replace(/^\/\//, "https://") } : {}),
     sourceUrl: info.descriptionurl,
   };
+}
+
+/** Where the photo was taken, from its Commons GPS metadata (rejectReason has already turned away photos without it). */
+function photoAt(title: string, info: ImageInfo): [number, number] {
+  const at = photoPosition(meta(info, "GPSLatitude"), meta(info, "GPSLongitude"));
+  if (!at) throw new Error(`${title} has no coordinates on Commons`);
+  return at;
 }
 
 // ---- Step 1: find candidates and write the picker ----
@@ -188,6 +196,8 @@ const candidateSchema = z.object({
   licence: z.string(),
   licenceUrl: z.string().optional(),
   sourceUrl: z.url(),
+  /** Where it was taken; only photos with GPS are candidates. A cache from before this field is searched again. */
+  at: z.tuple([z.number(), z.number()]),
 });
 type Candidate = z.infer<typeof candidateSchema>;
 const cacheSchema = z.record(z.string(), z.array(candidateSchema));
@@ -207,7 +217,7 @@ async function findCandidates(trail: Trail): Promise<Candidate[]> {
       rejected[why] = (rejected[why] ?? 0) + 1;
       continue;
     }
-    out.push({ commonsTitle: title, thumb: info.thumburl ?? info.url, width: info.width, height: info.height, distM: Math.round(nearest.get(title) ?? 0), ...attribution(title, info) });
+    out.push({ commonsTitle: title, thumb: info.thumburl ?? info.url, width: info.width, height: info.height, distM: Math.round(nearest.get(title) ?? 0), ...attribution(title, info), at: photoAt(title, info) });
   }
   console.log(`  ${nearest.size} nearby, ${out.length} usable`, rejected);
   return out.sort((a, b) => a.distM - b.distM);
@@ -294,7 +304,9 @@ document.getElementById("copy").addEventListener("click", async () => {
 
 async function writePicker(trails: Trail[], fresh: boolean) {
   mkdirSync(".data", { recursive: true });
-  const cache = !fresh && existsSync(CACHE) ? cacheSchema.parse(JSON.parse(readFileSync(CACHE, "utf8"))) : {};
+  const cached = !fresh && existsSync(CACHE) ? cacheSchema.safeParse(JSON.parse(readFileSync(CACHE, "utf8"))) : undefined;
+  if (cached && !cached.success) console.log(`${CACHE} is from an older version of this script; searching every trail again.`);
+  const cache = cached?.success ? cached.data : {};
   for (const [i, trail] of trails.entries()) {
     if (cache[trail.slug]) continue;
     console.log(`${i + 1}/${trails.length} ${trail.name}`);
@@ -338,7 +350,7 @@ async function applyPicks(path: string, trails: Trail[]) {
       if (!info) throw new Error(`${title} not found on Commons`);
       const why = rejectReason(info);
       if (why) throw new Error(`${title} can't be used: ${why}`);
-      return { file: photoKey(osmId, title), commonsTitle: title, ...attribution(title, info) };
+      return { file: photoKey(osmId, title), commonsTitle: title, ...attribution(title, info), at: photoAt(title, info) };
     });
     if (list.length) photos[osmId] = list;
     else delete photos[osmId];

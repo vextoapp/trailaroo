@@ -192,3 +192,28 @@ export function pointAlong(lines: Position[][], fraction: number): Position | un
   }
   return lines.at(-1)?.at(-1);
 }
+
+/**
+ * Distance from a point to the nearest point on a multi-line, and how far along the route (across
+ * the lines in order) that nearest point is. Whole metres. Flat projection around the point, which
+ * is accurate to well under a metre at the few hundred metres this is used for.
+ */
+export function nearestOnLines(p: Position, lines: Position[][]): { distM: number; atM: number } {
+  const ky = (Math.PI / 180) * EARTH_RADIUS_M;
+  const kx = ky * Math.cos(rad(p[1]));
+  let best = Infinity, bestAt = 0, along = 0;
+  for (const line of lines) {
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1] as Position, b = line[i] as Position;
+      const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * ky;
+      const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+      const d = Math.hypot(ax + t * dx, ay + t * dy);
+      const seg = Math.sqrt(len2);
+      if (d < best) { best = d; bestAt = along + t * seg; }
+      along += seg;
+    }
+  }
+  return { distM: Math.round(best), atM: Math.round(bestAt) };
+}

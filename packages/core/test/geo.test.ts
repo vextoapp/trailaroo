@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bbox, distanceM, gapsM, inMultiPolygon, lineLengthM, multiLineLengthM, orderPieces, type Position, pointAlong, simplify, stitch } from "../src/geo";
+import { bbox, distanceM, gapsM, inMultiPolygon, lineLengthM, multiLineLengthM, nearestOnLines, orderPieces, type Position, pointAlong, simplify, stitch } from "../src/geo";
 
 describe("distanceM", () => {
   it("measures Mt Ainslie summit to Parliament House at about 5.1 km", () => {
@@ -122,4 +122,23 @@ describe("gapsM", () => {
     expect(gapsM([westEast, southNorth])).toBe(0);
   });
   it("is zero for one piece", () => expect(gapsM([[[149, -35], [149.01, -35]]])).toBe(0));
+});
+
+describe("nearestOnLines", () => {
+  // About 1 km east-west at -35°: 0.011° of longitude ≈ 1,002 m.
+  const line: Position[] = [[149, -35], [149.011, -35]];
+  it("gives the perpendicular distance and the distance along the route", () => {
+    const r = nearestOnLines([149.0055, -35 + 100 / 111_195], [line]);
+    expect(r.distM).toBeCloseTo(100, -0.5);
+    expect(Math.abs(r.atM - 501)).toBeLessThanOrEqual(2);
+  });
+  it("counts earlier lines in the distance along", () => {
+    const second: Position[] = [[150, -35], [150.011, -35]];
+    const r = nearestOnLines([150, -35], [line, second]);
+    expect(r.distM).toBe(0);
+    expect(Math.abs(r.atM - 1002)).toBeLessThanOrEqual(2);
+  });
+  it("measures to the nearest end beyond the line", () => {
+    expect(nearestOnLines([148.99, -35], [line]).atM).toBe(0);
+  });
 });
