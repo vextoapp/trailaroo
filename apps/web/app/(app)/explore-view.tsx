@@ -11,12 +11,10 @@ import {
   type Filters,
   filterParams,
   formatDistance,
-  HOME_AREA,
   type LENGTHS,
   type MessageKey,
   matches,
   NO_FILTERS,
-  type Position,
   parseFilters,
   rank,
   SORTS,
@@ -31,15 +29,16 @@ import { DifficultyBadge } from "@/components/difficulty-badge";
 import { Icon } from "@/components/icon";
 import { LazyMap } from "@/components/lazy-map";
 import { PreviewBanner } from "@/components/preview-banner";
+import { useChosenLocation } from "@/lib/location";
 
 // Loaded on first open, to keep first-load JS under budget (docs/perf/2026-11-28-m2-baseline.md).
 const FiltersSheet = dynamic(() => import("@/components/explore/filters-sheet"), { ssr: false });
+const LocationSheet = dynamic(() => import("@/components/explore/location-sheet"), { ssr: false });
 
 export type ExploreCard = ExploreTrail & { facts: string; metaBase: string; cover: ReactNode };
 type View = "list" | "map";
 const DIFFS: Difficulty[] = ["easy", "moderate", "hard", "veryhard"];
 const PAGE = 24;
-const HOME: Position = [HOME_AREA.lon, HOME_AREA.lat];
 
 const FAMILIES: { key: Family | undefined; label: MessageKey; icon: string }[] = [
   { key: undefined, label: "explore.all", icon: "i-explore" },
@@ -70,10 +69,15 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [sortChoice, setSortChoice] = useState<Sort | undefined>(); // undefined: the default for the current search
   const [limit, setLimit] = useState(PAGE);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filtersLoaded, setFiltersLoaded] = useState(false);
-  const from = HOME;
-  const place = HOME_AREA.name;
+  // Sheets load on first open, then stay mounted so they keep their state.
+  const [sheet, setSheet] = useState<"filters" | "location">();
+  const [loaded, setLoaded] = useState<{ filters?: true; location?: true }>({});
+  const openSheet = (s: "filters" | "location") => {
+    setLoaded((l) => ({ ...l, [s]: true }));
+    setSheet(s);
+  };
+  const closeSheet = () => setSheet(undefined);
+  const { chosen, from, label: place, choose } = useChosenLocation();
   // On wide screens list and map sit side by side; on phones the map only loads when asked for.
   const [wide, setWide] = useState(false);
   useEffect(() => {
@@ -117,12 +121,13 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
     const scores = query ? new Map(rank(query, searchItems, from, cards.length).map((r) => [r.item.value, r.score])) : undefined;
     const kept = cards.filter((c) => (!scores || scores.has(c.slug)) && matches(c, filters, from));
     return sortTrails(kept, sort, from, scores) as ExploreCard[];
-  }, [cards, searchItems, query, filters, sort]);
+  }, [cards, searchItems, query, filters, sort, from]);
   const anyFilter = filters.fam || filters.diff || filters.len || filters.climb || activeCount(filters) > 0;
   const sheetCount = activeCount(filters);
   const count = shown.length === 1 ? t("explore.countOne") : t("explore.count", { count: shown.length });
   const [osmCreditBefore, osmCreditAfter] = t("credit.osm").split("{osm}");
   const [capadBefore, capadAfter] = t("credit.capad").split("{capad}");
+  const [nearBefore, nearAfter] = t("explore.near").split("{place}");
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
 
   return (
@@ -155,9 +160,15 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
         <section className="results" aria-labelledby="count">
           <PreviewBanner />
           <div className="results-bar">
-            <h2 id="count" className="ex-count num" aria-live="polite">{count}</h2>
+            <div>
+              <h2 id="count" className="ex-count num" aria-live="polite">{count}</h2>
+              <p className="where">
+                <span className="meta">{nearBefore}<strong>{place}</strong>{nearAfter}</span>
+                <button type="button" className="btn btn-quiet" onClick={() => openSheet("location")}>{t("location.change")}</button>
+              </p>
+            </div>
             <p className="actions">
-              <button type="button" className="chip" onClick={() => { setFiltersLoaded(true); setFiltersOpen(true); }}>
+              <button type="button" className="chip" onClick={() => openSheet("filters")}>
                 <Icon id="i-filter" small />{sheetCount ? t("filters.openCount", { count: sheetCount }) : t("filters.open")}
               </button>
               <label className="sort">{t("sort.label")}
@@ -215,9 +226,10 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
         <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}><Icon id="i-list" small />{t("explore.list")}</button>
         <button type="button" aria-pressed={view === "map"} onClick={() => setView("map")}><Icon id="i-map" small />{t("explore.map")}</button>
       </div>
-      {filtersLoaded && (
-        <FiltersSheet open={filtersOpen} onClose={() => setFiltersOpen(false)} filters={filters} setFilters={setFilters} chips={chips} count={shown.length} place={place} />
+      {loaded.filters && (
+        <FiltersSheet open={sheet === "filters"} onClose={closeSheet} filters={filters} setFilters={setFilters} chips={chips} count={shown.length} place={place} />
       )}
+      {loaded.location && <LocationSheet open={sheet === "location"} onClose={closeSheet} chosen={chosen} from={from} choose={choose} />}
     </main>
   );
 }

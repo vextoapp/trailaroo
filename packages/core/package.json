@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./trails": "./src/trails.ts",
-    "./places": "./src/places.ts"
+    "./places": "./src/places.ts",
+    "./data/places.json": "./data/places.json"
   },
   "scripts": {
     "test": "vitest run",

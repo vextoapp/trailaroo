@@ -1,0 +1,67 @@
+import { ACTIVE_REGION, HOME_AREA, LOCATION_KEY, type Position, t } from "@trailaroo/core";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { z } from "zod";
+import { readStored, writeStored } from "./device-store";
+
+export type BBox = [west: number, south: number, east: number, north: number];
+
+/**
+ * Where the device is. Every GPS read in the app goes through this interface (CLAUDE.md > Decisions),
+ * so the native Capacitor source can replace the browser one in M8.
+ */
+export interface LocationSource {
+  current(): Promise<Position>;
+}
+
+export class LocationError extends Error {
+  constructor(readonly reason: "denied" | "unavailable" | "timeout") {
+    super(`location ${reason}`);
+  }
+}
+
+/** About 100 m: enough to sort trails, and all that's kept. */
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+export const browserLocation: LocationSource = {
+  current: () =>
+    new Promise((resolve, reject) => {
+      if (!("geolocation" in navigator)) return reject(new LocationError("unavailable"));
+      navigator.geolocation.getCurrentPosition(
+        (p) => resolve([round3(p.coords.longitude), round3(p.coords.latitude)]),
+        (e) => reject(new LocationError(e.code === e.PERMISSION_DENIED ? "denied" : e.code === e.TIMEOUT ? "timeout" : "unavailable")),
+        { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 },
+      );
+    }),
+};
+
+export const inRegion = ([lon, lat]: Position): boolean => {
+  const [w, s, e, n] = ACTIVE_REGION.bbox;
+  return lon >= w && lon <= e && lat >= s && lat <= n;
+};
+
+const position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
+export const chosenSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("home") }),
+  z.object({ kind: z.literal("gps"), at: position }),
+  z.object({ kind: z.literal("place"), name: z.string().min(1), at: position, bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional() }),
+]);
+export type Chosen = z.infer<typeof chosenSchema>;
+
+const HOME: Chosen = { kind: "home" };
+const HOME_AT: Position = [HOME_AREA.lon, HOME_AREA.lat];
+
+/** Where "near" means for Explore: the home area until the person chooses otherwise; kept on the device. */
+export function useChosenLocation() {
+  const [chosen, setChosen] = useState<Chosen>(HOME);
+  useEffect(() => {
+    const stored = readStored(LOCATION_KEY, chosenSchema);
+    if (stored) setChosen(stored);
+  }, []);
+  const choose = useCallback((c: Chosen) => {
+    setChosen(c);
+    writeStored(LOCATION_KEY, c);
+  }, []);
+  const from = useMemo<Position>(() => (chosen.kind === "home" ? HOME_AT : chosen.at), [chosen]);
+  const label = chosen.kind === "home" ? HOME_AREA.name : chosen.kind === "gps" ? t("location.yours") : chosen.name;
+  return { chosen, from, label, choose };
+}

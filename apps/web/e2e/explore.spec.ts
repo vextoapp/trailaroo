@@ -191,3 +191,70 @@ test("Newest sort is offered; Most relevant only while searching, and then by de
   await page.goto("/explore?q=mount");
   await expect(sort).toHaveValue("relevant");
 });
+
+const kmAway = async (page: Page) => Number(((await page.locator(".pcard .meta").first().textContent()) ?? "").match(/([\d.,]+) km away/)?.[1]?.replace(",", ""));
+const noLocationInUrl = (page: Page) => expect(page.url()).not.toMatch(/-35\.|149\.|-33\.|144\./);
+
+test("Use my location sorts trails from the device and is remembered", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: -35.2708, longitude: 149.1567 }); // Mount Ainslie
+  await page.goto("/explore");
+  await page.getByRole("button", { name: "Change" }).click();
+  await page.getByRole("dialog", { name: "Show trails near" }).getByRole("button", { name: /Use my location/ }).click();
+  await expect(page.locator(".where")).toContainText("Near your location");
+  expect(await kmAway(page)).toBeLessThan(5);
+  await page.reload();
+  await expect(page.locator(".where")).toContainText("Near your location");
+  noLocationInUrl(page);
+});
+
+test("GPS outside the region keeps trails sorted from Canberra", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: -37.81, longitude: 144.96 }); // Melbourne
+  await page.goto("/explore");
+  await page.getByRole("button", { name: "Change" }).click();
+  const sheet = page.getByRole("dialog", { name: "Show trails near" });
+  await sheet.getByRole("button", { name: /Use my location/ }).click();
+  await expect(sheet.getByText("You're outside the ACT and NSW, so trails are sorted from Canberra.")).toBeVisible();
+  await expect(page.locator(".where")).toContainText("Near Canberra");
+  noLocationInUrl(page);
+});
+
+test("GPS turned off says so and keeps Canberra", async ({ page }) => {
+  await page.goto("/explore");
+  await page.getByRole("button", { name: "Change" }).click();
+  const sheet = page.getByRole("dialog", { name: "Show trails near" });
+  await sheet.getByRole("button", { name: /Use my location/ }).click();
+  await expect(sheet.getByText(/Location is off for this site/)).toBeVisible();
+  await expect(page.locator(".where")).toContainText("Near Canberra");
+});
+
+test("A typed place moves the location", async ({ page }) => {
+  await page.goto("/explore");
+  await page.getByRole("button", { name: "Change" }).click();
+  const sheet = page.getByRole("dialog", { name: "Show trails near" });
+  await sheet.getByRole("searchbox", { name: "Type a town or suburb" }).fill("Katoomba");
+  await sheet.getByRole("button", { name: /^Katoomba Town or suburb/ }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(".where")).toContainText("Near Katoomba");
+  expect(await kmAway(page)).toBeLessThan(30);
+  noLocationInUrl(page);
+});
+
+test("Explore works when device storage is blocked", async ({ page }) => {
+  await page.addInitScript(() => {
+    const blocked = () => { throw new DOMException("blocked", "SecurityError"); };
+    Storage.prototype.getItem = blocked;
+    Storage.prototype.setItem = blocked;
+  });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/explore");
+  expect(await countOf(page)).toBeGreaterThan(20);
+  await page.getByRole("button", { name: "Change" }).click();
+  const sheet = page.getByRole("dialog", { name: "Show trails near" });
+  await sheet.getByRole("searchbox", { name: "Type a town or suburb" }).fill("Katoomba");
+  await sheet.getByRole("button", { name: /^Katoomba Town or suburb/ }).click();
+  await expect(page.locator(".where")).toContainText("Near Katoomba");
+  expect(errors).toEqual([]);
+});
