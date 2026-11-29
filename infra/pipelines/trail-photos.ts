@@ -196,6 +196,8 @@ const candidateSchema = z.object({
   licence: z.string(),
   licenceUrl: z.string().optional(),
   sourceUrl: z.url(),
+  /** Where it was taken; only photos with GPS are candidates. A cache from before this field is searched again. */
+  at: z.tuple([z.number(), z.number()]),
 });
 type Candidate = z.infer<typeof candidateSchema>;
 const cacheSchema = z.record(z.string(), z.array(candidateSchema));
@@ -215,7 +217,7 @@ async function findCandidates(trail: Trail): Promise<Candidate[]> {
       rejected[why] = (rejected[why] ?? 0) + 1;
       continue;
     }
-    out.push({ commonsTitle: title, thumb: info.thumburl ?? info.url, width: info.width, height: info.height, distM: Math.round(nearest.get(title) ?? 0), ...attribution(title, info) });
+    out.push({ commonsTitle: title, thumb: info.thumburl ?? info.url, width: info.width, height: info.height, distM: Math.round(nearest.get(title) ?? 0), ...attribution(title, info), at: photoAt(title, info) });
   }
   console.log(`  ${nearest.size} nearby, ${out.length} usable`, rejected);
   return out.sort((a, b) => a.distM - b.distM);
@@ -302,7 +304,9 @@ document.getElementById("copy").addEventListener("click", async () => {
 
 async function writePicker(trails: Trail[], fresh: boolean) {
   mkdirSync(".data", { recursive: true });
-  const cache = !fresh && existsSync(CACHE) ? cacheSchema.parse(JSON.parse(readFileSync(CACHE, "utf8"))) : {};
+  const cached = !fresh && existsSync(CACHE) ? cacheSchema.safeParse(JSON.parse(readFileSync(CACHE, "utf8"))) : undefined;
+  if (cached && !cached.success) console.log(`${CACHE} is from an older version of this script; searching every trail again.`);
+  const cache = cached?.success ? cached.data : {};
   for (const [i, trail] of trails.entries()) {
     if (cache[trail.slug]) continue;
     console.log(`${i + 1}/${trails.length} ${trail.name}`);
