@@ -10,6 +10,7 @@ import { LazyMap } from "@/components/lazy-map";
 import { NewHere } from "@/components/new-here";
 import { PhotoCredit } from "@/components/photo-credit";
 import { PreviewBanner } from "@/components/preview-banner";
+import { RememberViewed } from "@/components/remember-viewed";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
 
@@ -74,6 +75,7 @@ export default async function TrailPage({ params }: Params) {
       <div className="trail-top">
         <Link href="/explore" className="btn btn-quiet"><Icon id="i-back" small />{t("trail.back")}</Link>
         <NewHere />
+        <RememberViewed slug={trail.slug} name={trail.name} park={trail.park} />
       </div>
       {photo ? (
         <div className="cover trail-cover">

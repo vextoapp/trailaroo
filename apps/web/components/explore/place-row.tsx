@@ -15,7 +15,16 @@ export function Highlight({ name, query }: { name: string; query: string }) {
   );
 }
 
-export const placeItems = (places: readonly Place[]): SearchItem<Place>[] => places.map((p) => ({ name: p[0], at: [p[2], p[3]], value: p }));
+// Built once per place list, so search's per-item word cache survives the panel closing and reopening.
+const itemsCache = new WeakMap<readonly Place[], SearchItem<Place>[]>();
+export function placeItems(places: readonly Place[]): SearchItem<Place>[] {
+  let items = itemsCache.get(places);
+  if (!items) {
+    items = places.map((p) => ({ name: p[0], at: [p[2], p[3]], value: p }));
+    itemsCache.set(places, items);
+  }
+  return items;
+}
 
 const KIND_ICON = { place: "i-pin", park: "i-map", peak: "i-up", lake: "i-pin", waterfall: "i-pin", lookout: "i-pin" } as const;
 

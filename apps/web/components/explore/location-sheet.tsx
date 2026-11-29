@@ -3,7 +3,7 @@ import { ACTIVE_REGION, HOME_AREA, type Position, rank, t } from "@trailaroo/cor
 import type { Place } from "@trailaroo/core/places";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/icon";
-import { browserLocation, type Chosen, inRegion, LocationError } from "@/lib/location";
+import { type Chosen, locate } from "@/lib/location";
 import { loadPlaces } from "@/lib/places";
 import { PlaceRow, placeItems } from "./place-row";
 import { Sheet } from "./sheet";
@@ -33,15 +33,10 @@ export default function LocationSheet({ open, onClose, chosen, from, choose }: P
   const locateMe = async () => {
     setNote(undefined);
     setLocating(true);
-    try {
-      const at = await browserLocation.current();
-      if (inRegion(at)) pick({ kind: "gps", at });
-      else setNote("outside");
-    } catch (e) {
-      setNote(e instanceof LocationError && e.reason === "denied" ? "denied" : "unavailable");
-    } finally {
-      setLocating(false);
-    }
+    const found = await locate();
+    setLocating(false);
+    if ("at" in found) pick({ kind: "gps", at: found.at });
+    else setNote(found.note);
   };
   const vars = { place: HOME_AREA.name, region: ACTIVE_REGION.name };
 

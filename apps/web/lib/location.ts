@@ -39,6 +39,16 @@ export const inRegion = ([lon, lat]: Position): boolean => {
   return lon >= w && lon <= e && lat >= s && lat <= n;
 };
 
+/** GPS for "Use my location" and "Near me": a fix in the region, or why there isn't one. */
+export async function locate(source: LocationSource = browserLocation): Promise<{ at: Position } | { note: "denied" | "outside" | "unavailable" }> {
+  try {
+    const at = await source.current();
+    return inRegion(at) ? { at } : { note: "outside" };
+  } catch (e) {
+    return { note: e instanceof LocationError && e.reason === "denied" ? "denied" : "unavailable" };
+  }
+}
+
 const position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
 export const chosenSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("home") }),

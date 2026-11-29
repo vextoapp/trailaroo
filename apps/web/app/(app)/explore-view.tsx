@@ -22,17 +22,20 @@ import {
   sortTrails,
   t,
 } from "@trailaroo/core";
+import type { Place } from "@trailaroo/core/places";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { type ReactNode, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { DifficultyBadge } from "@/components/difficulty-badge";
 import { Icon } from "@/components/icon";
 import { LazyMap } from "@/components/lazy-map";
 import { PreviewBanner } from "@/components/preview-banner";
 import { useChosenLocation } from "@/lib/location";
+import { addRecent } from "@/lib/recent";
 
 // Loaded on first open, to keep first-load JS under budget (docs/perf/2026-11-28-m2-baseline.md).
 const FiltersSheet = dynamic(() => import("@/components/explore/filters-sheet"), { ssr: false });
+const SearchPanel = dynamic(() => import("@/components/explore/search-panel"), { ssr: false });
 const LocationSheet = dynamic(() => import("@/components/explore/location-sheet"), { ssr: false });
 
 export type ExploreCard = ExploreTrail & { facts: string; metaBase: string; cover: ReactNode };
@@ -78,6 +81,37 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
   };
   const closeSheet = () => setSheet(undefined);
   const { chosen, from, label: place, choose } = useChosenLocation();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const finderRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const restoringFocus = useRef(false); // Escape hands focus back without reopening the panel
+  // Escape or a tap outside closes the suggestions; Escape hands focus back to the box.
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      e.preventDefault(); // a search box would also clear its text, and reopen the panel
+      setSearchOpen(false);
+      restoringFocus.current = true;
+      inputRef.current?.focus({ preventScroll: true });
+      restoringFocus.current = false;
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!finderRef.current?.contains(e.target as Node)) setSearchOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [searchOpen]);
+  const pickPlace = (p: Place) => {
+    choose({ kind: "place", name: p[0], at: [p[2], p[3]], bbox: p[4] });
+    addRecent({ kind: "place", place: p });
+    setQ("");
+    setSearchOpen(false);
+  };
   // On wide screens list and map sit side by side; on phones the map only loads when asked for.
   const [wide, setWide] = useState(false);
   useEffect(() => {
@@ -134,13 +168,39 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
     <main id="main" className="page explore" data-view={view}>
       <h1 className="visually-hidden">{t("explore.title")}</h1>
       <div className="ex-top">
-        <form className="finder" onSubmit={(e) => e.preventDefault()}>
-          <label>
-            <b>{t("explore.where", { area: ACTIVE_REGION.name })}</b>
-            <input type="search" name="q" autoComplete="off" placeholder={t("explore.searchPlaceholder")} value={q} onChange={(e) => setQ(e.target.value)} />
-          </label>
-          <button className="go" type="submit" aria-label={t("explore.search")}><Icon id="i-search" /></button>
-        </form>
+        <div className="finder-wrap" ref={finderRef}>
+          <form
+            className="finder"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (q.trim()) addRecent({ kind: "q", q: q.trim() });
+              setSearchOpen(false);
+            }}
+          >
+            <label>
+              <b>{t("explore.where", { area: ACTIVE_REGION.name })}</b>
+              <input
+                ref={inputRef}
+                type="search"
+                name="q"
+                autoComplete="off"
+                placeholder={t("explore.searchPlaceholder")}
+                aria-controls={searchOpen ? "search-panel" : undefined}
+                value={q}
+                onFocus={() => !restoringFocus.current && setSearchOpen(true)}
+                onClick={() => setSearchOpen(true)}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  setSearchOpen(true);
+                }}
+              />
+            </label>
+            <button className="go" type="submit" aria-label={t("explore.search")}><Icon id="i-search" /></button>
+          </form>
+          {searchOpen && (
+            <SearchPanel q={q} setQ={setQ} trails={cards} trailItems={searchItems} from={from} onPickPlace={pickPlace} choose={choose} onClose={() => setSearchOpen(false)} />
+          )}
+        </div>
         {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would need a visible legend; the chips are labelled */}
         <div className="cats" role="group" aria-label={t("explore.activity")}>
           {FAMILIES.map((f) => (

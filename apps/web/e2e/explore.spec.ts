@@ -258,3 +258,77 @@ test("Explore works when device storage is blocked", async ({ page }) => {
   await expect(page.locator(".where")).toContainText("Near Katoomba");
   expect(errors).toEqual([]);
 });
+
+const searchBox = (page: Page) => page.getByRole("searchbox", { name: "Trails across the ACT and NSW" });
+const panel = (page: Page) => page.getByRole("region", { name: "Search suggestions" });
+
+test("Search groups trails and places, and copes with a typo", async ({ page }) => {
+  await page.goto("/explore");
+  await searchBox(page).fill("tidbin");
+  await expect(panel(page).getByRole("heading", { name: "Trails" })).toBeVisible();
+  await expect(panel(page).getByRole("heading", { name: "Parks" })).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: /^Tidbinbilla Nature Reserve/ })).toBeVisible();
+  await expect(panel(page).getByRole("link", { name: /Devils Gap Loop/ })).toBeVisible();
+  await searchBox(page).fill("tidbinbila");
+  await expect(panel(page).getByRole("button", { name: /^Tidbinbilla Nature Reserve/ })).toBeVisible();
+  await searchBox(page).fill("zzqqxx");
+  await expect(panel(page).getByText("No trails or places match “zzqqxx”. Check the spelling or try a shorter name.")).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+});
+
+test("Picking a park moves the location and is kept in recent searches", async ({ page }) => {
+  await page.goto("/explore");
+  await searchBox(page).fill("namadgi");
+  await panel(page).getByRole("button", { name: /^Namadgi National Park/ }).click();
+  await expect(searchBox(page)).toHaveValue("");
+  await expect(page.locator(".where")).toContainText("Near Namadgi National Park");
+  await searchBox(page).click();
+  const recent = panel(page).getByRole("region", { name: "Recent searches" });
+  await expect(recent.getByRole("button", { name: /Namadgi National Park/ })).toBeVisible();
+  await recent.getByRole("button", { name: "Clear" }).click();
+  await expect(recent).toBeHidden();
+});
+
+test("Last viewed lists trails opened on this device", async ({ page }) => {
+  await page.goto("/explore");
+  const name = (await page.locator(".pcard .title-link").first().textContent()) ?? "";
+  await page.locator(".pcard .title-link").first().click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
+  await page.goto("/explore");
+  await searchBox(page).click();
+  const viewed = panel(page).getByRole("region", { name: "Last viewed" });
+  await expect(viewed.getByRole("link", { name: new RegExp(name) })).toBeVisible();
+  await viewed.getByRole("button", { name: "Clear" }).click();
+  await expect(viewed).toBeHidden();
+});
+
+test("Last viewed skips trails that no longer exist", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("last-viewed", JSON.stringify([{ slug: "gone-1", name: "Gone Trail", at: 0 }])));
+  await page.goto("/explore");
+  await searchBox(page).click();
+  await expect(panel(page)).toBeVisible();
+  await expect(panel(page).getByText("Gone Trail")).toHaveCount(0);
+});
+
+test("Search results are reachable by keyboard and Escape closes them", async ({ page }) => {
+  await page.goto("/explore");
+  await searchBox(page).fill("tidbin");
+  await expect(panel(page).getByRole("link").first()).toBeVisible();
+  for (let i = 0; i < 4 && !(await panel(page).getByRole("link").first().evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(panel(page).getByRole("link").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toBeHidden();
+  await expect(searchBox(page)).toBeFocused();
+});
+
+test("Search runs on the device: typing only loads our own place list", async ({ page }) => {
+  await page.goto("/explore");
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  await searchBox(page).fill("katoomba");
+  await expect(panel(page).getByRole("button", { name: /^Katoomba Town or suburb/ })).toBeVisible();
+  const ours = (u: URL) => u.hostname === "localhost" || u.hostname === "tiles.trailaroo.com"; // the map's tiles, on desktop
+  expect(requests.map((u) => new URL(u)).filter((u) => u.protocol.startsWith("http") && !ours(u))).toEqual([]);
+  expect(requests.some((u) => u.endsWith("/places.json"))).toBe(true);
+  expect(requests.some((u) => /katoomba/i.test(u))).toBe(false);
+});
