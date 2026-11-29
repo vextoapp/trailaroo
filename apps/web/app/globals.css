@@ -69,3 +69,7 @@ html[data-seen-home] .newhere { display: none; }
 .results-bar .ex-count { margin: 0; }
 .results-bar { margin: var(--space-4) 0; }
 .pcard .facts { margin-top: 2px; }
+.results-none { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-6) 0; }
+.filter-group { display: grid; gap: var(--space-2); }
+.filter-group h3 { font-size: var(--step-0); }
+.filter-group .meta { max-width: 52ch; }

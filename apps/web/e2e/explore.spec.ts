@@ -139,3 +139,55 @@ test("A trail inside a park names the park, with the CAPAD credit", async ({ pag
   await page.goto("/explore?q=Black%20Mountain%20Summit");
   await expect(page.locator(".pcard .meta").first()).toContainText("Black Mountain Nature Reserve");
 });
+
+const countOf = async (page: Page) => Number(((await page.locator("#count").textContent()) ?? "").match(/\d+/)?.[0]);
+
+test("Filters sheet narrows the list and is kept in a shareable link", async ({ page }) => {
+  await page.goto("/explore");
+  const total = await countOf(page);
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Filters" });
+  await sheet.getByRole("group", { name: "Features" }).getByRole("button", { name: "Waterfall" }).click();
+  const show = sheet.getByRole("button", { name: /^Show \d+ trails?$/ });
+  const shown = Number(((await show.textContent()) ?? "").match(/\d+/)?.[0]);
+  expect(shown).toBeGreaterThan(0);
+  expect(shown).toBeLessThan(total);
+  expect(await seriousViolations(page)).toEqual([]);
+  await show.click();
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(/feat=waterfall/);
+  await expect(page.getByRole("button", { name: "Filters (1)" })).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#count")).toHaveText(new RegExp(`^${shown} trails?$`));
+  await expect(page.locator(".pcard").first()).toHaveAttribute("data-tags", /\bwaterfall\b/);
+});
+
+test("Suitability chips say they only match tagged trails, and chips without data are hidden", async ({ page }) => {
+  await page.goto("/explore");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Filters" });
+  await expect(sheet.getByRole("button", { name: "Dogs allowed (where tagged)" })).toBeVisible();
+  await expect(sheet.getByText("Only trails where the map data says so. A trail without data isn't marked either way.")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Wildflowers" })).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: "Wildlife" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeFocused();
+});
+
+test("Filters that match nothing offer to clear them", async ({ page }) => {
+  await page.goto("/explore?feat=cave,beach&within=10");
+  await expect(page.getByText("No trails match these filters.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page).not.toHaveURL(/feat=/);
+  expect(await countOf(page)).toBeGreaterThan(20);
+});
+
+test("Newest sort is offered; Most relevant only while searching, and then by default", async ({ page }) => {
+  await page.goto("/explore");
+  const sort = page.getByRole("combobox", { name: "Sort" });
+  await expect(sort.locator("option", { hasText: "Newest" })).toHaveCount(1);
+  await expect(sort.locator("option", { hasText: "Most relevant" })).toHaveCount(0);
+  await page.goto("/explore?q=mount");
+  await expect(sort).toHaveValue("relevant");
+});

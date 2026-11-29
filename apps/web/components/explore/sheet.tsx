@@ -1,0 +1,33 @@
+"use client";
+import { t } from "@trailaroo/core";
+import { type ReactNode, useEffect, useId, useRef } from "react";
+import { Icon } from "@/components/icon";
+
+type SheetProps = { open: boolean; onClose: () => void; title: string; children: ReactNode; foot?: ReactNode };
+
+/**
+ * A bottom sheet on the native modal <dialog> (docs/mockups `.sheet`): it traps focus, Escape closes it,
+ * and the browser hands focus back to the control that opened it.
+ */
+export function Sheet({ open, onClose, title, children, foot }: SheetProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onClose={onClose}>
+      <div className="sheet-head">
+        <h2 id={titleId}>{title}</h2>
+        <button type="button" className="btn btn-icon btn-quiet" aria-label={t("filters.close")} onClick={onClose}>
+          <Icon id="i-close" />
+        </button>
+      </div>
+      <div className="sheet-body">{children}</div>
+      {foot && <div className="sheet-foot">{foot}</div>}
+    </dialog>
+  );
+}
