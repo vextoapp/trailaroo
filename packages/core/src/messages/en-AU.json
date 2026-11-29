@@ -213,5 +213,6 @@
   "search.group.lookout": "Lookouts",
   "map.searchArea": "Search this area",
   "map.inArea": "In this map area",
-  "map.showAll": "Show all trails again"
+  "map.inAreaClear": "In this map area: show all trails again",
+  "location.changeLabel": "Change where trails are sorted from"
 }

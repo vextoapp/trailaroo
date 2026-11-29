@@ -357,7 +357,7 @@ test.describe("Explore map", () => {
     await page.mouse.move(box.x + box.width / 2, box.y + 120);
     await page.mouse.wheel(0, -400);
     await page.getByRole("button", { name: "Search this area" }).click();
-    const undo = page.getByRole("button", { name: "Show all trails again" });
+    const undo = page.getByRole("button", { name: "In this map area: show all trails again" });
     await expect(undo).toBeVisible();
     const inArea = await countOf(page);
     expect(inArea).toBeLessThan(total);

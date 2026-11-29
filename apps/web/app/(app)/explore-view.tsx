@@ -245,12 +245,12 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
               <h2 id="count" className="ex-count num" aria-live="polite">{count}</h2>
               <p className="where">
                 <span className="meta">{nearBefore}<strong>{place}</strong>{nearAfter}</span>
-                <button type="button" className="btn btn-quiet" onClick={() => openSheet("location")}>{t("location.change")}</button>
+                <button type="button" className="btn btn-quiet" aria-label={t("location.changeLabel")} onClick={() => openSheet("location")}>{t("location.change")}</button>
               </p>
             </div>
             <p className="actions">
               {area && (
-                <button type="button" className="chip" aria-pressed="true" aria-label={t("map.showAll")} onClick={() => setArea(undefined)}>
+                <button type="button" className="chip" aria-pressed="true" aria-label={t("map.inAreaClear")} onClick={() => setArea(undefined)}>
                   {t("map.inArea")}<Icon id="i-close" small />
                 </button>
               )}
