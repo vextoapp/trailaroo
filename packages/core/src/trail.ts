@@ -111,6 +111,8 @@ export const trailPhotoSchema = z.object({
   /** Public-domain images have no licence page. */
   licenceUrl: z.url().optional(),
   sourceUrl: z.url(),
+  /** Where the photo was taken (Commons GPS metadata), for its pin on the trail map. */
+  at: position,
 });
 export type TrailPhoto = z.infer<typeof trailPhotoSchema>;
 

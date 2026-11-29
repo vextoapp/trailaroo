@@ -19,6 +19,7 @@ const photo = {
   licence: "CC BY-SA 4.0",
   licenceUrl: "https://creativecommons.org/licenses/by-sa/4.0",
   sourceUrl: "https://commons.wikimedia.org/wiki/File:View_from_Mt_Ainslie.jpg",
+  at: [149.1573, -35.2706] as [number, number],
 };
 
 describe("trailPhotosSchema", () => {
@@ -27,6 +28,11 @@ describe("trailPhotosSchema", () => {
   it("allows a public-domain photo without a licence URL", () => {
     const { licenceUrl: _, ...pd } = { ...photo, licence: "Public domain" };
     expect(trailPhotosSchema.safeParse({ "1234": [pd] }).success).toBe(true);
+  });
+  it("needs the photo's position, for its map pin", () => {
+    const { at: _, ...noPosition } = photo;
+    expect(trailPhotosSchema.safeParse({ "1234": [noPosition] }).success).toBe(false);
+    expect(trailPhotosSchema.safeParse({ "1234": [{ ...photo, at: [200, -35] }] }).success).toBe(false);
   });
   it("rejects more than three photos", () => expect(trailPhotosSchema.safeParse({ "1234": [photo, photo, photo, photo] }).success).toBe(false));
   it("rejects a photo without an author", () => expect(trailPhotosSchema.safeParse({ "1234": [{ ...photo, author: "" }] }).success).toBe(false));

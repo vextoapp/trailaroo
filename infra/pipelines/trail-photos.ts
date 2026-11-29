@@ -128,7 +128,7 @@ async function imageInfo(titles: string[], thumbWidth: number): Promise<Map<stri
       prop: "imageinfo",
       iiprop: "url|size|mime|extmetadata",
       iiurlwidth: String(thumbWidth),
-      iiextmetadatafilter: "License|LicenseShortName|LicenseUrl|Artist|Credit|ObjectName",
+      iiextmetadatafilter: "License|LicenseShortName|LicenseUrl|Artist|Credit|ObjectName|GPSLatitude|GPSLongitude",
       titles: titles.slice(i, i + 50).join("|"),
     });
     for (const page of body.query?.pages ?? []) {
@@ -159,6 +159,15 @@ function attribution(title: string, info: ImageInfo) {
     ...(licenceUrl ? { licenceUrl: licenceUrl.replace(/^\/\//, "https://") } : {}),
     sourceUrl: info.descriptionurl,
   };
+}
+
+/** Where the photo was taken, from its Commons GPS metadata. Every candidate came from a geosearch, so a pick without one is an error. */
+function photoPosition(title: string, info: ImageInfo): [number, number] {
+  const lat = Number(meta(info, "GPSLatitude")), lon = Number(meta(info, "GPSLongitude"));
+  if (!meta(info, "GPSLatitude") || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+    throw new Error(`${title} has no coordinates on Commons`);
+  }
+  return [Math.round(lon * 1e6) / 1e6, Math.round(lat * 1e6) / 1e6];
 }
 
 // ---- Step 1: find candidates and write the picker ----
@@ -338,7 +347,7 @@ async function applyPicks(path: string, trails: Trail[]) {
       if (!info) throw new Error(`${title} not found on Commons`);
       const why = rejectReason(info);
       if (why) throw new Error(`${title} can't be used: ${why}`);
-      return { file: photoKey(osmId, title), commonsTitle: title, ...attribution(title, info) };
+      return { file: photoKey(osmId, title), commonsTitle: title, ...attribution(title, info), at: photoPosition(title, info) };
     });
     if (list.length) photos[osmId] = list;
     else delete photos[osmId];
