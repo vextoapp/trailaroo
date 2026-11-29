@@ -10,3 +10,4 @@ export * from "./regions";
 export * from "./suitability";
 export * from "./surface";
 export * from "./trail";
+export * from "./wikidata";
