@@ -13,6 +13,8 @@ import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import { bbox, gapsM, inMultiPolygon, multiLineLengthM, orderPieces, type Position, simplify, stitch } from "../../packages/core/src/geo";
 import { ACTIVE_REGION } from "../../packages/core/src/regions";
+import { routeTagTags } from "../../packages/core/src/suitability";
+import { type SurfaceKind, surfaceKind, surfaceRuns } from "../../packages/core/src/surface";
 import { type Family, slugify, type Trail, trailFileSchema } from "../../packages/core/src/trail";
 
 const DATA = ".data";
@@ -65,6 +67,7 @@ const parseTags = (s: string) =>
 
 const nodes = new Map<number, Position>();
 const ways = new Map<number, number[]>();
+const wayTags = new Map<number, Record<string, string>>();
 const relations: { id: number; tags: Record<string, string>; members: { type: string; ref: number }[] }[] = [];
 
 for (const line of readFileSync(`${EXTRACT}-routes.opl`, "utf8").split("\n")) {
@@ -73,7 +76,10 @@ for (const line of readFileSync(`${EXTRACT}-routes.opl`, "utf8").split("\n")) {
   const kind = line[0];
   const id = Number(line.slice(1, line.indexOf(" ")));
   if (kind === "n" && fields.x && fields.y) nodes.set(id, [Number(fields.x), Number(fields.y)]);
-  else if (kind === "w") ways.set(id, (fields.N ?? "").split(",").filter(Boolean).map((n) => Number(n.slice(1))));
+  else if (kind === "w") {
+    ways.set(id, (fields.N ?? "").split(",").filter(Boolean).map((n) => Number(n.slice(1))));
+    wayTags.set(id, parseTags(fields.T ?? ""));
+  }
   else if (kind === "r")
     relations.push({
       id,
@@ -125,6 +131,19 @@ for (const r of relations) {
   const longest = lines.reduce((a, b) => (b.length > a.length ? b : a));
   if (!inRegion(longest[0] as Position)) { skip("starts outside the region"); continue; }
   if (gapsM(lines) > MAX_GAP_SHARE * lengthM) { skip("gaps over 10% of the mapped length"); gapped.push(name); continue; }
+  // Surface of each way, keyed by its node pairs, so it survives stitching the ways into lines.
+  const pairKind = new Map<string, SurfaceKind>();
+  const key = (a: Position, b: Position) => `${a[0]},${a[1]}|${b[0]},${b[1]}`;
+  for (const m of wayMembers) {
+    const kind = surfaceKind(wayTags.get(m.ref)?.surface ?? tags.surface);
+    const pts = (ways.get(m.ref) ?? []).map((n) => nodes.get(n) as Position);
+    for (let i = 1; i < pts.length; i++) {
+      pairKind.set(key(pts[i - 1] as Position, pts[i] as Position), kind);
+      pairKind.set(key(pts[i] as Position, pts[i - 1] as Position), kind);
+    }
+  }
+  const surface = surfaceRuns(lines, (a, b) => pairKind.get(key(a, b)) ?? "unknown");
+  const routeTags = routeTagTags(tags, wayMembers.map((m) => wayTags.get(m.ref) ?? {}));
   const optional = (k: string) => (tags[k]?.trim() ? { [k]: tags[k].trim() } : {});
   const website = tags.website?.startsWith("http") ? { website: tags.website } : {};
   out.push({
@@ -143,6 +162,8 @@ for (const r of relations) {
     ...optional("description"),
     ...website,
     ...osmTags(tags),
+    surface,
+    ...(routeTags.length ? { tags: routeTags } : {}),
     lines: lines.map((l) => simplify(l, DISPLAY_TOLERANCE_M).map(round)),
   });
 }

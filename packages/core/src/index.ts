@@ -5,4 +5,6 @@ export * from "./format";
 export * from "./geo";
 export * from "./i18n";
 export * from "./regions";
+export * from "./suitability";
+export * from "./surface";
 export * from "./trail";

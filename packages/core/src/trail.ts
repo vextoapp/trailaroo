@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { trailTagSchema } from "./suitability";
+import { surfaceRunSchema } from "./surface";
 
 const position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
 
@@ -43,6 +45,10 @@ export const trailSchema = z.object({
   stats: statsSchema.optional(),
   /** The protected area most of the route runs through (CAPAD 2024, CC BY 4.0). */
   park: z.string().optional(),
+  /** Surface along the full-resolution route, metres from the start (OSM way `surface`, else the route's). */
+  surface: z.array(surfaceRunSchema).min(1).optional(),
+  /** Feature and suitability tags, each with its evidence. Absent means unknown, never "no". */
+  tags: z.array(trailTagSchema).min(1).optional(),
   /** Simplified for display; lengthM is measured on the full geometry. */
   lines: z.array(z.array(position).min(2)).min(1),
 });
