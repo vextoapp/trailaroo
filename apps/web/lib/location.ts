@@ -49,6 +49,18 @@ export async function locate(source: LocationSource = browserLocation): Promise<
   }
 }
 
+/** A new fix when location is already allowed for this site; never prompts. */
+async function refreshGps(): Promise<Position | undefined> {
+  try {
+    const permission = await navigator.permissions?.query({ name: "geolocation" });
+    if (permission?.state !== "granted") return undefined;
+    const found = await locate();
+    return "at" in found ? found.at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
 export const chosenSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("home") }),
@@ -63,14 +75,22 @@ const HOME_AT: Position = [HOME_AREA.lon, HOME_AREA.lat];
 /** Where "near" means for Explore: the home area until the person chooses otherwise; kept on the device. */
 export function useChosenLocation() {
   const [chosen, setChosen] = useState<Chosen>(HOME);
-  useEffect(() => {
-    const stored = readStored(LOCATION_KEY, chosenSchema);
-    if (stored) setChosen(stored);
-  }, []);
   const choose = useCallback((c: Chosen) => {
     setChosen(c);
     writeStored(LOCATION_KEY, c);
   }, []);
+  useEffect(() => {
+    const stored = readStored(LOCATION_KEY, chosenSchema);
+    if (!stored) return;
+    if (stored.kind !== "gps") return setChosen(stored);
+    // An old fix isn't "your location" any more: refresh it if the browser already allows it (no prompt),
+    // otherwise start from the home area until the person asks again.
+    let live = true;
+    refreshGps().then((at) => live && at && choose({ kind: "gps", at }));
+    return () => {
+      live = false;
+    };
+  }, [choose]);
   const from = useMemo<Position>(() => (chosen.kind === "home" ? HOME_AT : chosen.at), [chosen]);
   const label = chosen.kind === "home" ? HOME_AREA.name : chosen.kind === "gps" ? t("location.yours") : chosen.name;
   return { chosen, from, label, choose };

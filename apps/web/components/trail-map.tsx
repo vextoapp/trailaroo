@@ -184,18 +184,20 @@ export default function TrailMap(props: Props) {
         map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
       }
       // "Search this area" appears only after the person moves the map themselves (drag, pinch, wheel or keys),
-      // never after it fits itself to a chosen place. MapLibre doesn't mark wheel zooms as the person's, so
-      // watch their input on the map: a move that starts while a pointer is down, or just after a wheel or key.
+      // never after it fits itself to a chosen place. MapLibre marks drags and its zoom buttons, but not wheel zooms
+      // or our cluster zoom, so also watch input on the map: a pointer down or just released, a wheel or a key.
       let pointerDown = false;
       let lastInput = 0;
       const input = () => { lastInput = performance.now(); };
       const { signal } = listeners;
       node.addEventListener("pointerdown", () => { pointerDown = true; }, { signal });
-      window.addEventListener("pointerup", () => { pointerDown = false; }, { signal });
+      window.addEventListener("pointerup", () => { if (pointerDown) input(); pointerDown = false; }, { signal });
       node.addEventListener("wheel", input, { passive: true, signal });
       node.addEventListener("keydown", input, { signal });
       let byPerson = false;
-      map.on("movestart", () => { byPerson = pointerDown || performance.now() - lastInput < 300; });
+      map.on("movestart", (e) => {
+        byPerson = ("originalEvent" in e && Boolean(e.originalEvent)) || pointerDown || performance.now() - lastInput < 300;
+      });
       const markCenter = () => {
         const c = map.getCenter();
         node.dataset.center = `${c.lng.toFixed(4)},${c.lat.toFixed(4)}`;

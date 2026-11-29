@@ -208,6 +208,22 @@ test("Use my location sorts trails from the device and is remembered", async ({ 
   noLocationInUrl(page);
 });
 
+test("A remembered GPS location is refreshed on the next visit, not reused", async ({ page, context }) => {
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: -33.71, longitude: 150.31 }); // Katoomba
+  await page.goto("/explore");
+  await page.getByRole("button", { name: "Change" }).click();
+  await page.getByRole("dialog", { name: "Show trails near" }).getByRole("button", { name: /Use my location/ }).click();
+  await expect(page.locator(".where")).toContainText("Near your location");
+  const firstTitle = page.locator(".pcard .title-link").first();
+  const nearKatoomba = await firstTitle.textContent();
+  await context.setGeolocation({ latitude: -35.2708, longitude: 149.1567 }); // a week later, in Canberra
+  await page.reload();
+  await expect(page.locator(".where")).toContainText("Near your location");
+  await expect(firstTitle).not.toHaveText(nearKatoomba ?? "");
+  await expect(page.locator(".pcard .meta").first()).not.toContainText("Blue Mountains");
+});
+
 test("GPS outside the region keeps trails sorted from Canberra", async ({ page, context }) => {
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ latitude: -37.81, longitude: 144.96 }); // Melbourne
@@ -364,6 +380,13 @@ test.describe("Explore map", () => {
     await expect(map(page)).toHaveAttribute("data-trail-count", String(inArea));
     await undo.click();
     await expect(page.locator("#count")).toHaveText(`${total} trails`);
+  });
+
+  test("Zooming with the map's buttons also offers Search this area", async ({ page }) => {
+    await page.goto("/explore");
+    await expect(map(page)).toHaveAttribute("data-center", /,/);
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await expect(page.getByRole("button", { name: "Search this area" })).toBeVisible();
   });
 
   test("Hovering a card highlights its route on the map", async ({ page }) => {
