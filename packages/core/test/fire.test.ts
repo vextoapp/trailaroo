@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { districtsFor, districtsForCouncil, FIRE_DISTRICT_COUNCILS, FIRE_DISTRICTS } from "../src/fire";
+import { districtsFor, districtsForCouncil, FIRE_DISTRICT_COUNCILS, FIRE_DISTRICTS, parseFireFeed, sameDistricts } from "../src/fire";
 import type { Position } from "../src/geo";
 
 const square = (x: number, y: number): Position[][][] => [[[[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1], [x, y]]]];
@@ -42,4 +42,29 @@ describe("districtsForCouncil", () => {
     ["Murrumbidgee Council", ["Northern Riverina", "Southern Riverina"]],
     ["Alpine Shire", []], // Victoria
   ])("%s → %j", (name, expected) => expect(districtsForCouncil(name)).toEqual(expected));
+});
+
+describe("parseFireFeed", () => {
+  const xml = `<?xml version="1.0"?><FireDangerMap>
+    <District><Name>Far Western</Name><RegionNumber>21</RegionNumber><Councils>Bourke; Cobar</Councils></District>
+    <District><Name>ACT</Name><RegionNumber>8</RegionNumber></District>
+    <District><Name>Test &amp; Co</Name><Councils>Smith &amp; Jones</Councils></District>
+  </FireDangerMap>`;
+  it("reads districts and their councils, decoding entities", () =>
+    expect(parseFireFeed(xml)).toEqual({ "Far Western": ["Bourke", "Cobar"], ACT: [], "Test & Co": ["Smith & Jones"] }));
+  it("returns undefined for a page that isn't the feed", () => expect(parseFireFeed("<html><body>Down for maintenance</body></html>")).toBeUndefined());
+});
+
+describe("sameDistricts", () => {
+  it("ignores the order of districts and councils", () =>
+    expect(sameDistricts({ A: ["x", "y"], B: [] }, { B: [], A: ["y", "x"] })).toBe(true));
+  it("sees a moved council", () => expect(sameDistricts({ A: ["x"], B: ["y"] }, { A: ["x", "y"], B: [] })).toBe(false));
+  it("sees a new district", () => expect(sameDistricts({ A: [] }, { A: [], B: [] })).toBe(false));
+});
+
+describe("districtsForCouncil with inherited object keys", () => {
+  it("doesn't match constructor or toString", () => {
+    expect(districtsForCouncil("constructor")).toEqual([]);
+    expect(districtsForCouncil("toString")).toEqual([]);
+  });
 });

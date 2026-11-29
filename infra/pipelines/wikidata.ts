@@ -1,7 +1,7 @@
 /**
  * Adds short English descriptions from Wikidata (CC0) to the top sights in packages/core/data/trails.json
  * that carry a `wikidata` tag in OpenStreetMap. Runs in pnpm data:trails, after trail-features.ts.
- * Answers are cached in .data/wikidata.json (null = checked, none), so a nightly run only asks about new items.
+ * Answers are cached in .data/wikidata.json (null = checked, none); a nightly run asks only about new items and ones without a description yet.
  * If Wikidata can't be reached the sights stay without descriptions and the build goes on.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -35,7 +35,8 @@ async function main() {
   const file = trailFileSchema.parse(JSON.parse(readFileSync(FILE, "utf8")));
   const cache = existsSync(CACHE) ? z.record(z.string(), z.string().nullable()).parse(JSON.parse(readFileSync(CACHE, "utf8"))) : {};
   const ids = [...new Set(file.trails.flatMap((t) => t.sights ?? []).flatMap((s) => (s.wikidata ? [s.wikidata] : [])))];
-  const todo = ids.filter((id) => !(id in cache));
+  // Items without an English description are asked again each run (there are few), so a description added later shows up.
+  const todo = ids.filter((id) => typeof cache[id] !== "string");
   try {
     for (let i = 0; i < todo.length; i += BATCH) {
       const batch = todo.slice(i, i + BATCH);
@@ -45,7 +46,7 @@ async function main() {
       await sleep(DELAY_MS);
     }
   } catch (e) {
-    console.warn(`Wikidata unavailable (${e}); ${todo.filter((id) => !(id in cache)).length} sights stay without a description this run.`);
+    console.warn(`Wikidata unavailable (${e}); ${todo.filter((id) => typeof cache[id] !== "string").length} items stay without a description this run.`);
   }
   let described = 0;
   for (const sight of file.trails.flatMap((t) => t.sights ?? [])) {

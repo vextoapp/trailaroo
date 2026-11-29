@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { inMultiPolygon, type Position } from "./geo";
 
 /**
@@ -85,10 +86,28 @@ export function councilKey(osmName: string): string {
 /** The fire weather districts an OSM council (admin_level=6) belongs to; empty outside NSW. */
 export function districtsForCouncil(osmName: string): FireDistrict[] {
   const key = councilKey(osmName);
-  const alias = ALIASES[osmName] ?? ALIASES[key];
+  const alias = Object.hasOwn(ALIASES, osmName) ? ALIASES[osmName] : Object.hasOwn(ALIASES, key) ? ALIASES[key] : undefined;
   if (alias) return [...alias];
   const d = councilDistrict(key);
   return d ? [d] : [];
+}
+
+const feedSchema = z.record(z.string().min(1), z.array(z.string().min(1)));
+const decode = (s: string) =>
+  s.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" })[e] ?? "").trim();
+
+/** Districts and their councils from the RFS fdrToban.xml feed; undefined if the text holds no districts (not the feed). */
+export function parseFireFeed(xml: string): Record<string, string[]> | undefined {
+  const tag = (block: string, name: string) => decode(block.match(new RegExp(`<${name}>([^<]*)</${name}>`))?.[1] ?? "");
+  const blocks = [...xml.matchAll(/<District>([\s\S]*?)<\/District>/g)].map(([, block = ""]) => block);
+  if (!blocks.length) return undefined;
+  return feedSchema.parse(Object.fromEntries(blocks.map((b) => [tag(b, "Name"), tag(b, "Councils").split(";").map(decode).filter(Boolean)])));
+}
+
+/** Same districts with the same councils, whatever the order. */
+export function sameDistricts(a: Readonly<Record<string, readonly string[]>>, b: Readonly<Record<string, readonly string[]>>): boolean {
+  const norm = (r: Readonly<Record<string, readonly string[]>>) => JSON.stringify(Object.keys(r).sort().map((k) => [k, [...(r[k] ?? [])].sort()]));
+  return norm(a) === norm(b);
 }
 
 /** Every district any of the sample points falls in, sorted. A trail crossing a border gets both. */

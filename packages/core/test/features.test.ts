@@ -104,6 +104,10 @@ describe("nearbyTags", () => {
     expect(ev(nearbyTags(route, start, [point({ leisure: "playground" }, 0, 250)]), "kid-friendly")).toMatchObject({ kind: "nearby", feature: "leisure=playground", atM: 0 });
     expect(nearbyTags(route, start, [point({ leisure: "playground" }, 1000, 250)])).toEqual([]);
   });
+  it("tags a river the route crosses even when the river's vertices are far away", () => {
+    const river: MappedFeature = { tags: { waterway: "river" }, osm: "w9", geometry: { type: "lines", lines: [[[149 + 500 * LON_M, -35 + 400 * M], [149 + 500 * LON_M, -35 - 400 * M]]] } };
+    expect(ev(nearbyTags(route, start, [river]), "river")).toMatchObject({ kind: "nearby", distM: 0, feature: "waterway=river" });
+  });
   it("keeps the nearest evidence per tag", () => {
     const got = ev(nearbyTags(route, start, [point({ tourism: "viewpoint" }, 500, 150, "n1"), point({ tourism: "viewpoint" }, 600, 20, "n2")]), "views");
     expect(got).toMatchObject({ osm: "n2" });
@@ -135,6 +139,13 @@ describe("poisFor", () => {
     const [p] = poisFor(route, [box({ amenity: "parking" }, 100, 140, 20, 60, "w8")]);
     expect(p?.kind).toBe("parking");
     expect(p?.at[1]).toBeCloseTo(-35 + 40 * M, 6);
+  });
+});
+
+describe("pickSights with a shared name", () => {
+  it("keeps a peak and a lookout that share a name", () => {
+    const s = (kind: Sight["kind"], distM: number): Sight => ({ kind, name: "Mount Kaputar", at: [150, -30], distM, atM: 0, osm: "n1" });
+    expect(pickSights([s("viewpoint", 10), s("peak", 120)]).map((x) => x.kind)).toEqual(["peak", "viewpoint"]);
   });
 });
 

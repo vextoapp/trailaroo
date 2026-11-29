@@ -17,7 +17,8 @@ const KINDS: Record<string, SurfaceKind> = {
 
 /** OSM `surface` value → class. Multiple values ("a;b") and anything unlisted are unknown, never guessed. */
 export function surfaceKind(osm?: string): SurfaceKind {
-  return (osm && KINDS[osm.trim().toLowerCase()]) || "unknown";
+  const key = osm?.trim().toLowerCase();
+  return (key && Object.hasOwn(KINDS, key) && KINDS[key]) || "unknown";
 }
 
 /** Runs of equal surface along the route, from a per-segment classifier. Whole metres. */

@@ -9,7 +9,7 @@ import { createReadStream, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import { sampleLine } from "../../packages/core/src/elevation";
-import { councilKey, districtsFor, districtsForCouncil, FIRE_DISTRICT_COUNCILS, type FireDistrict } from "../../packages/core/src/fire";
+import { councilKey, districtsFor, districtsForCouncil, FIRE_DISTRICT_COUNCILS, type FireDistrict, parseFireFeed, sameDistricts } from "../../packages/core/src/fire";
 import { bbox, type Position } from "../../packages/core/src/geo";
 import { ACTIVE_REGION } from "../../packages/core/src/regions";
 import { trailFileSchema } from "../../packages/core/src/trail";
@@ -44,14 +44,12 @@ async function checkFeed() {
     console.warn(`Couldn't read the RFS feed to check the district list (${e}); using the snapshot.`);
     return;
   }
-  const tag = (block: string, name: string) => block.match(new RegExp(`<${name}>([^<]*)</${name}>`))?.[1]?.trim() ?? "";
-  const live = Object.fromEntries(
-    [...xml.matchAll(/<District>([\s\S]*?)<\/District>/g)].map(([, block = ""]) => [
-      tag(block, "Name"),
-      tag(block, "Councils").split(";").map((c) => c.trim()).filter(Boolean),
-    ]),
-  );
-  if (JSON.stringify(live) !== JSON.stringify(FIRE_DISTRICT_COUNCILS)) {
+  const live = parseFireFeed(xml);
+  if (!live) {
+    console.warn("The RFS feed returned no districts (not the feed, or down for maintenance); using the snapshot.");
+    return;
+  }
+  if (!sameDistricts(live, FIRE_DISTRICT_COUNCILS)) {
     throw new Error(`The RFS feed's districts or councils changed. Update FIRE_DISTRICT_COUNCILS in packages/core/src/fire.ts:\n${JSON.stringify(live, null, 1)}`);
   }
 }

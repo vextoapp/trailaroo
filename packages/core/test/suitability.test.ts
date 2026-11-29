@@ -26,3 +26,8 @@ describe("routeTagTags", () => {
   });
   it("is empty without tags", () => expect(routeTagTags({}, [{}])).toEqual([]));
 });
+
+describe("routeTagTags with inherited object keys", () => {
+  it("ignores dog=constructor on the route and falls back to the ways", () =>
+    expect(routeTagTags({ dog: "constructor" }, [{ dog: "yes" }])).toEqual([{ tag: "dogs-allowed", evidence: { kind: "route-tag", key: "dog", value: "yes" } }]));
+});

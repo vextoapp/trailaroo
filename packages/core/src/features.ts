@@ -140,6 +140,13 @@ function nearest(f: MappedFeature, lines: Position[][], samples: { at: Position;
     const r = nearestOnLines(v, lines);
     if (r.distM < best.distM) best = r;
   }
+  // A long straight river can cross the route far from any of its vertices: measure from the route to it too.
+  if (f.geometry.type === "lines") {
+    for (const s of samples) {
+      const d = nearestOnLines(s.at, f.geometry.lines).distM;
+      if (d < best.distM) best = { distM: d, atM: Math.round(s.distM) };
+    }
+  }
   return best;
 }
 
@@ -244,13 +251,14 @@ export function sightsFor(lines: Position[][], features: MappedFeature[]): Sight
 }
 
 const FIRST: readonly SightKind[] = ["peak", "waterfall"];
-/** Within 300 m, peaks and waterfalls first, then nearest; at most 6, one per name (the nearest). */
+/** Within 300 m, peaks and waterfalls first, then nearest; at most 6, one per name and kind (the nearest). */
 export function pickSights(candidates: Sight[]): Sight[] {
   const byName = new Map<string, Sight>();
   for (const s of candidates) {
     if (s.distM > SIGHT_RADIUS_M) continue;
-    const old = byName.get(s.name);
-    if (!old || s.distM < old.distM) byName.set(s.name, s);
+    const key = `${s.kind}|${s.name}`;
+    const old = byName.get(key);
+    if (!old || s.distM < old.distM) byName.set(key, s);
   }
   const rank = (s: Sight) => (FIRST.includes(s.kind) ? 0 : 1);
   return [...byName.values()].sort((a, b) => rank(a) - rank(b) || a.distM - b.distM).slice(0, MAX_SIGHTS);

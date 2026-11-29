@@ -37,3 +37,7 @@ describe("surfaceBreakdown", () => {
     expect(surfaceBreakdown([["sealed", 0, 50], ["dirt", 50, 120], ["sealed", 120, 150]])).toEqual({ sealed: 80, gravel: 0, dirt: 70, unknown: 0 });
   });
 });
+
+describe("surfaceKind with inherited object keys", () => {
+  it.each(["constructor", "toString", "__proto__"])("%s is unknown", (v) => expect(surfaceKind(v)).toBe("unknown"));
+});

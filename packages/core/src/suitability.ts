@@ -31,7 +31,8 @@ const DOG_RULES: Record<string, TagKind> = { yes: "dogs-allowed", leashed: "dogs
 /** The route's own dog tag wins; otherwise any way saying no means not on part of it, and allowed needs every way to say so. */
 function dogTag(relation: Tags, ways: Tags[]): TrailTag | undefined {
   const own = relation.dog?.trim();
-  if (own && DOG_RULES[own]) return { tag: DOG_RULES[own], evidence: tagged("dog", own) };
+  const ownRule = own && Object.hasOwn(DOG_RULES, own) ? DOG_RULES[own] : undefined;
+  if (own && ownRule) return { tag: ownRule, evidence: tagged("dog", own) };
   if (!ways.length) return undefined;
   if (ways.some((w) => w.dog === "no")) return { tag: "dogs-not-allowed", evidence: tagged("dog", "no", true) };
   if (!ways.every((w) => w.dog === "yes" || w.dog === "leashed")) return undefined;
