@@ -22,7 +22,7 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 .app-main { padding: var(--space-4) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-8) calc(var(--space-4) + env(safe-area-inset-left)); max-width: 1440px; margin: 0 auto; }
 .preview-banner { margin-bottom: var(--space-4); }
 .map > .map-canvas { position: absolute; inset: 0; } /* beats .maplibregl-map { position: relative } */
-.map-status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); }
+.map-status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); pointer-events: none; } /* the map stays usable while the basemap loads */
 .maplibregl-ctrl-attrib { font-family: var(--font-sans); }
 
 /* ---------- Golden hour, app layout (mirrors docs/mockups home, explore, trail) ---------- */

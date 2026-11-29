@@ -332,3 +332,61 @@ test("Search runs on the device: typing only loads our own place list", async ({
   expect(requests.some((u) => u.endsWith("/places.json"))).toBe(true);
   expect(requests.some((u) => /katoomba/i.test(u))).toBe(false);
 });
+
+test.describe("Explore map", () => {
+  test.skip(({ isMobile }) => isMobile, "the map sits beside the list on desktop");
+  const map = (page: Page) => page.locator(".ex-map .map-canvas");
+
+  test("The map shows the same trails as the list, following the filters", async ({ page }) => {
+    await page.goto("/explore");
+    await expect(map(page)).toHaveAttribute("data-trail-count", String(await countOf(page)));
+    await page.goto("/explore?feat=waterfall");
+    await expect(map(page)).toHaveAttribute("data-trail-count", String(await countOf(page)));
+    await page.goto("/explore?feat=cave,beach&within=10");
+    await expect(map(page)).toHaveAttribute("data-trail-count", "0");
+  });
+
+  test("Search this area narrows the list to the map's view, and can be undone", async ({ page }) => {
+    await page.goto("/explore");
+    await expect(map(page)).toHaveAttribute("data-center", /,/);
+    const total = await countOf(page);
+    const canvas = page.locator(".ex-map .maplibregl-canvas");
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error("no map");
+    // Zoom in with the wheel: a move the person made, unlike the map fitting itself to a place.
+    await page.mouse.move(box.x + box.width / 2, box.y + 120);
+    await page.mouse.wheel(0, -400);
+    await page.getByRole("button", { name: "Search this area" }).click();
+    const undo = page.getByRole("button", { name: "Show all trails again" });
+    await expect(undo).toBeVisible();
+    const inArea = await countOf(page);
+    expect(inArea).toBeLessThan(total);
+    await expect(map(page)).toHaveAttribute("data-trail-count", String(inArea));
+    await undo.click();
+    await expect(page.locator("#count")).toHaveText(`${total} trails`);
+  });
+
+  test("Hovering a card highlights its route on the map", async ({ page }) => {
+    await page.goto("/explore");
+    await expect(map(page)).toHaveAttribute("data-center", /,/);
+    const card = page.locator(".pcard").first();
+    const slug = ((await card.locator(".title-link").getAttribute("href")) ?? "").replace("/trails/", "");
+    await card.hover();
+    await expect(map(page)).toHaveAttribute("data-highlight", slug);
+    await page.locator("#count").hover();
+    await expect(map(page)).toHaveAttribute("data-highlight", "");
+  });
+
+  test("Choosing a place moves the map there", async ({ page }) => {
+    await page.goto("/explore");
+    await expect(map(page)).toHaveAttribute("data-center", /,/);
+    await page.getByRole("button", { name: "Change" }).click();
+    const sheet = page.getByRole("dialog", { name: "Show trails near" });
+    await sheet.getByRole("searchbox", { name: "Type a town or suburb" }).fill("Katoomba");
+    await sheet.getByRole("button", { name: /^Katoomba Town or suburb/ }).click();
+    await expect.poll(async () => {
+      const [lon, lat] = ((await map(page).getAttribute("data-center")) ?? "0,0").split(",").map(Number);
+      return Math.abs((lon ?? 0) - 150.31) < 0.2 && Math.abs((lat ?? 0) + 33.71) < 0.2;
+    }).toBe(true);
+  });
+});

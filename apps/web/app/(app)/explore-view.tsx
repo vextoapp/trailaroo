@@ -11,6 +11,7 @@ import {
   type Filters,
   filterParams,
   formatDistance,
+  HOME_AREA,
   type LENGTHS,
   type MessageKey,
   matches,
@@ -30,7 +31,8 @@ import { DifficultyBadge } from "@/components/difficulty-badge";
 import { Icon } from "@/components/icon";
 import { LazyMap } from "@/components/lazy-map";
 import { PreviewBanner } from "@/components/preview-banner";
-import { useChosenLocation } from "@/lib/location";
+import { type BBox, useChosenLocation } from "@/lib/location";
+import { highlight } from "@/lib/map-events";
 import { addRecent } from "@/lib/recent";
 
 // Loaded on first open, to keep first-load JS under budget (docs/perf/2026-11-28-m2-baseline.md).
@@ -81,6 +83,16 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
   };
   const closeSheet = () => setSheet(undefined);
   const { chosen, from, label: place, choose } = useChosenLocation();
+  // "Search this area": the list shows only trails starting inside the map's view, until cleared.
+  const [area, setArea] = useState<BBox>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new location starts a new area search
+  useEffect(() => setArea(undefined), [chosen]);
+  const focus = useMemo<BBox>(() => {
+    if (chosen.kind === "home") return [...HOME_AREA.bbox];
+    if (chosen.kind === "place" && chosen.bbox) return chosen.bbox;
+    const [lon, lat] = chosen.at;
+    return [lon - 0.05, lat - 0.05, lon + 0.05, lat + 0.05];
+  }, [chosen]);
   const [searchOpen, setSearchOpen] = useState(false);
   const finderRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -147,16 +159,18 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
   }, [q, filters, sortChoice, view, urlRead]);
   // A new search or filter starts again from the first page.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the filters change
-  useEffect(() => setLimit(PAGE), [query, filters, sort]);
+  useEffect(() => setLimit(PAGE), [query, filters, sort, area]);
 
   const chips = useMemo(() => chipsWithData(cards), [cards]);
   const searchItems = useMemo(() => cards.map((c) => ({ name: c.name, also: c.park, at: c.start, value: c.slug })), [cards]);
   const shown = useMemo(() => {
     const scores = query ? new Map(rank(query, searchItems, from, cards.length).map((r) => [r.item.value, r.score])) : undefined;
-    const kept = cards.filter((c) => (!scores || scores.has(c.slug)) && matches(c, filters, from));
+    const inArea = ({ start: [lon, lat] }: ExploreCard) => !area || (lon >= area[0] && lon <= area[2] && lat >= area[1] && lat <= area[3]);
+    const kept = cards.filter((c) => (!scores || scores.has(c.slug)) && matches(c, filters, from) && inArea(c));
     return sortTrails(kept, sort, from, scores) as ExploreCard[];
-  }, [cards, searchItems, query, filters, sort, from]);
-  const anyFilter = filters.fam || filters.diff || filters.len || filters.climb || activeCount(filters) > 0;
+  }, [cards, searchItems, query, filters, sort, from, area]);
+  const mapTrails = useMemo(() => shown.map(({ slug, start }) => ({ slug, start })), [shown]);
+  const anyFilter = filters.fam || filters.diff || filters.len || filters.climb || activeCount(filters) > 0 || area;
   const sheetCount = activeCount(filters);
   const count = shown.length === 1 ? t("explore.countOne") : t("explore.count", { count: shown.length });
   const [osmCreditBefore, osmCreditAfter] = t("credit.osm").split("{osm}");
@@ -228,6 +242,11 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
               </p>
             </div>
             <p className="actions">
+              {area && (
+                <button type="button" className="chip" aria-pressed="true" aria-label={t("map.showAll")} onClick={() => setArea(undefined)}>
+                  {t("map.inArea")}<Icon id="i-close" small />
+                </button>
+              )}
               <button type="button" className="chip" onClick={() => openSheet("filters")}>
                 <Icon id="i-filter" small />{sheetCount ? t("filters.openCount", { count: sheetCount }) : t("filters.open")}
               </button>
@@ -242,7 +261,7 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
             anyFilter ? (
               <div className="results-none">
                 <p>{t("explore.noneFiltered")}</p>
-                <button type="button" className="btn" onClick={() => setFilters(NO_FILTERS)}>{t("explore.clearFilters")}</button>
+                <button type="button" className="btn" onClick={() => { setFilters(NO_FILTERS); setArea(undefined); }}>{t("explore.clearFilters")}</button>
               </div>
             ) : (
               <p>{t("explore.none", { q })}</p>
@@ -250,7 +269,15 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
           ) : (
             <div className="cards">
               {shown.slice(0, limit).map((c) => (
-                <article key={c.slug} className="pcard" data-tags={c.tags.join(" ")}>
+                <article
+                  key={c.slug}
+                  className="pcard"
+                  data-tags={c.tags.join(" ")}
+                  onMouseEnter={() => highlight(c.slug)}
+                  onMouseLeave={() => highlight(null)}
+                  onFocus={() => highlight(c.slug)}
+                  onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && highlight(null)}
+                >
                   {c.cover}
                   <div>
                     <h3><Link className="title-link" href={`/trails/${c.slug}`}>{c.name}</Link></h3>
@@ -277,7 +304,7 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
           <p className="credit">{t("credit.photos")}</p>
         </section>
         <div className="map ex-map">
-          {(wide || view === "map") && <LazyMap mode="all" label={t("explore.mapLabel", { count, area: place })} />}
+          {(wide || view === "map") && <LazyMap mode="all" label={t("explore.mapLabel", { count, area: place })} trails={mapTrails} focus={focus} onArea={setArea} />}
         </div>
       </div>
 

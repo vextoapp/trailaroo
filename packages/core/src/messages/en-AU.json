@@ -36,7 +36,7 @@
   "og.creditCapad": "Park name: CAPAD, CC BY 4.0",
   "map.loading": "Loading map…",
   "map.offline": "The map needs a connection. Offline maps arrive in a later update.",
-  "explore.mapLabel": "Map of {count} near {area}. The list shows the same trails as text.",
+  "explore.mapLabel": "Map of {count} near {area}, grouped into numbered clusters when zoomed out. The list shows the same trails as text.",
   "offline.title": "You're offline",
   "offline.body": "This page hasn't been saved on this device yet. Pages you've opened before still work. Try again when you have signal.",
   "offline.back": "Go to Explore",
@@ -210,5 +210,8 @@
   "search.group.peak": "Peaks",
   "search.group.lake": "Lakes",
   "search.group.waterfall": "Waterfalls",
-  "search.group.lookout": "Lookouts"
+  "search.group.lookout": "Lookouts",
+  "map.searchArea": "Search this area",
+  "map.inArea": "In this map area",
+  "map.showAll": "Show all trails again"
 }
