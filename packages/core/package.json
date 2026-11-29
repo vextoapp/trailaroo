@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./trails": "./src/trails.ts"
+    "./trails": "./src/trails.ts",
+    "./places": "./src/places.ts"
   },
   "scripts": {
     "test": "vitest run",
