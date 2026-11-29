@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { poiSchema, sightSchema } from "./features";
 import { FIRE_DISTRICTS } from "./fire";
 import { trailTagSchema } from "./suitability";
 import { surfaceRunSchema } from "./surface";
@@ -52,6 +53,10 @@ export const trailSchema = z.object({
   surface: z.array(surfaceRunSchema).min(1).optional(),
   /** Feature and suitability tags, each with its evidence. Absent means unknown, never "no". */
   tags: z.array(trailTagSchema).min(1).optional(),
+  /** Water, toilets, parking, shelters and viewpoints within 200 m, in order along the route (OSM). */
+  pois: z.array(poiSchema).min(1).optional(),
+  /** Up to 6 named peaks, waterfalls, viewpoints, historic sites and caves within 300 m (OSM, Wikidata). */
+  sights: z.array(sightSchema).min(1).optional(),
   /** Simplified for display; lengthM is measured on the full geometry. */
   lines: z.array(z.array(position).min(2)).min(1),
 });
