@@ -245,6 +245,39 @@ test("GPS turned off says so and keeps Canberra", async ({ page }) => {
   await expect(page.locator(".where")).toContainText("Near Canberra");
 });
 
+test("A slow GPS fix doesn't undo a place chosen while it was coming", async ({ page }) => {
+  await page.addInitScript(() => {
+    const slow: Geolocation["getCurrentPosition"] = (ok) => {
+      setTimeout(() => ok({ coords: { latitude: -33.71, longitude: 150.31 } } as GeolocationPosition), 1500); // Katoomba
+    };
+    Object.defineProperty(navigator.geolocation, "getCurrentPosition", { value: slow });
+  });
+  await page.goto("/explore");
+  await page.getByRole("button", { name: "Change" }).click();
+  const sheet = page.getByRole("dialog", { name: "Show trails near" });
+  await sheet.getByRole("button", { name: /Use my location/ }).click();
+  await sheet.getByRole("button", { name: /^Home area: Canberra/ }).click();
+  await page.waitForTimeout(2000);
+  await expect(page.locator(".where")).toContainText("Near Canberra");
+  await page.reload();
+  await expect(page.locator(".where")).toContainText("Near Canberra");
+});
+
+test("The place list loads again after a failed first try", async ({ page }) => {
+  let fail = true;
+  await page.route("**/places.json", (route) => (fail ? route.abort() : route.continue()));
+  await page.goto("/explore");
+  await page.getByRole("button", { name: "Change" }).click();
+  const sheet = page.getByRole("dialog", { name: "Show trails near" });
+  await sheet.getByRole("searchbox", { name: "Type a town or suburb" }).fill("Katoomba");
+  await expect(sheet.getByText("Places couldn't load. Trails still search.")).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toBeHidden();
+  fail = false;
+  await page.getByRole("button", { name: "Change" }).click();
+  await expect(sheet.getByRole("button", { name: /^Katoomba Town or suburb/ })).toBeVisible();
+});
+
 test("A typed place moves the location", async ({ page }) => {
   await page.goto("/explore");
   await page.getByRole("button", { name: "Change" }).click();
@@ -337,6 +370,15 @@ test("Search results are reachable by keyboard and Escape closes them", async ({
   await expect(searchBox(page)).toBeFocused();
 });
 
+test("Closing search suggestions with the Close button hands focus back to the box", async ({ page }) => {
+  await page.goto("/explore");
+  await searchBox(page).fill("tidbin");
+  await panel(page).getByRole("button", { name: "Close search suggestions" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel(page)).toBeHidden();
+  await expect(searchBox(page)).toBeFocused();
+});
+
 test("Search runs on the device: typing only loads our own place list", async ({ page }) => {
   await page.goto("/explore");
   const requests: string[] = [];
@@ -397,6 +439,16 @@ test.describe("Explore map", () => {
     await card.hover();
     await expect(map(page)).toHaveAttribute("data-highlight", slug);
     await page.locator("#count").hover();
+    await expect(map(page)).toHaveAttribute("data-highlight", "");
+  });
+
+  test("A highlighted route goes out when its trail leaves the list", async ({ page }) => {
+    await page.goto("/explore?len=long");
+    await expect(map(page)).toHaveAttribute("data-center", /,/);
+    const slug = ((await page.locator(".pcard .title-link").first().getAttribute("href")) ?? "").replace("/trails/", "");
+    await page.evaluate((s) => window.dispatchEvent(new CustomEvent("trail-highlight", { detail: s })), slug);
+    await expect(map(page)).toHaveAttribute("data-highlight", slug);
+    await page.getByRole("button", { name: /^Under 5 km/ }).click();
     await expect(map(page)).toHaveAttribute("data-highlight", "");
   });
 

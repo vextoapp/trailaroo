@@ -55,6 +55,8 @@ test("Search still finds places in flight mode once the place list has loaded", 
   const placesLoaded = page.waitForResponse((r) => r.url().endsWith("/places.json") && r.ok());
   await box.click();
   await placesLoaded;
+  // The service worker writes the response to its cache after handing it to the page: wait for the write.
+  await page.waitForFunction(async () => Boolean(await caches.match("/places.json")));
 
   await context.setOffline(true);
   await page.reload();

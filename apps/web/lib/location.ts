@@ -1,5 +1,5 @@
 import { ACTIVE_REGION, HOME_AREA, LOCATION_KEY, type Position, t } from "@trailaroo/core";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { readStored, writeStored } from "./device-store";
 
@@ -75,10 +75,21 @@ const HOME_AT: Position = [HOME_AREA.lon, HOME_AREA.lat];
 /** Where "near" means for Explore: the home area until the person chooses otherwise; kept on the device. */
 export function useChosenLocation() {
   const [chosen, setChosen] = useState<Chosen>(HOME);
+  const revision = useRef(0); // bumped by every choice, so a slow GPS answer can't undo a later one
   const choose = useCallback((c: Chosen) => {
+    revision.current++;
     setChosen(c);
     writeStored(LOCATION_KEY, c);
   }, []);
+  /** For a choice that arrives later (a GPS fix): the returned function applies it only if nothing was chosen meanwhile. */
+  const chooseLater = useCallback(() => {
+    const at = revision.current;
+    return (c: Chosen) => {
+      if (revision.current !== at) return false;
+      choose(c);
+      return true;
+    };
+  }, [choose]);
   useEffect(() => {
     const stored = readStored(LOCATION_KEY, chosenSchema);
     if (!stored) return;
@@ -86,12 +97,13 @@ export function useChosenLocation() {
     // An old fix isn't "your location" any more: refresh it if the browser already allows it (no prompt),
     // otherwise start from the home area until the person asks again.
     let live = true;
-    refreshGps().then((at) => live && at && choose({ kind: "gps", at }));
+    const commit = chooseLater();
+    refreshGps().then((at) => live && at && commit({ kind: "gps", at }));
     return () => {
       live = false;
     };
-  }, [choose]);
+  }, [chooseLater]);
   const from = useMemo<Position>(() => (chosen.kind === "home" ? HOME_AT : chosen.at), [chosen]);
   const label = chosen.kind === "home" ? HOME_AREA.name : chosen.kind === "gps" ? t("location.yours") : chosen.name;
-  return { chosen, from, label, choose };
+  return { chosen, from, label, choose, chooseLater };
 }

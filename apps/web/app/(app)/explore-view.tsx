@@ -26,7 +26,7 @@ import {
 import type { Place } from "@trailaroo/core/places";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { DifficultyBadge } from "@/components/difficulty-badge";
 import { Icon } from "@/components/icon";
 import { LazyMap } from "@/components/lazy-map";
@@ -89,7 +89,7 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
     setSheet(s);
   };
   const closeSheet = () => setSheet(undefined);
-  const { chosen, from, label: place, choose } = useChosenLocation();
+  const { chosen, from, label: place, choose, chooseLater } = useChosenLocation();
   // "Search this area": the list shows only trails starting inside the map's view, until cleared.
   const [area, setArea] = useState<BBox>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new location starts a new area search
@@ -103,17 +103,21 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const finderRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const restoringFocus = useRef(false); // Escape hands focus back without reopening the panel
-  // Escape or a tap outside closes the suggestions; Escape hands focus back to the box.
+  const restoringFocus = useRef(false); // closing hands focus back without reopening the panel
+  /** Escape or the Close button: close the suggestions and hand focus back to the box. */
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    restoringFocus.current = true;
+    inputRef.current?.focus({ preventScroll: true });
+    restoringFocus.current = false;
+  }, []);
+  // Escape or a tap outside closes the suggestions.
   useEffect(() => {
     if (!searchOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
       e.preventDefault(); // a search box would also clear its text, and reopen the panel
-      setSearchOpen(false);
-      restoringFocus.current = true;
-      inputRef.current?.focus({ preventScroll: true });
-      restoringFocus.current = false;
+      closeSearch();
     };
     const onDown = (e: PointerEvent) => {
       if (!finderRef.current?.contains(e.target as Node)) setSearchOpen(false);
@@ -124,7 +128,7 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown);
     };
-  }, [searchOpen]);
+  }, [searchOpen, closeSearch]);
   const pickPlace = (p: Place) => {
     choose({ kind: "place", name: p[0], at: [p[2], p[3]], bbox: p[4] });
     addRecent({ kind: "place", place: p });
@@ -219,7 +223,7 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
             <button className="go" type="submit" aria-label={t("explore.search")}><Icon id="i-search" /></button>
           </form>
           {searchOpen && (
-            <SearchPanel q={q} setQ={setQ} trails={cards} trailItems={searchItems} from={from} onPickPlace={pickPlace} choose={choose} onClose={() => setSearchOpen(false)} />
+            <SearchPanel q={q} setQ={setQ} trails={cards} trailItems={searchItems} from={from} onPickPlace={pickPlace} chooseLater={chooseLater} onClose={closeSearch} />
           )}
         </div>
         {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would need a visible legend; the chips are labelled */}
@@ -323,7 +327,7 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
       {loaded.filters && (
         <FiltersSheet open={sheet === "filters"} onClose={closeSheet} filters={filters} setFilters={setFilters} chips={chips} count={shown.length} place={place} />
       )}
-      {loaded.location && <LocationSheet open={sheet === "location"} onClose={closeSheet} chosen={chosen} from={from} choose={choose} />}
+      {loaded.location && <LocationSheet open={sheet === "location"} onClose={closeSheet} chosen={chosen} from={from} choose={choose} chooseLater={chooseLater} />}
     </main>
   );
 }

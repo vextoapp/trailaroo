@@ -18,7 +18,7 @@ type Props = {
   trailItems: readonly SearchItem<string>[];
   from: Position;
   onPickPlace: (p: Place) => void;
-  choose: (c: Chosen) => void;
+  chooseLater: () => (c: Chosen) => boolean;
   onClose: () => void;
 };
 
@@ -30,7 +30,7 @@ const PLACES_SHOWN = 3;
  * Unified search suggestions (docs/mockups/explore.html #search-panel). Runs on the device against our own place list.
  * Result links aren't prefetched: that would tell the server which trails matched what was typed.
  */
-export default function SearchPanel({ q, setQ, trails, trailItems, from, onPickPlace, choose, onClose }: Props) {
+export default function SearchPanel({ q, setQ, trails, trailItems, from, onPickPlace, chooseLater, onClose }: Props) {
   const query = useDeferredValue(q.trim());
   const [places, setPlaces] = useState<readonly Place[]>();
   const [failed, setFailed] = useState(false);
@@ -59,11 +59,10 @@ export default function SearchPanel({ q, setQ, trails, trailItems, from, onPickP
 
   const nearMe = async () => {
     setNote(undefined);
+    const commit = chooseLater(); // picking a place while GPS is slow wins
     const found = await locate();
-    if ("at" in found) {
-      choose({ kind: "gps", at: found.at });
-      onClose();
-    } else setNote(found.note);
+    if (!("at" in found)) setNote(found.note);
+    else if (commit({ kind: "gps", at: found.at })) onClose();
   };
   const clear = (key: string, set: (v: []) => void) => {
     clearStored(key);

@@ -160,7 +160,7 @@
   "within.25": "25 km",
   "within.50": "50 km",
   "within.100": "100 km",
-  "filters.clear": "Clear all",
+  "filters.clear": "Clear these filters",
   "filters.show": "Show {count} trails",
   "filters.showOne": "Show 1 trail",
   "explore.noneFiltered": "No trails match these filters.",

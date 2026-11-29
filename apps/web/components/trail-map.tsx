@@ -37,11 +37,24 @@ const startsFC = (trails: readonly MapTrail[]): FeatureCollection => ({
 const inSlugs = (trails: readonly MapTrail[]): ExpressionSpecification => ["in", ["get", "slug"], ["literal", trails.map((x) => x.slug)]];
 const isSlug = (slug: string | null): ExpressionSpecification => ["==", ["get", "slug"], slug ?? ""];
 
-/** Puts Explore's list on the map: start pins, route lines, and the count on the canvas. */
-function showTrails(map: maplibregl.Map, node: HTMLElement, trails: readonly MapTrail[]): void {
-  map.getSource<maplibregl.GeoJSONSource>("starts")?.setData(startsFC(trails));
-  for (const id of ["trail-casing", "trail-line"]) map.setFilter(id, inSlugs(trails));
-  node.dataset.trailCount = String(trails.length);
+/** Lights up the highlighted trail's route and start. */
+function showHighlight(map: maplibregl.Map, node: HTMLElement, { trails, hl }: ExploreState): void {
+  node.dataset.highlight = hl ?? "";
+  if (!map.getLayer("trail-hl")) return;
+  map.setFilter("trail-hl", isSlug(hl));
+  map.getSource<maplibregl.GeoJSONSource>("hl")?.setData(pointFC(trails.find((x) => x.slug === hl)?.start));
+}
+
+/** Puts Explore's list on the map: start pins, route lines, the count on the canvas, and the highlight if its trail is still shown. */
+function showTrails(map: maplibregl.Map, node: HTMLElement, state: ExploreState): ExploreState {
+  const next = { ...state, hl: state.trails.some((x) => x.slug === state.hl) ? state.hl : null };
+  node.dataset.trailCount = String(next.trails.length);
+  if (map.getSource("starts")) {
+    map.getSource<maplibregl.GeoJSONSource>("starts")?.setData(startsFC(next.trails));
+    for (const id of ["trail-casing", "trail-line"]) map.setFilter(id, inSlugs(next.trails));
+  }
+  showHighlight(map, node, next);
+  return next;
 }
 
 let protocolAdded = false;
@@ -158,7 +171,11 @@ export default function TrailMap(props: Props) {
     // The box can still be settling when the map starts (fonts, lazy load); keep the canvas matched to it.
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(node);
-    map.on("load", () => setReady(true));
+    map.on("load", () => {
+      // The list may have changed while the style loaded (also after reconnecting): draw what it shows now.
+      if (all) explore.current = showTrails(map, node, explore.current);
+      setReady(true);
+    });
     map.on("error", (e) => {
       if (!navigator.onLine && !map.loaded()) setOffline(true);
       console.error("map", e.error);
@@ -218,12 +235,8 @@ export default function TrailMap(props: Props) {
     };
     // Explore's list highlights the hovered or focused card's route.
     const onHighlight = (e: Event) => {
-      const hl = (e as CustomEvent<string | null>).detail;
-      explore.current = { ...explore.current, hl };
-      node.dataset.highlight = hl ?? "";
-      if (!map.getLayer("trail-hl")) return;
-      map.setFilter("trail-hl", isSlug(hl));
-      map.getSource<maplibregl.GeoJSONSource>("hl")?.setData(pointFC(explore.current.trails.find((x) => x.slug === hl)?.start));
+      explore.current = { ...explore.current, hl: (e as CustomEvent<string | null>).detail };
+      showHighlight(map, node, explore.current);
     };
     window.addEventListener(SCRUB_EVENT, onScrub);
     if (all) window.addEventListener(HIGHLIGHT_EVENT, onHighlight);
@@ -246,15 +259,8 @@ export default function TrailMap(props: Props) {
     if (!trails) return;
     explore.current = { ...explore.current, trails };
     const map = mapRef.current;
-    if (!map || !el.current || !map.getSource("starts")) return;
-    showTrails(map, el.current, trails);
+    if (map && el.current) explore.current = showTrails(map, el.current, explore.current);
   }, [trails]);
-  // The style may still be loading when the first filtered list arrives; apply it once it's there.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!ready || !map || !el.current || props.mode !== "all") return;
-    showTrails(map, el.current, explore.current.trails);
-  }, [ready, props.mode]);
 
   // Explore: a newly chosen location moves the map there.
   const focusKey = props.mode === "all" ? props.focus.join() : "";

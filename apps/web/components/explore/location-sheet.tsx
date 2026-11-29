@@ -8,35 +8,49 @@ import { loadPlaces } from "@/lib/places";
 import { PlaceRow, placeItems } from "./place-row";
 import { Sheet } from "./sheet";
 
-type Props = { open: boolean; onClose: () => void; chosen: Chosen; from: Position; choose: (c: Chosen) => void };
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  chosen: Chosen;
+  from: Position;
+  choose: (c: Chosen) => void;
+  chooseLater: () => (c: Chosen) => boolean;
+};
 type Note = "denied" | "outside" | "unavailable" | undefined;
 
 /** Where "near" means: GPS (asked only on tap), the home area, or a typed place (docs/mockups/explore.html #location-sheet). */
-export default function LocationSheet({ open, onClose, chosen, from, choose }: Props) {
+export default function LocationSheet({ open, onClose, chosen, from, choose, chooseLater }: Props) {
   const [note, setNote] = useState<Note>();
   const [locating, setLocating] = useState(false);
   const [typed, setTyped] = useState("");
   const query = useDeferredValue(typed);
   const [places, setPlaces] = useState<readonly Place[]>();
   const [failed, setFailed] = useState(false);
+  // The sheet stays mounted once opened, so a load that failed (offline) is tried again each time it opens.
   useEffect(() => {
+    if (!open || places) return;
+    setFailed(false);
     loadPlaces().then(setPlaces, () => setFailed(true));
-  }, []);
+  }, [open, places]);
   const items = useMemo(() => placeItems(places ?? []), [places]);
   const results = useMemo(() => rank(query, items, from, 5), [query, items, from]);
 
-  const pick = (c: Chosen) => {
-    choose(c);
+  const done = () => {
     setTyped("");
     onClose();
+  };
+  const pick = (c: Chosen) => {
+    choose(c);
+    done();
   };
   const locateMe = async () => {
     setNote(undefined);
     setLocating(true);
+    const commit = chooseLater(); // choosing Home or a place while GPS is slow wins
     const found = await locate();
     setLocating(false);
-    if ("at" in found) pick({ kind: "gps", at: found.at });
-    else setNote(found.note);
+    if (!("at" in found)) setNote(found.note);
+    else if (commit({ kind: "gps", at: found.at })) done();
   };
   const vars = { place: HOME_AREA.name, region: ACTIVE_REGION.name };
 
