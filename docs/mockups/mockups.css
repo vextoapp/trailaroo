@@ -396,7 +396,7 @@ body[data-search="open"] .search-panel { display: grid; gap: var(--space-5); }
 .search-panel h2 { font: 650 var(--step--1) var(--font-sans); color: var(--text-muted); letter-spacing: 0; margin-bottom: var(--space-2); }
 .search-panel .head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .search-panel .head .btn { min-height: 36px; padding: 0 var(--space-3); }
-.search-panel mark { background: none; color: inherit; font-weight: 750; text-decoration: underline; text-decoration-color: var(--wattle); text-decoration-thickness: 3px; text-underline-offset: 3px; }
+.search-panel mark, .sheet mark { background: none; color: inherit; font-weight: 750; text-decoration: underline; text-decoration-color: var(--wattle); text-decoration-thickness: 3px; text-underline-offset: 3px; }
 body[data-q="typed"] .q-empty, body:not([data-q="typed"]) .q-typed { display: none; }
 .kind { width: 40px; height: 40px; border-radius: var(--radius-s); background: var(--surface-2); display: grid; place-items: center; flex: none; color: var(--text-muted); }
 

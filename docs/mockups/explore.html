@@ -35,10 +35,17 @@
   .filter-group .meta { max-width: 52ch; }
   .switch-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--tap); }
   body[data-search="open"] .float-switch { display: none; }
+  .mock-switch { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1.5px dashed var(--border); border-radius: var(--radius-m); margin-top: var(--space-3); }
+  .mock-switch .segmented { flex-wrap: wrap; border-radius: var(--radius-m); }
+  body:not([data-q="none"]) .q-none, body[data-q="none"] .q-typed, body[data-q="none"] .q-empty { display: none; }
+  body:not([data-loc="denied"]) .loc-denied, body:not([data-loc="outside"]) .loc-outside { display: none; }
+  body:not([data-area="on"]) .area-chip { display: none; }
+  body:not([data-results="none"]) .results-none, body[data-results="none"] #ex-cards, body[data-results="none"] .ex-more { display: none; }
+  .results-none { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-6) 0; }
   .pcard[data-hl] .cover { outline: 3px solid var(--accent); outline-offset: 3px; }
 </style>
 </head>
-<body data-screen="explore" data-view="list" data-search="closed" data-q="empty">
+<body data-screen="explore" data-view="list" data-search="closed" data-q="empty" data-loc="ok" data-area="off" data-results="some">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="page">
@@ -86,7 +93,7 @@
         </div>
         <div class="q-typed">
           <h2>Places</h2>
-          <ul class="rows"><li><button type="button" class="row" data-set="search=closed"><span class="kind"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pin"/></svg></span><span class="grow"><strong><mark>Tidbin</mark>billa, ACT</strong><span class="meta">Locality. Shows trails near here</span></span></button></li></ul>
+          <ul class="rows"><li><button type="button" class="row" data-set="search=closed"><span class="kind"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pin"/></svg></span><span class="grow"><strong><mark>Tidbin</mark>billa</strong><span class="meta">Town or suburb, 38 km away</span></span></button></li></ul>
         </div>
         <div class="q-typed">
           <h2>Parks</h2>
@@ -94,8 +101,21 @@
         </div>
         <div class="q-typed">
           <h2>Peaks</h2>
-          <ul class="rows"><li><button type="button" class="row" data-set="search=closed"><span class="kind"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-up"/></svg></span><span class="grow"><strong><mark>Tidbin</mark>billa Peak</strong><span class="meta num">1,615 m, 3 trails go near it</span></span></button></li></ul>
+          <ul class="rows"><li><button type="button" class="row" data-set="search=closed"><span class="kind"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-up"/></svg></span><span class="grow"><strong><mark>Tidbin</mark>billa Peak</strong><span class="meta num">Peak, 41 km away</span></span></button></li></ul>
+        </div>
+        <div class="q-typed">
+          <h2>Waterfalls</h2>
+          <ul class="rows"><li><button type="button" class="row" data-set="search=closed"><span class="kind"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pin"/></svg></span><span class="grow"><strong>Ginninderra Falls</strong><span class="meta num">Waterfall, 18 km away</span></span></button></li></ul>
           <p class="meta" style="margin-top: var(--space-3)">Places from OpenStreetMap. Search runs on this device; nothing you type is sent anywhere.</p>
+        </div>
+        <p class="q-none">No trails or places match “tidbinx”. Check the spelling or try a shorter name.</p>
+        <div class="mock-switch">
+          <p class="meta" id="q-switch-h">Mock-up only: search state.</p>
+          <div class="segmented" role="group" aria-labelledby="q-switch-h">
+            <button type="button" data-set="q=empty" aria-pressed="true">Not typed yet</button>
+            <button type="button" data-set="q=typed" aria-pressed="false">Results</button>
+            <button type="button" data-set="q=none" aria-pressed="false">No matches</button>
+          </div>
         </div>
       </section>
     </div>
@@ -132,10 +152,19 @@
       <div class="results-bar">
         <div><h2 id="ex-h" tabindex="-1" data-focus-on="search=closed" class="meta num" style="font: 500 var(--step-0) var(--font-sans)"></h2>
           <p class="where"><span class="meta">Near <strong id="where-name" style="color: var(--text)">Canberra</strong></span><button type="button" class="btn btn-quiet" data-open-sheet="location-sheet">Change</button></p></div>
-        <p class="actions"><button type="button" class="chip" data-open-sheet="filters-sheet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-filter"/></svg>Filters (2)</button>
+        <p class="actions"><button type="button" class="chip area-chip" aria-pressed="true" data-set="area=off" aria-label="Show all trails again">In this map area<svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button>
+          <button type="button" class="chip" data-open-sheet="filters-sheet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-filter"/></svg>Filters (2)</button>
         <label class="sort">Sort <select name="sort"><option>Closest</option><option>Most relevant</option><option>Newest</option><option>Shortest</option><option>Longest</option><option>Least climbing</option><option>Most climbing</option></select></label></p></div>
       <div class="cards" id="ex-cards"></div>
-      <p style="margin-top: var(--space-6); text-align: center"><button type="button" class="btn">Show 24 more</button></p>
+      <div class="results-none"><p>No trails match these filters.</p><button type="button" class="btn" data-set="results=some">Clear filters</button></div>
+      <div class="mock-switch">
+        <p class="meta" id="res-switch-h">Mock-up only: results state.</p>
+        <div class="segmented" role="group" aria-labelledby="res-switch-h">
+          <button type="button" data-set="results=some" aria-pressed="true">Trails found</button>
+          <button type="button" data-set="results=none" aria-pressed="false">No matches</button>
+        </div>
+      </div>
+      <p class="ex-more" style="margin-top: var(--space-6); text-align: center"><button type="button" class="btn">Show 24 more</button></p>
       <p class="credit" style="margin-top: var(--space-5)">Trail data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors. Closures from <a href="https://www.nationalparks.nsw.gov.au/alerts">NSW NPWS</a>. Photos from Wikimedia Commons; each is credited on its trail page. Time, difficulty and the two alert badges are sample values.</p>
     </section>
     <div class="ex-map map" role="region" aria-label="Map of trails near Canberra, grouped into numbered clusters when zoomed out. The list shows the same trails as text." data-focus-on="view=map" tabindex="-1">
@@ -150,7 +179,7 @@
         <circle class="pin" data-pin="2" cx="530" cy="520"/>
         <circle class="pin-closed" cx="1090" cy="640" r="13"/>
       </svg>
-      <div class="map-top"><button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-search"/></svg>Search this area</button></div>
+      <div class="map-top"><button type="button" class="btn" data-set="area=on"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-search"/></svg>Search this area</button></div>
       <div class="map-controls"><button type="button" class="btn btn-icon" aria-label="Show my location"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-locate"/></svg></button></div>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps</p>
     </div>
@@ -168,8 +197,22 @@
       <li><button type="button" class="row" data-close><span class="kind"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-locate"/></svg></span><span class="grow"><strong>Use my location</strong><span class="meta">Your phone will ask first</span></span></button></li>
       <li><button type="button" class="row" data-close aria-current="true"><span class="kind"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg></span><span class="grow"><strong>Home area: Canberra</strong><span class="meta">The default</span></span></button></li>
     </ul>
+    <p class="notice loc-denied" role="status">Location is off for this site, so trails are sorted from Canberra. You can turn it on in your browser's settings.</p>
+    <p class="notice loc-outside" role="status">You're outside the ACT and NSW, so trails are sorted from Canberra.</p>
     <label class="search"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-search"/></svg><span class="visually-hidden">Type a town or suburb</span><input type="search" name="place" autocomplete="off" placeholder="Type a town or suburb…"></label>
+    <ul class="rows">
+      <li><button type="button" class="row" data-close><span class="kind"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pin"/></svg></span><span class="grow"><strong><mark>Katoo</mark>mba</strong><span class="meta num">Town or suburb, 214 km away</span></span></button></li>
+      <li><button type="button" class="row" data-close><span class="kind"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pin"/></svg></span><span class="grow"><strong><mark>Katoo</mark>mba Falls</strong><span class="meta num">Waterfall, 215 km away</span></span></button></li>
+    </ul>
     <p class="meta">Your location stays on this device.</p>
+    <div class="mock-switch">
+      <p class="meta" id="loc-switch-h">Mock-up only: after "Use my location".</p>
+      <div class="segmented" role="group" aria-labelledby="loc-switch-h">
+        <button type="button" data-set="loc=ok" aria-pressed="true">Allowed</button>
+        <button type="button" data-set="loc=denied" aria-pressed="false">Turned off</button>
+        <button type="button" data-set="loc=outside" aria-pressed="false">Outside the region</button>
+      </div>
+    </div>
   </div>
 </dialog>
 
@@ -184,7 +227,7 @@
         <button type="button" class="chip" aria-pressed="true">Loop</button><button type="button" class="chip" aria-pressed="false">One way</button></div></div>
     <div class="filter-group"><h3 id="fg-feat">Features</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-feat">
-        <button type="button" class="chip" aria-pressed="false">Views</button><button type="button" class="chip" aria-pressed="false">Waterfall</button><button type="button" class="chip" aria-pressed="false">Lake</button><button type="button" class="chip" aria-pressed="false">River</button><button type="button" class="chip" aria-pressed="false">Beach</button><button type="button" class="chip" aria-pressed="false">Forest</button><button type="button" class="chip" aria-pressed="false">Wildflowers</button><button type="button" class="chip" aria-pressed="false">Wildlife</button><button type="button" class="chip" aria-pressed="false">Historic</button><button type="button" class="chip" aria-pressed="false">Cave</button></div></div>
+        <button type="button" class="chip" aria-pressed="false">Views</button><button type="button" class="chip" aria-pressed="false">Waterfall</button><button type="button" class="chip" aria-pressed="false">Lake</button><button type="button" class="chip" aria-pressed="false">River</button><button type="button" class="chip" aria-pressed="false">Beach</button><button type="button" class="chip" aria-pressed="false">Forest</button><button type="button" class="chip" aria-pressed="false">Historic</button><button type="button" class="chip" aria-pressed="false">Cave</button></div></div>
     <div class="filter-group"><h3 id="fg-suit">Suitable for</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-suit">
         <button type="button" class="chip" aria-pressed="false">Dogs allowed (where tagged)</button><button type="button" class="chip" aria-pressed="false">Kid-friendly (where tagged)</button><button type="button" class="chip" aria-pressed="false">Wheelchair-friendly (where tagged)</button></div>
@@ -192,12 +235,9 @@
     <div class="filter-group"><h3 id="fg-surf">Surface</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-surf">
         <button type="button" class="chip" aria-pressed="false">Sealed</button><button type="button" class="chip" aria-pressed="false">Gravel</button><button type="button" class="chip" aria-pressed="false">Dirt</button></div></div>
-    <div class="filter-group"><h3 id="fg-dist">Distance from me</h3>
+    <div class="filter-group"><h3 id="fg-dist">Distance from Canberra</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-dist" data-single>
         <button type="button" class="chip" aria-pressed="false">Within 10 km</button><button type="button" class="chip" aria-pressed="false">25 km</button><button type="button" class="chip" aria-pressed="false">50 km</button><button type="button" class="chip" aria-pressed="false">100 km</button></div></div>
-    <div class="filter-group"><h3>Closures</h3>
-      <label class="switch-row"><span>Hide trails with closures</span><input class="switch" type="checkbox" role="switch"></label>
-      <p class="meta">Hides trails NSW NPWS lists as closed. Park-wide notices still show, because they don't close every trail.</p></div>
   </div>
   <div class="sheet-foot"><button type="button" class="btn">Clear all</button><button type="button" class="btn btn-primary" data-close>Show 18 trails</button></div>
 </dialog>
@@ -222,7 +262,7 @@
   q.addEventListener("click", () => setSearch(true));
   q.addEventListener("input", () => {
     setSearch(true);
-    document.body.dataset.q = q.value.trim() ? "typed" : "empty";
+    const v = q.value.trim().toLowerCase(); document.body.dataset.q = !v ? "empty" : "tidbinbilla".startsWith(v.slice(0, 6)) && !v.includes("x") ? "typed" : "none";
     document.getElementById("q-echo").textContent = `Results for “${q.value.trim()}”, close spellings included`;
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.body.dataset.search === "open") { setSearch(false); restoring = true; q.focus(); restoring = false; } });
