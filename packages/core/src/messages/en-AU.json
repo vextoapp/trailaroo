@@ -215,6 +215,7 @@
   "location.changeLabel": "Change where trails are sorted from",
   "photo.carousel": "Photos of {trail}",
   "photo.slide": "{n} of {total}",
+  "photo.swipe": "Swipe or use the buttons to see more photos",
   "photo.previous": "Previous photo of {trail}",
   "photo.next": "Next photo of {trail}",
   "share.copied": "Link copied",

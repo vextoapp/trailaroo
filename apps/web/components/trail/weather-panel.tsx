@@ -3,10 +3,10 @@
  * LAZY ONLY: load this with next/dynamic (see lazy-weather.tsx), never a static import. It brings the trail-page
  * catalogue and full Zod, which must stay out of first-load JS; the client import guard test allows it for that reason.
  */
-import { forecastView, formatAgo, formatFetched, formatHour, formatMm, formatTime, type Hint, hints, uvText, weekday, windFrom } from "@trailaroo/core/conditions";
+import { forecastView, formatAgo, formatFetched, formatHour, formatMm, formatPercent, formatTime, type Hint, hints, uvText, weekday, windFrom } from "@trailaroo/core/conditions";
 import { tt } from "@trailaroo/core/trail-i18n";
 import { type Forecast, forecastSchema, type Sky } from "@trailaroo/core/weather";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../icon";
 
 export type WeatherPanelProps = { cell: string; exposed: boolean; timeS?: number };
@@ -26,8 +26,8 @@ function SkyIcon({ sky, small = false }: { sky: Sky; small?: boolean }) {
   return <><Icon id={SKY_ICON[sky]} small={small} /><span className="visually-hidden">{tt(`weather.sky.${sky}`)}</span></>;
 }
 
-function Note({ icon, children, role = "note" }: { icon: string; children: string; role?: "note" | "status" }) {
-  return <div className="notice" data-severity="warning" role={role}><Icon id={icon} /><div>{children}</div></div>;
+function Note({ icon, children }: { icon: string; children: ReactNode }) {
+  return <div className="notice" data-severity="warning" role="status"><Icon id={icon} /><div>{children}</div></div>;
 }
 
 /** The trailhead forecast from our /weather/<cell> route (kept by the service worker for offline), and its computed conditions. */
@@ -90,7 +90,7 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
 
   if (state.status === "loading") return <p className="meta" role="status">{tt("weather.loading")}</p>;
   if (state.status === "error") {
-    return <div className="weather"><p className="meta">{tt("weather.source")}</p><Note icon="i-cloud" role="status">{tt("weather.error")}</Note></div>;
+    return <div className="weather"><p className="meta">{tt("weather.source")}</p><Note icon="i-cloud">{tt("weather.error")}</Note><button type="button" className="btn" onClick={() => load()}>{tt("weather.retry")}</button></div>;
   }
 
   const { forecast: f } = state;
@@ -103,7 +103,7 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
 
   return (
     <div className="weather">
-      <p className="meta">{tt("weather.source")}{tt("weather.updated", { when: fetched })}</p>
+      <p className="meta">{tt("weather.sourceUpdated", { when: fetched })}</p>
       {!online && <Note icon="i-cloud-off">{tt("weather.offline", { ago: formatAgo(view.ageS) })}</Note>}
       {view.old && <Note icon="i-cloud">{tt("weather.old", { when: fetched })}</Note>}
       <div className="card card-pad weather">
@@ -120,13 +120,14 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
         <p className="wx-facts">
           {today && <span><Icon id="i-sun" small />{uvText(today.uv)}</span>}
           {today && <span><Icon id="i-wind" small />{tt("weather.wind", { wind: wind(today.windKmh, today.windDir) })}</span>}
-          {today && <span><Icon id="i-rain" small />{tt("weather.rainChance", { percent: Math.round(today.rainChance) })}</span>}
+          {today && <span><Icon id="i-rain" small />{tt("weather.rainChance", { percent: formatPercent(today.rainChance) })}</span>}
           <span><Icon id="i-rain" small />{f.rain72hMm === null ? tt("weather.rain72hUnknown") : tt("weather.rain72h", { mm: formatMm(f.rain72hMm) })}</span>
           {today && <span><Icon id="i-sunset" small />{tt("weather.sun", { sunrise: formatTime(today.sunrise, tz), sunset: formatTime(today.sunset, tz) })}</span>}
         </p>
         <details className="text-version">
           <summary>{tt("weather.hourByHour")}</summary>
-          <div className="hours">
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a horizontally scrolling region needs keyboard access (WCAG 2.1.1) */}
+          <section className="hours" tabIndex={0} aria-label={tt("weather.hours.caption")}>
             <table>
               <caption className="visually-hidden">{tt("weather.hours.caption")}</caption>
               <thead>
@@ -144,13 +145,13 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
                     <th scope="row">{formatHour(h.t, tz)}</th>
                     <td><SkyIcon sky={h.sky} small /></td>
                     <td>{deg(h.tempC)}</td>
-                    <td>{Math.round(h.rainChance)}%</td>
+                    <td>{formatPercent(h.rainChance)}</td>
                     <td>{wind(h.windKmh, h.windDir)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-          </div>
+          </section>
         </details>
       </div>
       {computed.length > 0 && (

@@ -74,6 +74,8 @@ export function uvText(uv: number): string {
 }
 
 /** "12.5" with at most one decimal. */
+/** 0-100 as a percentage, "35%". */
+export const formatPercent = (pct: number): string => new Intl.NumberFormat(DEFAULT_LOCALE, { style: "percent", maximumFractionDigits: 0 }).format(pct / 100);
 export const formatMm = (mm: number): string => new Intl.NumberFormat(DEFAULT_LOCALE, { maximumFractionDigits: 1 }).format(mm);
 
 /**

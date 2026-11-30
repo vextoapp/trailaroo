@@ -29,7 +29,7 @@ test("getting there", async ({ page }) => {
   await page.goto(fixtureUrl);
   const about = section(page, "About this trail");
   for (const [name, mode] of [["Drive", "driving"], ["Public transport", "transit"], ["Walk", "walking"]] as const) {
-    const href = await about.getByRole("link", { name, exact: true }).getAttribute("href");
+    const href = await about.getByRole("link", { name: `${name} (opens in a new tab)`, exact: true }).getAttribute("href");
     expect(href).toContain(`travelmode=${mode}`);
     expect(href).toContain("destination=-33.851719,151.265173");
   }
@@ -125,6 +125,7 @@ test("photo carousel", async ({ page }) => {
   await page.goto(`/trails/${withPhotos?.slug}`);
   const carousel = page.getByRole("region", { name: /^Photos of / });
   const count = carousel.locator(".photo-count");
+  await expect(carousel.getByRole("group", { name: "Swipe or use the buttons to see more photos" })).toBeVisible();
   await expect(count).toHaveText(/^1 of \d+$/);
   const previous = carousel.getByRole("button", { name: /^Previous photo of / });
   await expect(previous).toHaveAttribute("aria-disabled", "true");
@@ -244,6 +245,9 @@ test("weather loads when scrolled to", async ({ page }) => {
   await expect(w).toContainText(/Open-Meteo, CC BY 4\.0, updated \d+:\d\d [ap]m/);
   await w.getByText("Hour by hour", { exact: true }).click();
   await expect(w.getByRole("table", { name: "Weather hour by hour for the next 24 hours" })).toBeVisible();
+  const hours = w.getByRole("region", { name: "Weather hour by hour for the next 24 hours" });
+  await hours.focus();
+  await expect(hours).toBeFocused();
   expect(asked).toHaveLength(1);
 });
 
@@ -263,7 +267,7 @@ test("a page left open stops computing conditions once the forecast is 6 hours o
   await expect(w.getByRole("note").filter({ hasText: "Likely wet underfoot." })).toBeVisible();
   // Time passes with the page open and no new fetch; the panel re-cuts the same forecast every minute.
   await page.clock.fastForward("06:10:00");
-  await expect(w).toContainText(/This forecast is from .+\. Conditions aren't worked out from an old forecast\./);
+  await expect(w.getByRole("status").filter({ hasText: /This forecast is from .+\. Conditions aren't worked out from an old forecast\./ })).toBeVisible();
   await expect(w.getByText("Likely wet underfoot.")).toHaveCount(0);
 });
 
@@ -274,7 +278,8 @@ test.describe(() => {
     await page.route("**/weather/**", (r) => r.fulfill({ status: 502, contentType: "application/json", body: '{"error":"unavailable"}' }));
     await page.goto(fixtureUrl);
     await scrollToWeather(page);
-    await expect(weather(page)).toContainText("Weather isn't available right now. Try again later.");
+    await expect(weather(page)).toContainText("Weather isn't available right now.");
+    await expect(weather(page).getByRole("button", { name: "Try again" })).toBeVisible();
     await expect(weather(page)).not.toContainText("Rain in the last 72 hours");
     await expect(section(page, "About this trail")).toContainText("A one-way walk of 1.7 km");
     await expect(section(page, "Nearby trails")).toBeVisible();

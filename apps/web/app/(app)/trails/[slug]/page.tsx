@@ -25,6 +25,9 @@ import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
 
+/** Screen-reader cue for a link that opens a new tab. */
+const NewTab = () => <span className="visually-hidden"> {tt("trail.newTab")}</span>;
+
 type Params = { params: Promise<{ slug: string }> };
 
 const CAPAD_URL = "https://www.dcceew.gov.au/environment/land/nrs/science/capad";
@@ -60,6 +63,7 @@ const mapColourLabels = {
   surface: labelsFor(SURFACES, (k) => tt(`trail.surface.${k}`)),
 };
 
+const coordFmt = new Intl.NumberFormat(DEFAULT_LOCALE, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const dateFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month: "long", year: "numeric" });
 
 export default async function TrailPage({ params }: Params) {
@@ -179,9 +183,9 @@ export default async function TrailPage({ params }: Params) {
             <p className="byline">{tt("trail.byline")} <a href={editUrl}>{tt("trail.suggestEditOsm")}</a></p>
             <h3 id="getting-there">{tt("trail.gettingThere")}</h3>
             <p className="actions">
-              <a className="btn" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{tt("trail.drive")}</a>
-              <a className="btn" href={directions("transit")} rel="noopener" target="_blank"><Icon id="i-bus" small />{tt("trail.transit")}</a>
-              <a className="btn" href={directions("walking")} rel="noopener" target="_blank"><Icon id="i-walk" small />{tt("trail.walk")}</a>
+              <a className="btn" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{tt("trail.drive")}<NewTab /></a>
+              <a className="btn" href={directions("transit")} rel="noopener" target="_blank"><Icon id="i-bus" small />{tt("trail.transit")}<NewTab /></a>
+              <a className="btn" href={directions("walking")} rel="noopener" target="_blank"><Icon id="i-walk" small />{tt("trail.walk")}<NewTab /></a>
             </p>
             <p className="meta">{tt("trail.directionsNote")}</p>
           </section>
@@ -190,6 +194,7 @@ export default async function TrailPage({ params }: Params) {
           <section className="section" aria-labelledby="wx-h">
             <h2 id="wx-h">{tt("weather.heading")}</h2>
             <LazyWeather cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} />
+            <noscript><p className="meta">{tt("weather.noscript")}</p></noscript>
           </section>
           <RelatedTrails trail={trail} />
           <section aria-labelledby="about-h" style={{ marginTop: "var(--space-7)" }}>
@@ -208,10 +213,10 @@ export default async function TrailPage({ params }: Params) {
         <aside className="book" aria-label={t("trail.actions")}>
           <div className="book-detail">
             <p className="num" style={{ fontWeight: 650, fontSize: "var(--step-1)" }}>{facts ? `${length} · ${formatDuration(facts.timeS)}` : length}</p>
-            <p className="meta num">{t("trail.start")}: {lat.toFixed(4)}, {lon.toFixed(4)}</p>
+            <p className="meta num">{t("trail.start")}: {coordFmt.format(lat)}, {coordFmt.format(lon)}</p>
           </div>
           <b className="book-phone num">{length}</b>
-          <a className="btn btn-primary" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{t("trail.directions")}</a>
+          <a className="btn btn-primary" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{t("trail.directions")}<NewTab /></a>
         </aside>
       </div>
     </main>

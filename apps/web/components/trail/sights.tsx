@@ -19,7 +19,7 @@ export function Sights({ sights }: { sights: Sight[] }) {
           <article key={s.osm} className="card">
             <div className="pic" aria-hidden="true"><Icon id={ICON[s.kind]} /></div>
             <div className="body">
-              <h3><a href={osmFeatureUrl(s.osm)}>{s.name}</a></h3>
+              <h3><a className="stretch" href={osmFeatureUrl(s.osm)}>{s.name}</a></h3>
               {s.description && <p>{s.description}</p>}
               <p className="meta num">{tt("trail.sightAt", { kind: tt(`trail.kind.${s.kind}`), at: formatDistance(s.atM) })}</p>
               {s.description && (

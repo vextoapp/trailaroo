@@ -50,7 +50,7 @@ export function PhotoCarousel({ photos, label, priority = false, variant = "hero
       {/* Focusable so the arrow keys scroll the photos too. */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region needs keyboard access (WCAG 2.1.1) */}
       {/* biome-ignore lint/a11y/useSemanticElements: a named group so the focused scroller says what it holds; a fieldset is for form controls */}
-      <div className="slides" role="group" ref={slides} onScroll={onScroll} tabIndex={0} aria-label={t("photo.carousel", { trail: label })}>
+      <div className="slides" role="group" ref={slides} onScroll={onScroll} tabIndex={0} aria-label={t("photo.swipe")}>
         {photos.map((photo, i) => (
           // biome-ignore lint/a11y/useSemanticElements: the WAI-ARIA carousel pattern labels each slide as a group; a fieldset is for form controls
           <div key={photo.src} className="slide" role="group" aria-roledescription="slide" aria-label={t("photo.slide", { n: i + 1, total })}>

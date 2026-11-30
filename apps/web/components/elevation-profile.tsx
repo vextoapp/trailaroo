@@ -65,7 +65,7 @@ export function ElevationProfile({ profile, lengthM, lines, grades, maxGradePct 
       <details className="text-version">
         <summary>{t("profile.table")}</summary>
         <table>
-          <thead><tr><th>{t("profile.distance")}</th><th>{t("profile.height")}</th><th>{t("profile.grade")}</th></tr></thead>
+          <thead><tr><th scope="col">{t("profile.distance")}</th><th scope="col">{t("profile.height")}</th><th scope="col">{t("profile.grade")}</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r}>
