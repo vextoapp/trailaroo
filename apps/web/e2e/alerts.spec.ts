@@ -222,9 +222,17 @@ test.describe("Explore closures", () => {
     await expect(line.getByRole("link", { name: /NSW NPWS alerts/ })).toHaveAttribute("href", "https://www.nationalparks.nsw.gov.au/alerts");
     await expect(card(page, fixtureName)).toBeVisible();
     await expect(card(page, fixtureName).getByRole("note")).toHaveCount(0);
+    await expect(line).toContainText("Hide trails with closures is off until closures are up to date.");
     await page.getByRole("button", { name: /^Filters/ }).click();
-    await expect(hideChip(page)).toBeDisabled();
     await expect(page.getByRole("dialog", { name: "Filters" })).toContainText("Needs up-to-date closures");
+    // Chosen from the link: it stays pressed and can be turned off, but can't be turned back on while closures are out of date.
+    await expect(hideChip(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(hideChip(page)).toBeEnabled();
+    await hideChip(page).click();
+    await expect(hideChip(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(hideChip(page)).toBeDisabled();
+    await expect(page).not.toHaveURL(/open=1/);
+    await expect(line).not.toContainText("is off until");
   });
 
   test("when closures can't load, a line says so and links NPWS", async ({ page }) => {

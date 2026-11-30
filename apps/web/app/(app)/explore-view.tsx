@@ -342,7 +342,7 @@ export function ExploreView({ cards, closuresMessages, locale }: { cards: Explor
       {loaded.filters && (
         <FiltersSheet open={sheet === "filters"} onClose={closeSheet} filters={filters} setFilters={setFilters} chips={chips} count={shown.length} place={place} closures={closuresMessages} canHideClosed={Boolean(closed)} />
       )}
-      {ClosuresWatch && <ClosuresWatch cards={cards} messages={closuresMessages} locale={locale} onChange={setClosures} />}
+      {ClosuresWatch && <ClosuresWatch cards={cards} messages={closuresMessages} locale={locale} hideClosed={filters.hideClosed} onChange={setClosures} />}
       {loaded.location && <LocationSheet open={sheet === "location"} onClose={closeSheet} chosen={chosen} from={from} choose={choose} chooseLater={chooseLater} />}
     </main>
   );

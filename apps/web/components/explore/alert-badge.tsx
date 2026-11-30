@@ -13,10 +13,17 @@ import { Icon } from "../icon";
 
 /** What Explore shows for closures. `closed` and badges only while NSW NPWS is up to date; `line` when it isn't. */
 export type Closures = { closed?: ReadonlySet<string>; badges: ReadonlyMap<string, ReactNode>; line?: ReactNode };
-export type ClosuresProps = { cards: readonly (SafetyTrail & { slug: string })[]; messages: ClosuresMessages; locale: string; onChange: (c: Closures) => void };
+export type ClosuresProps = {
+  cards: readonly (SafetyTrail & { slug: string })[];
+  messages: ClosuresMessages;
+  locale: string;
+  /** "Hide trails with closures" is chosen: when closures can't be used, the line says it's off. */
+  hideClosed: boolean;
+  onChange: (c: Closures) => void;
+};
 
 /** Loads the alerts file, keeps it checked against the clock, and hands Explore what to show. Renders nothing itself. */
-export default function ClosuresWatch({ cards, messages: m, locale, onChange }: ClosuresProps) {
+export default function ClosuresWatch({ cards, messages: m, locale, hideClosed, onChange }: ClosuresProps) {
   // undefined: loading; null: couldn't load (and no earlier copy).
   const [file, setFile] = useState<AlertsFile | null>();
   // End times and staleness are checked against `now`, which keeps moving without a fetch.
@@ -47,7 +54,7 @@ export default function ClosuresWatch({ cards, messages: m, locale, onChange }: 
     if (file === undefined) return;
     const at = new Date(now);
     if (!file || isStale(file, "npws", at)) {
-      onChange({ badges: new Map(), line: <Line text={m[file ? "closures.stale" : "closures.error"]} m={m} /> });
+      onChange({ badges: new Map(), line: <Line text={m[file ? "closures.stale" : "closures.error"]} filterOff={hideClosed} m={m} /> });
       return;
     }
     const checked = new Date(file.feeds.npws.lastGoodAt ?? file.generatedAt);
@@ -76,19 +83,20 @@ export default function ClosuresWatch({ cards, messages: m, locale, onChange }: 
       );
     }
     onChange({ closed, badges });
-  }, [file, now, cards, m, locale, onChange]);
+  }, [file, now, cards, m, locale, hideClosed, onChange]);
 
   return null;
 }
 
 /** The one line above the list when closures are out of date or couldn't load. */
-function Line({ text, m }: { text: string; m: ClosuresMessages }) {
+function Line({ text, filterOff, m }: { text: string; filterOff: boolean; m: ClosuresMessages }) {
   return (
     <div className="notice results-note" data-severity="warning" role="note">
       <Icon id="i-alert" />
       <div>
         <strong>{text}</strong>{" "}
         <a href={OFFICIAL.npws} rel="noopener" target="_blank">{m["closures.link"]}<span className="visually-hidden"> {m["closures.newTab"]}</span></a>
+        {filterOff && <> {m["closures.filterOff"]}</>}
       </div>
     </div>
   );

@@ -5,7 +5,7 @@
   "theme.toggle": "Switch to {mode} theme",
   "theme.dark": "dark",
   "theme.light": "light",
-  "preview.banner": "Early preview. Routes from OpenStreetMap across the ACT and NSW, with estimated time and difficulty. Conditions and closures are not shown yet, so check with the park before you go.",
+  "preview.banner": "Early preview. Routes from OpenStreetMap across the ACT and NSW, with estimated time and difficulty. Closures in NSW parks come from NSW NPWS; ACT park closures aren't tracked yet, so check with the park before you go.",
   "explore.title": "Explore trails",
   "explore.where": "Trails across the {area}",
   "explore.search": "Search",

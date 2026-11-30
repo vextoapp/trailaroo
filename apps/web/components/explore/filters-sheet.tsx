@@ -14,7 +14,11 @@ type Props = {
   count: number;
   place: string;
   closures: ClosuresMessages;
-  /** Closures are loaded and NSW NPWS is up to date; otherwise the chip is off, so it never seems to hide what it can't. */
+  /**
+   * Closures are loaded and NSW NPWS is up to date. Otherwise the chip can't be turned on (so it never seems to hide
+   * what it can't), but one already on stays pressed and operable, so it can be turned off; the note and the line above
+   * the list say it isn't hiding anything yet.
+   */
   canHideClosed: boolean;
 };
 
@@ -80,7 +84,7 @@ export default function FiltersSheet({ open, onClose, filters: f, setFilters, ch
         </Group>
       )}
       <Group title={closures["closures.group"]} note={closures[canHideClosed ? "closures.note" : "closures.needs"]}>
-        <Chip on={f.hideClosed} label={closures["closures.hide"]} toggle={() => set({ hideClosed: !f.hideClosed })} disabled={!canHideClosed} />
+        <Chip on={f.hideClosed} label={closures["closures.hide"]} toggle={() => set({ hideClosed: !f.hideClosed })} disabled={!canHideClosed && !f.hideClosed} />
       </Group>
       <Group title={t("filters.within", { place })}>
         {WITHIN_KM.map((k) => (

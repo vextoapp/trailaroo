@@ -256,6 +256,7 @@
   "closures.hide": "Hide trails with closures",
   "closures.note": "Hides trails NSW NPWS lists as closed. Park-wide notices still show.",
   "closures.needs": "Needs up-to-date closures",
+  "closures.filterOff": "Hide trails with closures is off until closures are up to date.",
   "closures.mapKey": "Map key",
   "closures.legend": "Closed (NSW NPWS)",
   "closures.credit": "Park alerts from {npws}, © State of NSW and DCCEEW (CC BY 4.0)",
