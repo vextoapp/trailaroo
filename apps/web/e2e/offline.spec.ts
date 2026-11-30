@@ -37,8 +37,10 @@ test("Coming back online never reloads a page in use", async ({ page }) => {
 
 test("The offline page opened directly while online doesn't reload itself", async ({ page }) => {
   await page.goto("/~offline");
-  const navigated = page.waitForEvent("framenavigated", { timeout: 2000 }).then(() => true, () => false);
-  expect(await navigated).toBe(false);
+  // A mark on the window survives everything but a real reload (Next's own history updates also count as "navigated").
+  await page.evaluate(() => Object.assign(window, { stayed: true }));
+  await page.waitForTimeout(2000);
+  expect(await page.evaluate(() => "stayed" in window)).toBe(true);
 });
 
 test("The offline page reloads into the real page once the connection is back", async ({ page, context }) => {
