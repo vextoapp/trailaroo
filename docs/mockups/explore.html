@@ -41,6 +41,8 @@
   body:not([data-area="on"]) .area-chip { display: none; }
   body:not([data-results="none"]) .results-none, body[data-results="none"] #ex-cards, body[data-results="none"] .ex-more { display: none; }
   body:not([data-closures="stale"]) [data-closures-line="stale"], body:not([data-closures="error"]) [data-closures-line="error"] { display: none; }
+  /* Closed pins and their key only while closures are up to date, like the badges. */
+  body:not([data-closures="ok"]) .closed-pin, body:not([data-closures="ok"]) .map-legend-ex { display: none; }
   .results-none { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-6) 0; }
   .pcard[data-hl] .cover { outline: 3px solid var(--accent); outline-offset: 3px; }
 </style>
@@ -194,7 +196,7 @@
         <circle class="pin" data-pin="0" cx="700" cy="560"/>
         <circle class="pin" data-pin="1" cx="860" cy="380"/>
         <circle class="pin" data-pin="2" cx="530" cy="520"/>
-        <g><circle class="pin-closed-ring" cx="1090" cy="640" r="21"/><path class="pin-closed-cross" d="M1081 631l18 18M1099 631l-18 18"/></g>
+        <g class="closed-pin"><circle class="pin-closed-ring" cx="1090" cy="640" r="21"/><path class="pin-closed-cross" d="M1081 631l18 18M1099 631l-18 18"/></g>
       </svg>
       <div class="map-top"><button type="button" class="btn" data-set="area=on"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-search"/></svg>Search this area</button></div>
       <div class="map-controls"><button type="button" class="btn btn-icon" aria-label="Show my location"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-locate"/></svg></button></div>
@@ -257,8 +259,8 @@
         <button type="button" class="chip" aria-pressed="false">Sealed</button><button type="button" class="chip" aria-pressed="false">Gravel</button><button type="button" class="chip" aria-pressed="false">Dirt</button></div></div>
     <div class="filter-group"><h3 id="fg-clos">Closures</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-clos">
-        <button type="button" class="chip" aria-pressed="false">Hide trails with closures</button></div>
-      <p class="meta">Hides trails NSW NPWS lists as closed. Park-wide notices still show.</p></div>
+        <button type="button" class="chip" aria-pressed="false">Hide fully closed trails</button></div>
+      <p class="meta">Hides trails NSW NPWS lists as fully closed. Partly closed trails and park-wide notices still show.</p></div>
     <div class="filter-group"><h3 id="fg-dist">Distance from Canberra</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-dist" data-single>
         <button type="button" class="chip" aria-pressed="false">Within 10 km</button><button type="button" class="chip" aria-pressed="false">25 km</button><button type="button" class="chip" aria-pressed="false">50 km</button><button type="button" class="chip" aria-pressed="false">100 km</button></div></div>

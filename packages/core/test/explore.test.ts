@@ -139,7 +139,7 @@ describe("parseFilters and filterParams", () => {
   it("ignores values repeated or of the wrong shape", () => {
     expect(parseFilters(new URLSearchParams("fam=foot&fam=bike&within=25.0&diff=EASY")).filters).toEqual({ ...NO_FILTERS, fam: "foot", within: 25 });
   });
-  it("keeps Hide trails with closures as open=1", () => {
+  it("keeps Hide fully closed trails as open=1", () => {
     const hide = { ...NO_FILTERS, hideClosed: true };
     expect(filterParams(hide, "closest").toString()).toBe("open=1");
     expect(parseFilters(new URLSearchParams("open=1")).filters).toEqual(hide);

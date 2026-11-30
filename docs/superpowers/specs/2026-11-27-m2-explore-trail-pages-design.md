@@ -142,7 +142,7 @@ The builder confirms the exact machine-readable feed URLs and their terms first,
 - **Park alerts never mark a trail "closed" by guesswork.**
   - **"Closed"** is shown only when an alert names the trail (matched on name within that park) or says the whole park is closed.
   - **Every other alert for a park** shows on all of its trails as "Park alert: check before you go", with the headline, source, time and a link.
-  - The Explore filter is **"Hide trails with closures"**. It only hides trails marked "Closed", never ones with a park-wide notice.
+  - The Explore filter is **"Hide fully closed trails"**. It only hides trails marked "Closed", never ones with a park-wide notice.
   - Until NPWS agrees to republishing, matching uses the headline only.
 - **ACT closures:** there's no machine-readable ACT Parks feed known yet.
   - ACT trails show **"Park closures aren't tracked here yet. Check ACT Parks"** with a link. That state looks different from "no alerts".

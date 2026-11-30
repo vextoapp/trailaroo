@@ -234,7 +234,7 @@ test.describe(() => {
     // A trail with NSW fire districts and no park (from trails.json).
     const parkless = trails.find((x) => !x.park && x.fireDistricts?.length && !x.fireDistricts.includes("ACT"));
     if (!parkless) throw new Error("no NSW trail outside a park");
-    const notCovered = "This trail isn't in a national park. NSW NPWS lists no alerts for tracks near it.";
+    const notCovered = "NSW NPWS lists no alerts for tracks near this trail.";
     await serve(page, alertsFile());
     await page.goto(`/trails/${parkless.slug}`);
     await expect(safety(page).getByRole("note").filter({ hasText: notCovered })).toContainText(TIME);
@@ -244,13 +244,13 @@ test.describe(() => {
     await serve(page, alertsFile({ npwsGoodMin: -120 }));
     await page.reload();
     await expect(safety(page)).toContainText("Alerts may be out of date");
-    await expect(safety(page)).not.toContainText("isn't in a national park");
+    await expect(safety(page)).not.toContainText(notCovered);
 
     await page.unrouteAll();
     await serve(page, alertsFile({ npwsGoodMin: null }));
     await page.reload();
     await expect(safety(page)).toContainText("We couldn't check NSW NPWS yet.");
-    await expect(safety(page)).not.toContainText("isn't in a national park");
+    await expect(safety(page)).not.toContainText(notCovered);
   });
 
   test("an ACT trail shows ESA fire danger and says park closures aren't tracked", async ({ page }) => {
@@ -269,10 +269,10 @@ test.describe("Explore closures", () => {
   const fixtureName = named(FIXTURE_SLUG);
   const card = (page: Page, name: string) => page.locator(".pcard").filter({ has: page.getByRole("link", { name, exact: true }) });
   const search = (q: string, extra = "") => `/explore?q=${encodeURIComponent(q)}${extra}`;
-  const hideChip = (page: Page) => page.getByRole("dialog", { name: "Filters" }).getByRole("group", { name: "Closures" }).getByRole("button", { name: "Hide trails with closures" });
+  const hideChip = (page: Page) => page.getByRole("dialog", { name: "Filters" }).getByRole("group", { name: "Closures" }).getByRole("button", { name: "Hide fully closed trails" });
   const closure = alert({ kind: "closure", title: "Park closed due to storm damage", parks: [{ name: FIXTURE_PARK, whole: true }] });
 
-  test("a closed trail says Closed with source and time; Hide trails with closures hides it, not a park-wide notice", async ({ page }) => {
+  test("a closed trail says Closed with source and time; Hide fully closed trails hides it, not a park-wide notice", async ({ page }) => {
     if (!other?.park) throw new Error("no NSW trail in another park");
     await serve(page, alertsFile({ parkAlerts: [closure, alert({ id: "n2", parks: [{ name: other.park, whole: true }] })] }));
     await page.goto(search(fixtureName));
@@ -289,7 +289,7 @@ test.describe("Explore closures", () => {
     expect((await new AxeBuilder({ page }).include(".cards").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
 
     await page.getByRole("button", { name: "Filters", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Filters" })).toContainText("Hides trails NSW NPWS lists as closed. Park-wide notices still show.");
+    await expect(page.getByRole("dialog", { name: "Filters" })).toContainText("Hides trails NSW NPWS lists as fully closed. Partly closed trails and park-wide notices still show.");
     await hideChip(page).click();
     await expect(hideChip(page)).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
@@ -311,7 +311,7 @@ test.describe("Explore closures", () => {
     await expect(line).toContainText(/NSW NPWS, last good check \d{1,2}:\d\d\s?[ap]m/);
     await expect(card(page, fixtureName)).toBeVisible();
     await expect(card(page, fixtureName).getByRole("note")).toHaveCount(0);
-    await expect(line).toContainText("Hide trails with closures is off until closures are up to date.");
+    await expect(line).toContainText("Hide fully closed trails is off until closures are up to date.");
     await page.getByRole("button", { name: /^Filters/ }).click();
     await expect(page.getByRole("dialog", { name: "Filters" })).toContainText("Needs up-to-date closures");
     await expect(hideChip(page)).toHaveAccessibleDescription("Needs up-to-date closures");
@@ -334,7 +334,7 @@ test.describe("Explore closures", () => {
     await expect(card(page, fixtureName).getByRole("note")).toHaveCount(0);
   });
 
-  test("a part-closed trail shows Park alert, never Closed, and Hide trails with closures keeps it", async ({ page }) => {
+  test("a part-closed trail shows Park alert, never Closed, and Hide fully closed trails keeps it", async ({ page }) => {
     const part = alert({ kind: "closure", title: "Part of the track closed", parks: [{ name: FIXTURE_PARK, whole: false }], tracks: [{ name: fixtureName, whole: false, at: onFixture }] });
     await serve(page, alertsFile({ parkAlerts: [part] }));
     await page.goto(search(fixtureName, "&open=1"));

@@ -18,7 +18,7 @@ export type ClosuresProps = {
   cards: readonly (SafetyTrail & { slug: string })[];
   messages: ClosuresMessages;
   locale: string;
-  /** "Hide trails with closures" is chosen: when closures can't be used, the line says it's off. */
+  /** "Hide fully closed trails" is chosen: when closures can't be used, the line says it's off. */
   hideClosed: boolean;
   onChange: (c: Closures) => void;
 };

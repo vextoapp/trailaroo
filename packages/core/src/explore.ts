@@ -59,7 +59,7 @@ export type Filters = {
   suit: SuitChip[];
   surf: SurfaceChip[];
   within?: (typeof WITHIN_KM)[number];
-  /** "Hide trails with closures": hides only trails core's alert rules call closed (status "closed"). */
+  /** "Hide fully closed trails": hides only trails core's alert rules call closed (status "closed"). */
   hideClosed: boolean;
 };
 export const NO_FILTERS: Filters = { feat: [], suit: [], surf: [], hideClosed: false };
