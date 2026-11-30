@@ -150,6 +150,17 @@ test.describe(() => {
     await expectAccessible(page);
   });
 
+  test("offline with nothing for the park, it never says there are no alerts", async ({ page }) => {
+    // As when the service worker hands over its kept copy in flight mode (page.route can't see that, so fake offline).
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { get: () => false }));
+    await serve(page, alertsFile());
+    await page.goto(fixtureUrl);
+    await expect(safety(page)).toContainText(/You're offline\. Last checked \d+ minutes? ago\./);
+    await expect(safety(page)).toContainText("fire danger today.");
+    await expect(safety(page)).not.toContainText("No alerts");
+    await expectAccessible(page);
+  });
+
   test("an ACT trail shows ESA fire danger and says park closures aren't tracked", async ({ page }) => {
     await serve(page, alertsFile());
     await page.goto(`/trails/${ACT_SLUG}`);
@@ -179,4 +190,7 @@ test("Safety today stays readable in flight mode, and an alert drops off when it
   // The stand-in's alert ends 10 minutes after it was served; the panel checks end times as the clock moves.
   await page.clock.fastForward("11:00");
   await expect(safety(page)).not.toContainText(DEFAULT_ALERT_TITLE);
+  // Nothing matches the park now, but an offline copy is unconfirmed: never "no alerts".
+  await expect(safety(page)).toContainText("You're offline.");
+  await expect(safety(page)).not.toContainText("No alerts");
 });

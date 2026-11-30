@@ -4,6 +4,7 @@
  * Its strings come from the server as a prop. What a hiker is told comes from core's trailSafety; this file only
  * lays it out (docs/mockups/trail.html, "Safety today").
  */
+import { formatAgo } from "@trailaroo/core/ago";
 import { type AlertsFile, type FeedId, nextWindow, type SafetyTrail, type TrailSafety, trailSafety } from "@trailaroo/core/alerts";
 import type { SafetyKey, SafetyMessages } from "@trailaroo/core/trail-i18n";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
@@ -15,18 +16,11 @@ export type SafetyPanelProps = { trail: SafetyTrail; messages: SafetyMessages; l
 type State = { status: "loading" } | { status: "error"; triedAt: number } | { status: "ok"; file: AlertsFile };
 type Msg = (key: SafetyKey, vars?: Record<string, string | number>) => string;
 
-// This chunk imports nothing from "@trailaroo/core/client": sharing its i18n and format modules with first-load code
-// made Turbopack split first-load chunks and duplicate about 3 kB of Next.js code. So the translator and "ago" are
-// local (the same as core's translator and conditions' formatAgo), and the locale comes from the server.
+// This chunk imports nothing from "@trailaroo/core/client": sharing that barrel's i18n and format modules with
+// first-load code made Turbopack split first-load chunks and duplicate about 3 kB of Next.js code. So the translator
+// is local (one line, the same as core's), formatAgo comes from its own subpath, and the locale comes from the server.
 const translator = <C extends Record<string, string>>(c: C) => (key: keyof C & string, vars: Record<string, string | number> = {}): string =>
   (c[key] as string).replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
-function formatAgo(seconds: number, locale: string): string {
-  const rtf = new Intl.RelativeTimeFormat(locale);
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return rtf.format(-minutes, "minute");
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? rtf.format(-hours, "hour") : rtf.format(-Math.round(hours / 24), "day");
-}
 /** ACT and NSW are both on Sydney time; the fire data is dated there too. */
 const TZ = "Australia/Sydney";
 /** Park alerts shown before the rest fold into "N more". */
@@ -200,7 +194,8 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
     );
   }
 
-  if (s.status === "clear") {
+  // Offline, the copy is unconfirmed: never say "no alerts" from it (the offline line already says how old it is).
+  if (s.status === "clear" && online) {
     notes.push(<Note key="status" severity="ok" icon="i-check" src={fill(m("safety.checked"), { source: from(m("safety.from.npws")), time: npwsChecked })}>{m("safety.clear")}</Note>);
   } else if (s.status === "not-covered") {
     notes.push(<Note key="status" severity="unknown" icon="i-info" src={fill(m("safety.checked"), { source: from(m("safety.from.npws")), time: npwsChecked })}>{m("safety.notCovered")}</Note>);
