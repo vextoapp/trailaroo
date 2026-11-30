@@ -118,6 +118,17 @@ describe("parseNpws", () => {
   });
   it("rejects html", () => expect(() => parseNpws(HTML)).toThrow());
   it("rejects zero alerts", () => expect(() => parseNpws({ Alerts: [] })).toThrow());
+  it("ignores a malformed location that is dropped, but not one that is kept", () => {
+    const base = structuredClone(npws.Alerts[1]) as unknown as { Locations: object[] };
+    const camp = { Type: "Campground", PrimaryIdentity: "Camping", Name: null };
+    expect(() => parseNpws({ Alerts: [{ ...base, Locations: [...base.Locations, camp] }] })).not.toThrow();
+    const park = { Type: "Park", PrimaryIdentity: "Tier 1", Name: null };
+    expect(() => parseNpws({ Alerts: [{ ...base, Locations: [park] }] })).toThrow();
+  });
+  it("drops an alert with no park or track without reading its other fields", () => {
+    const venue = { Locations: [{ Type: "EventVenue", PrimaryIdentity: "", Name: null }] };
+    expect(parseNpws({ Alerts: [venue, structuredClone(npws.Alerts[1])] })).toHaveLength(1);
+  });
   it("rejects an unreadable date", () => {
     const bad = { ...(structuredClone(npws.Alerts[1]) as object), AlertDateTimes: [{ StartDateTimeUtc: "soon" }] };
     expect(() => parseNpws({ Alerts: [bad] })).toThrow(/soon/);

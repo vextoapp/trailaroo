@@ -9,6 +9,8 @@ const location = z.object({
   EntireArea: z.boolean(),
   PointData: z.object({ Lat: z.number(), Lng: z.number() }).nullish(),
 });
+const looseLocation = z.object({ Type: z.string().nullish(), PrimaryIdentity: z.string().nullish() });
+const looseAlert = z.object({ Locations: z.array(looseLocation) });
 const alert = z.object({
   AlertId: z.string().min(1),
   Type: z.string(),
@@ -17,9 +19,8 @@ const alert = z.object({
   LastModifiedDate: z.string(),
   IsEmergency: z.boolean(),
   AlertDateTimes: z.array(z.object({ StartDateTimeUtc: z.string(), EndDateTimeUtc: z.string().nullish() })),
-  Locations: z.array(location),
 });
-const feed = z.object({ Alerts: z.array(alert).min(1) });
+const feed = z.object({ Alerts: z.array(z.unknown()).min(1) });
 
 const KINDS: Record<string, AlertsFile["parkAlerts"][number]["kind"]> = {
   Closure: "closure",
@@ -43,10 +44,19 @@ function utc(s: string): string {
 export function parseNpws(json: unknown, base = "https://www.nationalparks.nsw.gov.au"): AlertsFile["parkAlerts"] {
   const { Alerts } = feed.parse(json);
   const out: AlertsFile["parkAlerts"] = [];
-  for (const a of Alerts) {
-    const parks = a.Locations.filter((l) => l.Type === "Park");
-    const tracks = a.Locations.filter((l) => l.PrimaryIdentity === "Walking tracks");
-    if (!parks.length && !tracks.length) continue;
+  for (const raw of Alerts) {
+    // Only an alert that names a park or a walking track is read strictly; nothing else can fail the feed.
+    const loose = looseAlert.parse(raw);
+    const isPark = (l: z.infer<typeof looseLocation>) => l.Type === "Park";
+    const isTrack = (l: z.infer<typeof looseLocation>) => l.PrimaryIdentity === "Walking tracks";
+    if (!loose.Locations.some((l) => isPark(l) || isTrack(l))) continue;
+    const a = alert.parse(raw);
+    const kept = (raw as { Locations: unknown[] }).Locations.filter((_, i) => {
+      const l = loose.Locations[i];
+      return l !== undefined && (isPark(l) || isTrack(l));
+    }).map((l) => location.parse(l));
+    const parks = kept.filter(isPark);
+    const tracks = kept.filter(isTrack);
     const kind = KINDS[a.Type];
     if (!kind) console.warn(`NPWS alert ${a.AlertId}: unknown type "${a.Type}", treated as a notice`);
     const path = parks[0]?.Url ? `${parks[0].Url}/local-alerts` : tracks[0]?.Url || "/alerts/alerts-list";
