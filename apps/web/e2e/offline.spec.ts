@@ -35,6 +35,12 @@ test("Coming back online never reloads a page in use", async ({ page }) => {
   expect(await navigated).toBe(false);
 });
 
+test("The offline page opened directly while online doesn't reload itself", async ({ page }) => {
+  await page.goto("/~offline");
+  const navigated = page.waitForEvent("framenavigated", { timeout: 2000 }).then(() => true, () => false);
+  expect(await navigated).toBe(false);
+});
+
 test("The offline page reloads into the real page once the connection is back", async ({ page, context }) => {
   await page.goto("/explore");
   await page.evaluate(() => navigator.serviceWorker.ready);
