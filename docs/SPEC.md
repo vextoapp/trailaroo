@@ -265,11 +265,13 @@ Trail page (M2 plan 4, 30 Nov 2026; constants in `packages/core/src/steepness.ts
   - Hints are hidden, with a note, when the forecast is more than 6 hours old.
 
 Alerts (M2 plan 5, 30 Nov 2026; rules in `packages/core/src/alerts.ts`):
-- **Stale:** a feed is stale 60 minutes after its last good fetch, or if it has never been fetched. A stale feed is said to be stale, with the time of its last good data. A failed fetch keeps the last good data.
+- **Stale:** a feed is stale 60 minutes after its last good fetch, or if it has never been fetched. A stale feed is said to be stale, with the time of its last good data; a feed never fetched says "We couldn't check {feed} yet" with the time we tried. A failed fetch keeps the last good data.
+- **Feeds fail rather than guess:** the worker fails a feed (keeping its last good copy) when RFS has no readable Last-Modified, ESA has no readable lastBuildDate, under a quarter of NPWS alerts name a park or walking track, or a feed's output doesn't fit the file's schema. One feed failing never stops the other two.
 - **Closed:** a trail shows "Closed" only when a current NPWS closure names the whole park, or the trail's own whole track.
-- **Matching a named track:** the alert's track name, normalised, equals the trail's name, and either the alert lists the trail's park or the track's point is within 5 km of the trail's bounding box. A track that is only part closed shows as "Part of this track is closed".
-- **Other alerts:** any other current alert shows as a park alert. Order: current before upcoming, then closure, bushfire, safety, notice, park fire ban (shown last and quieter). Upcoming alerts show as "Coming up".
-- **Fire danger:** the worst rating across the trail's districts, for today's date in Sydney. ACT ratings and bans come from ESA, NSW from RFS. A border trail uses every district's feeds.
+- **Matching a named track:** the alert's track name, normalised, equals the trail's name, and either the alert lists the trail's park or the track's point is within 5 km of the trail's bounding box. A track that is only part closed shows as "Part of this track is closed". An alert naming any other walking track within 5 km of the trail's bounding box is a park alert for the trail (never "Closed"), because NPWS often names only a track.
+- **No alerts:** said only when NPWS is up to date, online, and lists nothing for the park or nearby tracks: "NSW NPWS lists no alerts for this park or nearby tracks."
+- **Other alerts:** any other current alert shows as a park alert. Order: current closures and bushfires, upcoming closures and bushfires, then current safety warnings, notices and park fire bans (shown last and quieter), then upcoming ones of those; so a closure never folds into "N more". "Closed" or "Part closed" heads the alert that causes it. Upcoming alerts show as "Coming up".
+- **Fire danger:** the worst rating across the trail's districts, for today's date in Sydney; "not in the latest data" if any one of them lacks today. ACT ratings and bans come from ESA, NSW from RFS. A border trail uses every district's feeds.
 - **NPWS text:** type, headline, times and a link only, until NPWS gives permission to republish more.
 - **Known limit:** times show in Sydney time. The 4 trails in the Far Western district (Broken Hill, 30 minutes behind) show times 30 minutes off.
 
@@ -726,7 +728,7 @@ Your Raspberry Pi 3 B+ (1 GB RAM) runs one job: the conditions worker. The rest 
 | Park fire bans last (30 Nov 2026) | They are shown after every other alert, and quieter, because they say little about a particular trail. |
 | Missed-run alerting (30 Nov 2026) | A Sentry cron monitor (every plan includes one, so the free plan is enough). The worker creates it on its first check-in. |
 | Alerts file read through our server (30 Nov 2026) | The app fetches `/conditions/alerts.json` from its own server, not the CDN, so offline caching works and tests can stand in for the feed. 60-second cache. |
-| First-load JS after plan 5 (30 Nov 2026) | Trail page 196.9 kB (+5.2 kB, because the safety block sits above the fold and loads at once) and Explore 189.6 kB (+3.9 kB), both under 200 kB. Headroom left: 3.1 kB on trail pages, 10.4 kB on Explore. alerts.json is about 220 KB (44 KB gzipped) and is fetched after first paint, not part of first-load JS. See docs/perf/2026-11-28-m2-baseline.md. |
+| First-load JS after plan 5 (30 Nov 2026) | Trail page 197.7 kB (+6.0 kB, because the safety block sits above the fold and loads at once) and Explore 190.0 kB (+4.3 kB), both under 200 kB. Headroom left: 2.3 kB on trail pages, 10.0 kB on Explore. alerts.json is about 220 KB (44 KB gzipped) and is fetched after first paint, not part of first-load JS. See docs/perf/2026-11-28-m2-baseline.md. |
 | Steepest-stretch wording (30 Nov 2026) | The sentence says the trail "is up to" that grade, not "climbs", because the steepest stretch can be a descent. |
 
 **Still open (sensible defaults so building isn't blocked)**
