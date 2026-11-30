@@ -19,10 +19,11 @@ const ASSETS = /\.(json|css|png|jpe?g|svg|webp|ico)$/;
 
 /**
  * Client components that are only ever loaded lazily (next/dynamic or `import()`), so they never reach first-load JS
- * and may use server-only modules. The weather panel needs the trail-page catalogue and the forecast schema.
+ * and may use server-only modules. The weather panel needs the trail-page catalogue and the forecast schema; the safety
+ * panel needs none, but must stay out of first-load JS all the same.
  * The "client code" tests check that nothing imports these statically.
  */
-const LAZY_ONLY = ["components/trail/weather-panel.tsx"];
+const LAZY_ONLY = ["components/trail/weather-panel.tsx", "components/trail/safety-panel.tsx"];
 
 type Files = Map<string, string>;
 

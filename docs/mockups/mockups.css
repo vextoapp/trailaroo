@@ -418,6 +418,11 @@ body[data-q="typed"] .q-empty, body:not([data-q="typed"]) .q-typed { display: no
 .notice .fire-next { display: block; color: var(--text-muted); font-size: var(--step--1); }
 .notice .ban { display: inline-flex; align-items: center; gap: 4px; }
 .notice.fire[data-rating="high"] { border-left-color: #FEE800; }
+.notice.fire[data-rating="extreme"] { border-left-color: #F78100; }
+.notice.fire[data-rating="catastrophic"] { border-left-color: #AD0000; }
+/* "No rating" (the feed's NONE): no AFDRS colour, so a plain badge and border. */
+.afdrs[data-rating="none"] { background: var(--surface-2); color: var(--text); }
+.notice.fire[data-rating="none"] { border-left-color: var(--border); }
 /* Park fire bans (campfire and barbecue): a quiet notice, sorted after every other park alert. */
 .notice[data-kind="ban"] { padding: var(--space-2) var(--space-3); border-left: 3px solid var(--divider); box-shadow: none; background: var(--surface); font-size: var(--step--1); }
 .notice[data-kind="ban"] > .icon { width: 18px; height: 18px; }

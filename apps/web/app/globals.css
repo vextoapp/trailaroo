@@ -125,6 +125,12 @@ html[data-seen-home] .newhere { display: none; }
 .route-words .steps { margin: 0 0 var(--space-3); padding-left: 1.4em; font-size: var(--step--1); display: grid; gap: var(--space-2); }
 .surface-card { padding: var(--space-4); }
 .trail .surface-card h3 { font-size: var(--step-0); margin-bottom: var(--space-2); }
+/* Safety today (mirrors trail.html). The block reserves about two notices' height before the panel arrives, so the
+   page below doesn't move for the usual case (fire danger plus one park line). */
+.trail { --safety-height: 13rem; }
+@media (min-width: 720px) { .trail { --safety-height: 9.5rem; } }
+.trail .safety { display: grid; gap: var(--space-2); align-content: start; min-height: var(--safety-height); margin-top: var(--space-6); }
+.safety-credits { margin-top: var(--space-3); }
 /* Weather at the trailhead and its computed conditions (mirror trail.html). The slot reserves about the panel's
    height before it loads, so the sections below don't move when it arrives. */
 .trail { --weather-height: 21rem; }

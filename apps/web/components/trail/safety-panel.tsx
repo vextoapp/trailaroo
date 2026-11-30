@@ -1,0 +1,229 @@
+"use client";
+/**
+ * LAZY ONLY: load this with import() (see lazy-safety.tsx), never a static import, so it stays out of first-load JS.
+ * Its strings come from the server as a prop. What a hiker is told comes from core's trailSafety; this file only
+ * lays it out (docs/mockups/trail.html, "Safety today").
+ */
+import { type AlertsFile, type FeedId, nextWindow, type SafetyTrail, type TrailSafety, trailSafety } from "@trailaroo/core/alerts";
+import { DEFAULT_LOCALE, formatAgo, translator } from "@trailaroo/core/client";
+import type { SafetyKey, SafetyMessages } from "@trailaroo/core/trail-i18n";
+import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
+import { loadAlerts, OFFICIAL } from "@/lib/alerts";
+import { Icon } from "../icon";
+
+export type SafetyPanelProps = { trail: SafetyTrail; messages: SafetyMessages; placeholder: ReactNode };
+
+type State = { status: "loading" } | { status: "error"; triedAt: number } | { status: "ok"; file: AlertsFile };
+type Msg = (key: SafetyKey, vars?: Record<string, string | number>) => string;
+
+/** ACT and NSW are both on Sydney time; the fire data is dated there too. */
+const TZ = "Australia/Sydney";
+/** Park alerts shown before the rest fold into "N more". */
+const SHOWN = 3;
+const DAY_MS = 86_400_000;
+const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(DEFAULT_LOCALE, { timeZone: TZ, ...o });
+const timeFmt = fmt({ hour: "numeric", minute: "2-digit" });
+const dateFmt = fmt({ day: "numeric", month: "short" });
+const dayFmt = fmt({ weekday: "short", day: "numeric", month: "short" });
+const ymd = fmt({ year: "numeric", month: "2-digit", day: "2-digit" });
+const list = new Intl.ListFormat(DEFAULT_LOCALE, { type: "conjunction" });
+
+/** Fill a template's {placeholders} with elements. */
+function fill(template: string, parts: Record<string, ReactNode>): ReactNode {
+  return template.split(/(\{\w+\})/).map((piece, i) => {
+    const name = /^\{(\w+)\}$/.exec(piece)?.[1];
+    // biome-ignore lint/suspicious/noArrayIndexKey: pieces of one fixed template, never reordered
+    return <Fragment key={i}>{name !== undefined && name in parts ? parts[name] : piece}</Fragment>;
+  });
+}
+
+function Note({ severity, icon, kind, rating, src, children }: { severity?: string; icon: string; kind?: "ban"; rating?: string; src?: ReactNode; children: ReactNode }) {
+  return (
+    <div className={rating ? "notice fire" : "notice"} data-severity={severity} data-kind={kind} data-rating={rating} role="note">
+      <Icon id={icon} />
+      <div>{children}</div>
+      {src && <p className="src">{src}</p>}
+    </div>
+  );
+}
+
+/** The panel for a trail: official fire danger, total fire bans and NSW NPWS park alerts, from our alerts file. */
+export default function SafetyPanel({ trail, messages, placeholder }: SafetyPanelProps) {
+  const m: Msg = useMemo(() => translator(messages), [messages]);
+  const [state, setState] = useState<State>({ status: "loading" });
+  // End times and staleness are checked against `now`, which keeps moving without a fetch.
+  const [now, setNow] = useState(Date.now);
+  const [online, setOnline] = useState(true);
+
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      loadAlerts().then((result) => {
+        if (!live) return;
+        setNow(Date.now());
+        if (result) {
+          setState({ status: "ok", file: result.file });
+          setOnline(!result.offline);
+        } else setState((s) => (s.status === "ok" ? s : { status: "error", triedAt: Date.now() })); // keep the last file; it ages on its own
+      });
+    const onOnline = () => {
+      setOnline(true);
+      load();
+    };
+    const onOffline = () => setOnline(false);
+    const onShow = () => document.visibilityState === "visible" && load();
+    setOnline(navigator.onLine);
+    load();
+    const tick = setInterval(() => setNow(Date.now()), 60_000);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      live = false;
+      clearInterval(tick);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, []);
+
+  const link = (href: string, label: string) => (
+    <a href={href} rel="noopener" target="_blank">{label}<span className="visually-hidden"> {m("safety.newTab")}</span></a>
+  );
+  /** "9:30 am" today, "9:30 am yesterday", else "9:30 am on Fri, 27 Nov", in a <time>. */
+  const when = (t: string | number) => {
+    const at = new Date(t);
+    const time = timeFmt.format(at);
+    const day = ymd.format(at);
+    const text = day === ymd.format(now) ? time : day === ymd.format(now - DAY_MS) ? m("safety.whenYesterday", { time }) : m("safety.whenDate", { time, date: dayFmt.format(at) });
+    return <time dateTime={at.toISOString()}>{text}</time>;
+  };
+  const from = (text: string) => <span className="from">{text}</span>;
+
+  // Core's "tracked: none": no fire district, so nothing we follow covers this trail. Needs no file, and states coverage, not data.
+  if (!trail.fireDistricts?.length) {
+    return (
+      <Note severity="unknown" icon="i-info">
+        <strong>{m("safety.untracked")}</strong>{" "}
+        {fill(m("safety.untrackedCheck"), { parks: link(OFFICIAL.parksAustralia, m("safety.parksAustralia")), rfs: link(OFFICIAL.rfs, m("safety.link.rfs")) })}
+      </Note>
+    );
+  }
+  if (state.status === "loading") return placeholder;
+  if (state.status === "error") {
+    return (
+      <Note severity="warning" icon="i-alert" src={fill(m("safety.tried"), { source: from(m("safety.from.all")), time: when(state.triedAt) })}>
+        <strong>{m("safety.error")}</strong> {link(OFFICIAL.rfs, m("safety.link.rfs"))}, {link(OFFICIAL.esa, m("safety.link.esa"))}, {link(OFFICIAL.npws, m("safety.link.npws"))}
+      </Note>
+    );
+  }
+
+  const { file } = state;
+  const s = trailSafety(file, trail, new Date(now));
+  const districts = trail.fireDistricts;
+  const feeds: FeedId[] = s.tracked === "act" ? ["esa"] : ["npws", "rfs", ...(districts.includes("ACT") ? (["esa"] as const) : [])];
+  const names = (ids: FeedId[]) => list.format(ids.map((id) => m(`safety.name.${id}`)));
+  const officialLinks = (ids: FeedId[]) => ids.map((id, i) => <Fragment key={id}>{i > 0 && ", "}{link(OFFICIAL[id], m(`safety.link.${id}`))}</Fragment>);
+  /** A feed's last good check, else its last attempt: every line carries a time. */
+  const goodAt = (id: FeedId) => file.feeds[id].lastGoodAt ?? file.feeds[id].checkedAt;
+  const oldest = (ids: FeedId[]) => ids.map(goodAt).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? file.generatedAt;
+  const npwsChecked = when(goodAt("npws"));
+
+  const notes: ReactNode[] = [];
+  if (!online) {
+    const at = s.lastGoodAt ?? oldest(feeds);
+    notes.push(
+      <Note key="offline" severity="unknown" icon="i-cloud-off" src={fill(m("safety.lastGood"), { source: from(names(feeds)), time: when(at) })}>
+        <strong>{m("safety.offline", { ago: formatAgo((now - Date.parse(at)) / 1000) })}</strong> {m("safety.offlineNote")}
+      </Note>,
+    );
+  } else if (s.stale.length) {
+    const at = oldest(s.stale);
+    notes.push(
+      <Note key="stale" severity="warning" icon="i-clock" src={fill(m("safety.lastGood"), { source: from(names(s.stale)), time: when(at) })}>
+        <strong>{m("safety.stale", { ago: formatAgo((now - Date.parse(at)) / 1000) })}</strong> {officialLinks(s.stale)}
+      </Note>,
+    );
+  }
+
+  const alertNotes = s.alerts.map((a, i) => <AlertNote key={a.alert.id} {...a} lead={i === 0 && !a.upcoming ? s.status : undefined} now={now} m={m} link={link} checked={npwsChecked} />);
+  notes.push(...alertNotes.slice(0, SHOWN));
+  if (alertNotes.length > SHOWN) {
+    notes.push(
+      <details key="more" className="text-version more-alerts">
+        <summary>{m("safety.more", { n: alertNotes.length - SHOWN })}</summary>
+        {alertNotes.slice(SHOWN)}
+      </details>,
+    );
+  }
+
+  const fire = s.fire;
+  const fireFeed: "rfs" | "esa" = fire && fire !== "missing" ? fire.source : s.tracked === "act" ? "esa" : "rfs";
+  const nsw = districts.filter((d) => d !== "ACT");
+  const fireFrom = fireFeed === "esa" ? m("safety.from.esa") : nsw.length === 1 ? m("safety.from.rfsDistrict", { district: nsw[0] ?? "" }) : m("safety.from.rfs");
+  if (fire === "missing") {
+    notes.push(
+      <Note key="fire" severity="warning" icon="i-fire" src={fill(m("safety.checked"), { source: from(fireFrom), time: when(goodAt(fireFeed)) })}>
+        <strong>{m("safety.fireMissing")}</strong> {link(OFFICIAL[fireFeed], m(`safety.link.${fireFeed}`))}
+      </Note>,
+    );
+  } else if (fire) {
+    const tomorrow = fire.tomorrow && m(fire.tomorrow.totalFireBan ? "safety.tomorrowBan" : "safety.tomorrowNoBan", { rating: m(`safety.rating.${fire.tomorrow.rating}`) });
+    notes.push(
+      <Note
+        key="fire" icon="i-fire" rating={fire.rating}
+        src={fill(m(s.stale.includes(fire.source) ? "safety.updatedStale" : "safety.updated"), { source: from(fireFrom), time: when(fire.issuedAt ?? goodAt(fire.source)) })}
+      >
+        <span className="afdrs" data-rating={fire.rating}>{m(`safety.rating.${fire.rating}`)}</span> <strong>{m("safety.fireToday")}</strong>{" "}
+        {fire.totalFireBan ? <strong className="ban"><Icon id="i-fire" small />{m("safety.ban")}</strong> : m("safety.noBan")}
+        {tomorrow && <span className="fire-next">{m("safety.tomorrow", { rating: tomorrow })}</span>}
+      </Note>,
+    );
+  }
+
+  if (s.status === "clear") {
+    notes.push(<Note key="status" severity="ok" icon="i-check" src={fill(m("safety.checked"), { source: from(m("safety.from.npws")), time: npwsChecked })}>{m("safety.clear")}</Note>);
+  } else if (s.status === "not-covered") {
+    notes.push(<Note key="status" severity="unknown" icon="i-info" src={fill(m("safety.checked"), { source: from(m("safety.from.npws")), time: npwsChecked })}>{m("safety.notCovered")}</Note>);
+  } else if (s.status === "act-untracked") {
+    notes.push(<Note key="status" severity="unknown" icon="i-info"><strong>{m("safety.actUntracked")}</strong> {link(OFFICIAL.actParks, m("safety.checkActParks"))}</Note>);
+  }
+  return notes;
+}
+
+/** The trail's overall park status, said once, on the first current alert. */
+const HEADLINE: Partial<Record<TrailSafety["status"], SafetyKey>> = { closed: "safety.closed", "part-closed": "safety.partClosed", alert: "safety.parkAlert" };
+
+type AlertNoteProps = TrailSafety["alerts"][number] & {
+  lead?: TrailSafety["status"];
+  now: number;
+  m: Msg;
+  link: (href: string, label: string) => ReactNode;
+  checked: ReactNode;
+};
+
+/** One NPWS alert: its kind, their headline, its times and a link. Never the body text (Decision: titles only until NPWS agrees). */
+function AlertNote({ alert: a, upcoming, lead: status, now, m, link, checked }: AlertNoteProps) {
+  const next = upcoming ? nextWindow(a, new Date(now)) : undefined;
+  const current = a.windows.find((w) => Date.parse(w.from) <= now && (w.to === undefined || now < Date.parse(w.to)));
+  const source = <span className="from">{m("safety.from.npws")}</span>;
+  const posted = dateFmt.format(new Date(a.updatedAt));
+  const src = next
+    ? fill(m(next.to ? "safety.postedFromTo" : "safety.postedFrom"), { source, posted, from: dateFmt.format(new Date(next.from)), to: next.to ? dateFmt.format(new Date(next.to)) : "", time: checked })
+    : current?.to
+      ? fill(m("safety.postedUntil"), { source, posted, until: dateFmt.format(new Date(current.to)), time: checked })
+      : fill(m("safety.posted"), { source, posted, time: checked });
+  const key = status && HEADLINE[status];
+  const lead = next ? m("safety.comingUp", { kind: m(`safety.upcoming.${a.kind}`), date: dayFmt.format(new Date(next.from)) }) : key && m(key);
+  const ban = a.kind === "fire-ban";
+  const severity = next ? "info" : ban ? "unknown" : status === "closed" || a.kind === "bushfire" ? "danger" : "warning";
+  // Feed links are NPWS pages; anything else (or not https) goes to their alerts list instead.
+  const href = /^https:\/\/www\.nationalparks\.nsw\.gov\.au\//.test(a.link) ? a.link : OFFICIAL.npws;
+  return (
+    <Note severity={severity} icon={next ? "i-info" : ban ? "i-fire" : "i-alert"} kind={ban ? "ban" : undefined} src={src}>
+      {lead && <><strong>{lead}</strong>{" "}</>}
+      <span className="computed">{m(`safety.kind.${a.kind}`)}</span>{" "}
+      {lead || ban ? a.title : <strong>{a.title}</strong>} {link(href, m("safety.readNpws"))}
+    </Note>
+  );
+}
