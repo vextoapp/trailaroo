@@ -5,7 +5,8 @@ import { SITE_URL } from "@/lib/site";
 // Answered per request from the in-memory copy below, so never prerendered.
 export const dynamic = "force-dynamic";
 
-const ALERTS_URL = process.env.ALERTS_URL ?? "https://tiles.trailaroo.com/conditions/alerts.json";
+// `||`, not `??`: an empty ALERTS_URL (as copied from .env.example) means the default, not a fetch of "".
+const ALERTS_URL = process.env.ALERTS_URL || "https://tiles.trailaroo.com/conditions/alerts.json";
 const FRESH_MS = 60_000;
 
 /** One copy per server process: the last file that read correctly, and when we fetched it. */
