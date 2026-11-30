@@ -3,13 +3,13 @@
  * LAZY ONLY: load this with next/dynamic (see lazy-weather.tsx), never a static import. It brings the trail-page
  * catalogue and full Zod, which must stay out of first-load JS; the client import guard test allows it for that reason.
  */
-import { forecastView, formatAgo, formatFetched, formatHour, formatMm, formatPercent, formatTime, type Hint, hints, uvText, weekday, windFrom } from "@trailaroo/core/conditions";
+import { forecastView, formatAgo, formatFetched, formatHour, formatMm, formatPercent, formatTemp, formatTime, type Hint, hints, uvText, weekday, windFrom } from "@trailaroo/core/conditions";
 import { tt } from "@trailaroo/core/trail-i18n";
 import { type Forecast, forecastSchema, type Sky } from "@trailaroo/core/weather";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../icon";
 
-export type WeatherPanelProps = { cell: string; exposed: boolean; timeS?: number };
+export type WeatherPanelProps = { cell: string; exposed: boolean; timeS?: number; routeType?: "loop" | "one-way" };
 
 type State = { status: "loading" } | { status: "error" } | { status: "ok"; forecast: Forecast };
 
@@ -19,7 +19,6 @@ const nowS = () => Date.now() / 1000;
 
 const SKY_ICON: Record<Sky, string> = { clear: "i-sun", partly: "i-cloud", cloudy: "i-cloud", fog: "i-cloud", drizzle: "i-rain", rain: "i-rain", storm: "i-rain", snow: "i-cloud" };
 const HINT_ICON: Record<Hint["kind"], string> = { wet: "i-rain", heat: "i-sun", wind: "i-wind", daylight: "i-sunset" };
-const deg = (c: number) => `${Math.round(c)}°`;
 const wind = (speed: number, dir: number) => tt("weather.windSpeed", { speed: Math.round(speed), dir: windFrom(dir) });
 
 function SkyIcon({ sky, small = false }: { sky: Sky; small?: boolean }) {
@@ -31,7 +30,7 @@ function Note({ icon, children }: { icon: string; children: ReactNode }) {
 }
 
 /** The trailhead forecast from our /weather/<cell> route (kept by the service worker for offline), and its computed conditions. */
-export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps) {
+export default function WeatherPanel({ cell, exposed, timeS, routeType }: WeatherPanelProps) {
   const [state, setState] = useState<State>({ status: "loading" });
   // The view, hints and "last checked" are worked out against `now`, which keeps moving without a fetch,
   // so a kept forecast turns old (and its hints go) on time.
@@ -39,6 +38,7 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
   const [online, setOnline] = useState(true);
   const latest = useRef(0);
   const lastOk = useRef(0);
+  const failed = useRef(false);
 
   const load = useCallback((signal?: AbortSignal) => {
     const id = ++latest.current;
@@ -48,6 +48,7 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
         const forecast = forecastSchema.parse(body);
         if (id !== latest.current) return; // a newer request has answered or will
         lastOk.current = Date.now();
+        failed.current = false;
         setState({ status: "ok", forecast });
         setNow(nowS());
       })
@@ -55,6 +56,7 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
         if (signal?.aborted) return;
         console.warn("Weather didn't load:", e instanceof Error ? e.message : String(e));
         if (id !== latest.current) return;
+        failed.current = true;
         setState((s) => (s.status === "ok" ? s : { status: "error" })); // keep the last forecast; it ages on its own
         setNow(nowS());
       });
@@ -70,10 +72,14 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
     load(ctrl.signal);
     // A tab left open comes back to a fresh forecast, so past hours and old hints don't linger.
     const onShow = () => document.visibilityState === "visible" && Date.now() - lastOk.current >= REFETCH_AFTER_MS && load(ctrl.signal);
+    // Coming back online retries a failed load, and refreshes a forecast that has gone stale.
+    const onOnline = () => (failed.current || (lastOk.current > 0 && Date.now() - lastOk.current >= REFETCH_AFTER_MS)) && load(ctrl.signal);
     document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("online", onOnline);
     return () => {
       ctrl.abort();
       document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("online", onOnline);
     };
   }, [load]);
 
@@ -90,14 +96,17 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
 
   if (state.status === "loading") return <p className="meta" role="status">{tt("weather.loading")}</p>;
   if (state.status === "error") {
-    return <div className="weather"><p className="meta">{tt("weather.source")}</p><Note icon="i-cloud">{tt("weather.error")}</Note><button type="button" className="btn" onClick={() => load()}>{tt("weather.retry")}</button></div>;
+    return <div className="weather"><p className="meta">{tt("weather.source")}</p><Note icon="i-cloud">{tt("weather.error")}</Note><button type="button" className="btn" onClick={() => {
+      setState({ status: "loading" });
+      load();
+    }}>{tt("weather.retry")}</button></div>;
   }
 
   const { forecast: f } = state;
   const tz = f.timezone;
   const view = forecastView(f, now);
   const today = view.days[0];
-  const computed = hints(f, { exposed, timeS }, now);
+  const computed = hints(f, { exposed, timeS, routeType }, now);
   const fetched = formatFetched(f.fetchedAt, now, tz);
   const source = tt("conditions.source", { time: formatTime(f.fetchedAt, tz) });
 
@@ -112,8 +121,8 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
             <li key={d.date}>
               <strong>{i === 0 ? tt("weather.today") : weekday(d.date, true)}</strong>
               <SkyIcon sky={d.sky} />
-              <span><span className="visually-hidden">{tt("weather.high")} </span>{deg(d.maxC)}</span>
-              <span className="meta"><span className="visually-hidden">{tt("weather.low")} </span>{deg(d.minC)}</span>
+              <span><span className="visually-hidden">{tt("weather.high")} </span>{formatTemp(d.maxC)}</span>
+              <span className="meta"><span className="visually-hidden">{tt("weather.low")} </span>{formatTemp(d.minC)}</span>
             </li>
           ))}
         </ul>
@@ -121,7 +130,7 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
           {today && <span><Icon id="i-sun" small />{uvText(today.uv)}</span>}
           {today && <span><Icon id="i-wind" small />{tt("weather.wind", { wind: wind(today.windKmh, today.windDir) })}</span>}
           {today && <span><Icon id="i-rain" small />{tt("weather.rainChance", { percent: formatPercent(today.rainChance) })}</span>}
-          <span><Icon id="i-rain" small />{f.rain72hMm === null ? tt("weather.rain72hUnknown") : tt("weather.rain72h", { mm: formatMm(f.rain72hMm) })}</span>
+          <span><Icon id="i-rain" small />{f.rain72hMm === null ? tt("weather.rain72hUnknown") : tt(view.old ? "weather.rain72hOld" : "weather.rain72h", { mm: formatMm(f.rain72hMm), when: fetched })}</span>
           {today && <span><Icon id="i-sunset" small />{tt("weather.sun", { sunrise: formatTime(today.sunrise, tz), sunset: formatTime(today.sunset, tz) })}</span>}
         </p>
         <details className="text-version">
@@ -144,7 +153,7 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
                   <tr key={h.t}>
                     <th scope="row">{formatHour(h.t, tz)}</th>
                     <td><SkyIcon sky={h.sky} small /></td>
-                    <td>{deg(h.tempC)}</td>
+                    <td>{formatTemp(h.tempC)}</td>
                     <td>{formatPercent(h.rainChance)}</td>
                     <td>{wind(h.windKmh, h.windDir)}</td>
                   </tr>

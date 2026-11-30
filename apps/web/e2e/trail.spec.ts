@@ -269,6 +269,7 @@ test("a page left open stops computing conditions once the forecast is 6 hours o
   await page.clock.fastForward("06:10:00");
   await expect(w.getByRole("status").filter({ hasText: /This forecast is from .+\. Conditions aren't worked out from an old forecast\./ })).toBeVisible();
   await expect(w.getByText("Likely wet underfoot.")).toHaveCount(0);
+  await expect(w.getByText(/^Rain in the last 72 hours as of .+: \d+(\.\d)? mm$/)).toBeVisible();
 });
 
 test.describe(() => {

@@ -73,9 +73,11 @@ export function uvText(uv: number): string {
   return tt("weather.uv", { uv: n, band: tt(`weather.uv.${band}`) });
 }
 
-/** "12.5" with at most one decimal. */
+/** "24°C" (whole degrees). */
+export const formatTemp = (c: number): string => new Intl.NumberFormat(DEFAULT_LOCALE, { style: "unit", unit: "celsius", maximumFractionDigits: 0 }).format(Math.round(c));
 /** 0-100 as a percentage, "35%". */
 export const formatPercent = (pct: number): string => new Intl.NumberFormat(DEFAULT_LOCALE, { style: "percent", maximumFractionDigits: 0 }).format(pct / 100);
+/** "12.5" with at most one decimal. */
 export const formatMm = (mm: number): string => new Intl.NumberFormat(DEFAULT_LOCALE, { maximumFractionDigits: 1 }).format(mm);
 
 /**
@@ -92,10 +94,10 @@ export type Hint = { kind: "wet" | "heat" | "wind" | "daylight"; text: string; b
 
 /**
  * Conditions worked out from the forecast, for today and the next 2 days, naming the earliest day: wet underfoot,
- * heat, wind (lower threshold on an exposed trail) and, today until sunset, daylight for the usual time. None from an old
- * forecast.
+ * heat, wind (lower threshold on an exposed trail) and, today until sunset, daylight for the usual time (a one-way
+ * route's estimate is one way, so twice that, there and back). None from an old forecast.
  */
-export function hints(f: Forecast, trail: { exposed: boolean; timeS?: number }, now: number): Hint[] {
+export function hints(f: Forecast, trail: { exposed: boolean; timeS?: number; routeType?: "loop" | "one-way" }, now: number): Hint[] {
   const view = forecastView(f, now);
   if (view.old) return [];
   const tz = f.timezone;
@@ -137,12 +139,18 @@ export function hints(f: Forecast, trail: { exposed: boolean; timeS?: number }, 
   // Nothing about daylight once today's sun has set.
   if (trail.timeS && todayDay && now < todayDay.sunset) {
     const sunset = formatTime(todayDay.sunset, tz);
+    const thereAndBack = trail.routeType === "one-way";
+    const usualS = thereAndBack ? 2 * trail.timeS : trail.timeS;
     // Rounded down to 5 minutes, so "start by" never leaves less time than the estimate.
-    const startBy = Math.floor((todayDay.sunset - trail.timeS) / 300) * 300;
+    const startBy = Math.floor((todayDay.sunset - usualS) / 300) * 300;
+    const start = formatTime(startBy, tz);
     out.push({
       kind: "daylight",
-      text: now <= startBy ? tt("conditions.daylight", { start: formatTime(startBy, tz), sunset }) : tt("conditions.daylightLate", { sunset }),
-      because: tt("conditions.daylightBecause", { time: formatDuration(trail.timeS) }),
+      text:
+        now > startBy
+          ? tt("conditions.daylightLate", { sunset })
+          : tt(thereAndBack ? "conditions.daylightBack" : "conditions.daylight", { start, sunset }),
+      because: tt(thereAndBack ? "conditions.daylightBecauseBack" : "conditions.daylightBecause", { time: formatDuration(usualS) }),
     });
   }
   return out;

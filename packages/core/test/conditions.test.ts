@@ -80,6 +80,23 @@ describe("daylight", () => {
     const now = at(0, 13);
     expect(hint(hints(forecast(now), usual, now), "daylight")?.text).toBe("Start by 4:50 pm to finish before sunset at 8:02 pm, at the usual time.");
   });
+  it("a loop is unchanged when marked as one", () => {
+    const now = at(0, 13);
+    const h = hint(hints(forecast(now), { ...usual, routeType: "loop" }, now), "daylight");
+    expect(h?.text).toBe("Start by 4:50 pm to finish before sunset at 8:02 pm, at the usual time.");
+    expect(h?.because).toBe("Because the usual time for this trail is 3 h 10 min.");
+  });
+  it("a one-way route allows there and back: twice the time", () => {
+    const now = at(0, 10);
+    const h = hint(hints(forecast(now), { ...usual, routeType: "one-way" }, now), "daylight");
+    // Sunset 8:02 pm minus 6 h 20 min is 1:42 pm, rounded down to 1:40 pm.
+    expect(h?.text).toBe("Start by 1:40 pm to be back before sunset at 8:02 pm, at the usual time there and back.");
+    expect(h?.because).toBe("Because the usual time there and back is 6 h 20 min.");
+  });
+  it("a one-way route says starting now finishes after sunset once there and back no longer fits", () => {
+    const now = at(0, 14);
+    expect(hint(hints(forecast(now), { ...usual, routeType: "one-way" }, now), "daylight")?.text).toBe("Starting now, you'd finish after sunset at 8:02 pm.");
+  });
   it("after that, says starting now finishes after sunset", () => {
     const now = at(0, 17);
     expect(hint(hints(forecast(now), usual, now), "daylight")?.text).toBe("Starting now, you'd finish after sunset at 8:02 pm.");

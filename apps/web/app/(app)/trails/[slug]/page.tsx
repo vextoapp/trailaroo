@@ -193,7 +193,7 @@ export default async function TrailPage({ params }: Params) {
           <Tags tags={trail.tags ?? []} lengthM={trail.lengthM} />
           <section className="section" aria-labelledby="wx-h">
             <h2 id="wx-h">{tt("weather.heading")}</h2>
-            <LazyWeather cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} />
+            <LazyWeather cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} routeType={trail.stats?.routeType} />
             <noscript><p className="meta">{tt("weather.noscript")}</p></noscript>
           </section>
           <RelatedTrails trail={trail} />

@@ -1,7 +1,7 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 import { defaultCache } from "@serwist/turbopack/worker";
-import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
+import type { PrecacheEntry, SerwistGlobalConfig, SerwistPlugin } from "serwist";
 import { ExpirationPlugin, NetworkFirst, NetworkOnly, Serwist } from "serwist";
 
 declare global {
@@ -10,6 +10,14 @@ declare global {
   }
 }
 declare const self: ServiceWorkerGlobalScope;
+
+/** NetworkFirst treats a 502 as an answer; this makes it a failure, so the last good copy is served instead. */
+const failOnBadStatus: SerwistPlugin = {
+  fetchDidSucceed: async ({ response }) => {
+    if (!response.ok) throw new Error(`weather ${response.status}`);
+    return response;
+  },
+};
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
@@ -25,7 +33,7 @@ const serwist = new Serwist({
       handler: new NetworkFirst({
         cacheName: "weather",
         networkTimeoutSeconds: 5,
-        plugins: [new ExpirationPlugin({ maxEntries: 50, maxAgeSeconds: 7 * 24 * 60 * 60 })],
+        plugins: [failOnBadStatus, new ExpirationPlugin({ maxEntries: 50, maxAgeSeconds: 7 * 24 * 60 * 60 })],
       }),
     },
     ...defaultCache,
