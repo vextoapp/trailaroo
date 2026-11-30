@@ -15,12 +15,12 @@ let writeFailed = false;
 let anyFeedFailed = false;
 
 try {
-  const onInvalid = (message: string) => {
+  const warn = (message: string) => {
     console.warn(message);
     monitor.warn(message);
   };
   // Throws on half-set R2 variables, or none in production: caught below, exit 1 with an error check-in.
-  const { publisher, where } = choosePublisher(process.env, onInvalid);
+  const { publisher, where } = choosePublisher(process.env, warn);
   console.log(`publishing to ${where}`);
 
   const { file, failed } = await runConditions({
@@ -28,10 +28,7 @@ try {
     publisher,
     now: () => new Date(),
     report: (feed, err) => monitor.report(feed, err),
-    onUnknownType: (message) => {
-      console.warn(message);
-      monitor.warn(message);
-    },
+    onUnknownType: warn,
   });
   anyFeedFailed = failed.length > 0;
   for (const id of ["rfs", "esa", "npws"] as const) {

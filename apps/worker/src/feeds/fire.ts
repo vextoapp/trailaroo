@@ -1,4 +1,4 @@
-import { FIRE_RATINGS, type FireRating } from "@trailaroo/core";
+import { FIRE_RATINGS, type FireRating, todayIn } from "@trailaroo/core";
 
 const decode = (s: string) =>
   s.replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" })[e] ?? "").trim();
@@ -39,15 +39,9 @@ export function readDistricts(xml: string): FireDistrictBlock[] {
   }));
 }
 
-const sydneyDate = (d: Date) => {
-  const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d);
-  const get = (t: string) => p.find((x) => x.type === t)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}`;
-};
-
 /** The issue date and the day after, as Australia/Sydney calendar dates. */
 export function twoDays(issued: Date): [string, string] {
-  const today = sydneyDate(issued);
+  const today = todayIn(issued);
   return [today, new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)];
 }
 
