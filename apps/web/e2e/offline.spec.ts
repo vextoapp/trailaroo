@@ -35,14 +35,25 @@ test("Coming back online never reloads a page in use", async ({ page }) => {
   expect(await navigated).toBe(false);
 });
 
+test("The offline page opened directly while online doesn't reload itself", async ({ page }) => {
+  await page.goto("/~offline");
+  // A mark on the window survives everything but a real reload (Next's own history updates also count as "navigated").
+  await page.evaluate(() => Object.assign(window, { stayed: true }));
+  await page.waitForTimeout(2000);
+  expect(await page.evaluate(() => "stayed" in window)).toBe(true);
+});
+
 test("The offline page reloads into the real page once the connection is back", async ({ page, context }) => {
   await page.goto("/explore");
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   const unvisited = await page.locator(".pcard .title-link").last().getAttribute("href");
   await context.setOffline(true);
-  await page.evaluate((href) => location.assign(href), unvisited ?? "/");
-  await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
+  // Right after going offline Chrome sometimes cancels the navigation itself, so tap again until it lands.
+  await expect(async () => {
+    await page.evaluate((href) => location.assign(href), unvisited ?? "/").catch(() => {});
+    await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
   await context.setOffline(false);
   await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("You're offline");
 });

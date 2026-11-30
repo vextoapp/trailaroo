@@ -263,6 +263,9 @@ test("A slow GPS fix doesn't undo a place chosen while it was coming", async ({ 
   await expect(page.locator(".where")).toContainText("Near Canberra");
 });
 
+test.describe(() => {
+// page.route can't see requests the service worker answers, so the simulated failure only works without it.
+test.use({ serviceWorkers: "block" });
 test("The place list loads again after a failed first try", async ({ page }) => {
   let fail = true;
   await page.route("**/places.json", (route) => (fail ? route.abort() : route.continue()));
@@ -276,6 +279,7 @@ test("The place list loads again after a failed first try", async ({ page }) => 
   fail = false;
   await page.getByRole("button", { name: "Change" }).click();
   await expect(sheet.getByRole("button", { name: /^Katoomba Town or suburb/ })).toBeVisible();
+});
 });
 
 test("A typed place moves the location", async ({ page }) => {
