@@ -41,7 +41,11 @@ function utc(s: string): string {
  * NSW NPWS alerts and closures (the JSON the park alerts page loads). Keeps the title, kind, times, and the parks and
  * walking tracks named; never the description. Throws on anything that isn't the feed, or on no alerts at all.
  */
-export function parseNpws(json: unknown, base = "https://www.nationalparks.nsw.gov.au"): AlertsFile["parkAlerts"] {
+export function parseNpws(
+  json: unknown,
+  base = "https://www.nationalparks.nsw.gov.au",
+  onUnknownType: (message: string) => void = console.warn,
+): AlertsFile["parkAlerts"] {
   const { Alerts } = feed.parse(json);
   const out: AlertsFile["parkAlerts"] = [];
   for (const raw of Alerts) {
@@ -58,7 +62,7 @@ export function parseNpws(json: unknown, base = "https://www.nationalparks.nsw.g
     const parks = kept.filter(isPark);
     const tracks = kept.filter(isTrack);
     const kind = KINDS[a.Type];
-    if (!kind) console.warn(`NPWS alert ${a.AlertId}: unknown type "${a.Type}", treated as a notice`);
+    if (!kind) onUnknownType(`NPWS alert ${a.AlertId}: unknown type "${a.Type}", treated as a notice`);
     const path = parks[0]?.Url ? `${parks[0].Url}/local-alerts` : tracks[0]?.Url || "/alerts/alerts-list";
     out.push({
       id: a.AlertId,

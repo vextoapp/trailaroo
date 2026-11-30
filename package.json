@@ -21,7 +21,8 @@
     "data:parks": "tsx infra/pipelines/parks.ts",
     "data:tiles": "tsx infra/pipelines/tiles.ts",
     "data:check": "tsx infra/pipelines/reference-check.ts",
-    "data:photos": "tsx infra/pipelines/trail-photos.ts"
+    "data:photos": "tsx infra/pipelines/trail-photos.ts",
+    "worker:conditions": "pnpm --filter @trailaroo/worker build && node apps/worker/dist/main.js"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

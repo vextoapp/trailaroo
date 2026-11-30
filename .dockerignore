@@ -6,3 +6,5 @@
 docs/superpowers
 **/playwright-report
 **/test-results
+.claude
+.superpowers
