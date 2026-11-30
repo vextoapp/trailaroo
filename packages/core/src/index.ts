@@ -9,6 +9,7 @@ export * from "./geo";
 export * from "./i18n";
 export * from "./regions";
 export * from "./search";
+export * from "./steepness";
 export * from "./suitability";
 export * from "./surface";
 export * from "./trail";
