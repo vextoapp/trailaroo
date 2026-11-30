@@ -24,6 +24,12 @@ describe("xmlEscape", () => {
   });
 });
 
+describe("xmlEscape control characters", () => {
+  it("strips characters XML 1.0 forbids", () => {
+    expect(xmlEscape("a\u0000b\u000Bc\u001Fd\te\nf")).toBe("abcd\te\nf");
+  });
+});
+
 describe("toGpx", () => {
   const gpx = toGpx(trail, opts);
   it("is GPX 1.1 with the app as creator and an escaped name", () => {
@@ -35,6 +41,17 @@ describe("toGpx", () => {
     expect(gpx.match(/<trkseg>/g)).toHaveLength(2);
     expect(gpx.match(/<trkpt /g)).toHaveLength(5);
     expect(gpx).toContain('<trkpt lat="-35.281234" lon="149.123457"/>');
+  });
+  it("orders metadata as the GPX 1.1 schema requires: name, desc, copyright, link", () => {
+    const at = (tag: string) => gpx.indexOf(`<${tag}`);
+    expect(at("name")).toBeLessThan(at("desc"));
+    expect(at("desc")).toBeLessThan(at("copyright"));
+    expect(at("copyright")).toBeLessThan(at("link"));
+  });
+  it("escapes the url and app name in attributes", () => {
+    const out = toGpx(trail, { url: 'https://x.test/a?b=1&c="2"', appName: 'A&"B' });
+    expect(out).toContain('creator="A&amp;&quot;B"');
+    expect(out).toContain('<link href="https://x.test/a?b=1&amp;c=&quot;2&quot;">');
   });
   it("credits OSM, links the page and states the geometry limits", () => {
     expect(gpx).toContain('<copyright author="OpenStreetMap contributors">');

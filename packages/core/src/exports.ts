@@ -5,8 +5,13 @@ import type { Trail } from "./trail";
 const ODBL_URL = "https://opendatacommons.org/licenses/odbl/1-0/";
 const CREDIT = "Simplified display geometry from OpenStreetMap; no elevation per point.";
 
+// Control characters XML 1.0 forbids are stripped on purpose.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
+const XML_FORBIDDEN = /[\x00-\x08\x0B\x0C\x0E-\x1F]/g;
+
 export function xmlEscape(s: string): string {
   return s
+    .replace(XML_FORBIDDEN, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -27,8 +32,8 @@ export function toGpx(trail: Trail, opts: { url: string; appName: string }): str
   <metadata>
     <name>${name}</name>
     <desc>${CREDIT}</desc>
-    <link href="${xmlEscape(opts.url)}"><text>${name} on ${xmlEscape(opts.appName)}</text></link>
     <copyright author="OpenStreetMap contributors"><license>${ODBL_URL}</license></copyright>
+    <link href="${xmlEscape(opts.url)}"><text>${name} on ${xmlEscape(opts.appName)}</text></link>
   </metadata>
   <wpt lat="${fix(lat)}" lon="${fix(lon)}"><name>${name} (start)</name></wpt>
   <trk>
