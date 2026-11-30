@@ -141,7 +141,15 @@ describe("choosePublisher", () => {
 describe("r2Publisher", () => {
   afterEach(() => vi.unstubAllGlobals());
   it("gives up on a request that hangs", async () => {
-    vi.stubGlobal("fetch", (req: Request) => new Promise((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason))));
+    // A request that never answers: it only ends when the signal passed to fetch aborts.
+    vi.stubGlobal("fetch", (_req: Request, init?: RequestInit) =>
+      new Promise((_, reject) => {
+        const signal = init?.signal;
+        if (!signal) return;
+        if (signal.aborted) reject(signal.reason);
+        signal.addEventListener("abort", () => reject(signal.reason));
+      }),
+    );
     const r2 = r2Publisher({ R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "key", R2_SECRET_ACCESS_KEY: "secret", R2_BUCKET: "bucket" }, vi.fn(), 20);
     await expect(r2.read()).rejects.toThrow(/timeout|aborted/i);
     await expect(r2.write({} as Parameters<typeof r2.write>[0])).rejects.toThrow(/timeout|aborted/i);

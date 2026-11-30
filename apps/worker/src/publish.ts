@@ -8,7 +8,7 @@ export type Publisher = { read(): Promise<AlertsFile | undefined>; write(file: A
 
 const KEY = "conditions/alerts.json";
 const LOCAL_PATH = ".data/conditions/alerts.json";
-/** One R2 GET or PUT, retries included. A hung request must not hold the run past Railway's next cron slot. */
+/** One R2 GET or PUT. A hung request must not hold the run past Railway's next cron slot. */
 const R2_TIMEOUT_MS = 30_000;
 
 /** A previous file that isn't ours (bad JSON or bad shape) counts as no previous file; `onInvalid` says why. */
@@ -48,19 +48,21 @@ export function choosePublisher(
 export function r2Publisher(env: R2Env, onInvalid: (message: string) => void = console.warn, timeoutMs = R2_TIMEOUT_MS): Publisher {
   const aws = new AwsClient({ accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY, service: "s3", region: "auto" });
   const url = `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET}/${KEY}`;
+  // Signed by aws4fetch, sent by our own fetch with the timeout's signal: a signal copied into a signed Request isn't
+  // reliably honoured, and a failed run is simply retried by the next cron slot.
+  const send = async (init: RequestInit) => fetch(await aws.sign(url, init), { signal: AbortSignal.timeout(timeoutMs) });
   return {
     async read() {
-      const res = await aws.fetch(url, { method: "GET", signal: AbortSignal.timeout(timeoutMs) });
+      const res = await send({ method: "GET" });
       if (res.status === 404) return undefined;
       if (!res.ok) throw new Error(`R2 read failed: HTTP ${res.status}`);
       return validate(await res.text(), onInvalid);
     },
     async write(file) {
-      const res = await aws.fetch(url, {
+      const res = await send({
         method: "PUT",
         headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
         body: JSON.stringify(file),
-        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) throw new Error(`R2 write failed: HTTP ${res.status}`);
     },
