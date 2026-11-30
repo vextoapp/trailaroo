@@ -254,6 +254,27 @@ describe("stale feeds", () => {
     expect(s.lastGoodAt).toBe(iso(90));
     expect(s.status).toBe("clear");
   });
+  it("an unreadable lastGoodAt counts as stale (fails closed)", () => {
+    const f = file([], { feeds: { ...feeds(), npws: { ok: true, checkedAt: iso(1), lastGoodAt: "2026-13-45T99:99:99Z" } } });
+    expect(trailSafety(f, trail(), NOW)).toMatchObject({ stale: ["npws"], status: "unknown" });
+  });
+  it("a border trail (ACT plus NSW) still sees NPWS closures and RFS staleness", () => {
+    const border = trail({ park: "Namadgi National Park", fireDistricts: ["ACT", "Southern Ranges"] });
+    const closure = alert({ parks: [{ name: "Namadgi National Park", whole: true }] });
+    const f = file([closure], {
+      feeds: { ...feeds(), rfs: { ok: true, checkedAt: iso(1), lastGoodAt: iso(90) } },
+      fire: [
+        { district: "ACT", source: "rfs", days: [{ date: "2026-11-30", rating: "catastrophic", totalFireBan: true }] },
+        { district: "ACT", source: "esa", days: [{ date: "2026-11-30", rating: "moderate", totalFireBan: false }] },
+        { district: "Southern Ranges", source: "rfs", days: [{ date: "2026-11-30", rating: "high", totalFireBan: false }] },
+      ],
+    });
+    const s = trailSafety(f, border, NOW);
+    expect(s.tracked).toBe("nsw");
+    expect(s.status).toBe("closed");
+    expect(s.stale).toEqual(["rfs"]);
+    expect(s.fire).toMatchObject({ rating: "high", totalFireBan: false, source: "rfs" });
+  });
   it("an ACT trail depends on esa only", () => {
     const f = file([], { feeds: { ...feeds(500), esa: { ok: false, checkedAt: iso(1) } } });
     expect(trailSafety(f, trail({ fireDistricts: ["ACT"] }), NOW).stale).toEqual(["esa"]);
@@ -298,6 +319,12 @@ describe("alertsFileSchema", () => {
     expect(alertsFileSchema.safeParse({ ...good(), generatedAt: "yesterday" }).success).toBe(false);
     const g = good();
     g.fire[0].days[0].date = "30/11/2026";
+    expect(alertsFileSchema.safeParse(g).success).toBe(false);
+  });
+  it("rejects an impossible date that matches the pattern", () => {
+    expect(alertsFileSchema.safeParse({ ...good(), generatedAt: "2026-13-45T99:99:99Z" }).success).toBe(false);
+    const g = good();
+    g.fire[0].days[0].date = "2026-13-45";
     expect(alertsFileSchema.safeParse(g).success).toBe(false);
   });
   it("rejects an unknown district", () => {

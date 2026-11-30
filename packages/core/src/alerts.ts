@@ -19,8 +19,9 @@ export const STALE_AFTER_S = 3600;
 /** A listed track with the trail's name counts as the trail's own when its point is within this of the trail's bounding box. */
 export const TRACK_NEAR_M = 5000;
 
-const isoTime = z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/));
-const isoDate = z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/));
+const real = (s: string) => !Number.isNaN(Date.parse(s));
+const isoTime = z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/), z.refine(real));
+const isoDate = z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/), z.refine((s) => real(`${s}T00:00:00Z`)));
 const feedSchema = z.object({
   ok: z.boolean(),
   checkedAt: isoTime,
@@ -122,11 +123,12 @@ function distanceToBboxM([lon, lat]: Position, [w, s, e, n]: SafetyTrail["bbox"]
   return nearest[0] === lon && nearest[1] === lat ? 0 : distanceM([lon, lat], nearest);
 }
 
+/** The ACT entry comes only from the ESA, every NSW district only from the RFS (the RFS feed carries its own ACT copy, which we ignore). */
 function worstDay(file: AlertsFile, districts: readonly FireDistrict[], date: string): (Fire & { source: "rfs" | "esa" }) | undefined {
   let worst: (Fire & { source: "rfs" | "esa" }) | undefined;
   let ban = false;
   for (const d of file.fire) {
-    if (!districts.includes(d.district)) continue;
+    if (!districts.includes(d.district) || d.source !== (d.district === "ACT" ? "esa" : "rfs")) continue;
     const day = d.days.find((x) => x.date === date);
     if (!day) continue;
     ban ||= day.totalFireBan;
@@ -138,12 +140,15 @@ function worstDay(file: AlertsFile, districts: readonly FireDistrict[], date: st
 /** Everything a trail page or card says about official alerts and fire danger, from the file's last good data. */
 export function trailSafety(file: AlertsFile, trail: SafetyTrail, now: Date): TrailSafety {
   const districts = trail.fireDistricts ?? [];
-  const tracked: TrailSafety["tracked"] = districts.includes("ACT") ? "act" : districts.length ? "nsw" : "none";
+  const hasAct = districts.includes("ACT");
+  const hasNsw = districts.some((d) => d !== "ACT");
+  // A border trail (ACT plus an NSW district) is "nsw": NPWS alerts still apply to its NSW side.
+  const tracked: TrailSafety["tracked"] = hasNsw ? "nsw" : hasAct ? "act" : "none";
 
-  const depends: FeedId[] = tracked === "nsw" ? ["rfs", "npws"] : tracked === "act" ? ["esa"] : [];
+  const depends: FeedId[] = [...(hasNsw ? (["rfs", "npws"] as const) : []), ...(hasAct ? (["esa"] as const) : [])];
   const stale = depends.filter((id) => {
     const good = file.feeds[id].lastGoodAt;
-    return good === undefined || now.getTime() - Date.parse(good) > STALE_AFTER_S * 1000;
+    return good === undefined || !(now.getTime() - Date.parse(good) <= STALE_AFTER_S * 1000);
   });
   const goods = depends.map((id) => file.feeds[id].lastGoodAt);
   const lastGoodAt = goods.length && goods.every((g) => g !== undefined) ? (goods as string[]).sort((a, b) => Date.parse(a) - Date.parse(b))[0] : undefined;
