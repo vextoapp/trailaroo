@@ -148,7 +148,7 @@ test.describe(() => {
     await s.getByText("2 more alerts").click();
     const ban = s.getByRole("note").filter({ hasText: "Campfire ban in this park" });
     await expect(ban).toContainText("Fire ban");
-    await expect(ban).toContainText(/NSW NPWS, posted .+, checked/);
+    await expect(ban).toContainText(/NSW NPWS, updated .+, checked/);
     await expect(s).not.toContainText(NO_ALERTS);
     await expectAccessible(page);
   });

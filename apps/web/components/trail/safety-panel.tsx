@@ -102,6 +102,16 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
   const link = (href: string, label: string, named?: string) => (
     <a href={href} rel="noopener" target="_blank" aria-label={named && `${named} ${m("safety.newTab")}`}>{label}<span className="visually-hidden"> {m("safety.newTab")}</span></a>
   );
+  /** The official links as a localised list ("A, B and C"): the list's separators come from Intl, the links fill its elements. */
+  const officialLinks = (ids: FeedId[]) =>
+    f.list.formatToParts(ids).map((part, i) =>
+      part.type === "element" ? (
+        <Fragment key={part.value}>{link(OFFICIAL[part.value as FeedId], m(`safety.link.${part.value as FeedId}`))}</Fragment>
+      ) : (
+        // biome-ignore lint/suspicious/noArrayIndexKey: separators of one fixed list, never reordered
+        <Fragment key={i}>{part.value}</Fragment>
+      ),
+    );
   /** "9:30 am" today, "9:30 am yesterday", else "9:30 am on Fri, 27 Nov", in a <time>. */
   const when = (t: string | number) => {
     const at = new Date(t);
@@ -125,7 +135,7 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
   if (state.status === "error") {
     return (
       <Note severity="warning" icon="i-alert" src={fill(m("safety.tried"), { source: from(m("safety.from.all")), time: when(state.triedAt) })}>
-        <strong>{m("safety.error")}</strong> {link(OFFICIAL.rfs, m("safety.link.rfs"))}, {link(OFFICIAL.esa, m("safety.link.esa"))}, {link(OFFICIAL.npws, m("safety.link.npws"))}
+        <strong>{m("safety.error")}</strong> {officialLinks(["rfs", "esa", "npws"])}
       </Note>
     );
   }
@@ -135,7 +145,6 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
   const districts = trail.fireDistricts;
   const feeds: FeedId[] = s.tracked === "act" ? ["esa"] : ["npws", "rfs", ...(districts.includes("ACT") ? (["esa"] as const) : [])];
   const names = (ids: FeedId[]) => f.list.format(ids.map((id) => m(`safety.name.${id}`)));
-  const officialLinks = (ids: FeedId[]) => ids.map((id, i) => <Fragment key={id}>{i > 0 && ", "}{link(OFFICIAL[id], m(`safety.link.${id}`))}</Fragment>);
   /** A feed's last good check, else its last attempt: every line carries a time. */
   const goodAt = (id: FeedId) => file.feeds[id].lastGoodAt ?? file.feeds[id].checkedAt;
   const oldest = (ids: FeedId[]) => ids.map(goodAt).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? file.generatedAt;
@@ -237,12 +246,12 @@ function AlertNote({ alert: a, upcoming, lead: status, now, m, f, link, checked 
   const next = upcoming ? nextWindow(a, new Date(now)) : undefined;
   const current = a.windows.find((w) => Date.parse(w.from) <= now && (w.to === undefined || now < Date.parse(w.to)));
   const source = <span className="from">{m("safety.from.npws")}</span>;
-  const posted = f.date.format(new Date(a.updatedAt));
+  const updated = f.date.format(new Date(a.updatedAt));
   const src = next
-    ? fill(m(next.to ? "safety.postedFromTo" : "safety.postedFrom"), { source, posted, from: f.date.format(new Date(next.from)), to: next.to ? f.date.format(new Date(next.to)) : "", time: checked })
+    ? fill(m(next.to ? "safety.alertUpdatedFromTo" : "safety.alertUpdatedFrom"), { source, updated, from: f.date.format(new Date(next.from)), to: next.to ? f.date.format(new Date(next.to)) : "", time: checked })
     : current?.to
-      ? fill(m("safety.postedUntil"), { source, posted, until: f.date.format(new Date(current.to)), time: checked })
-      : fill(m("safety.posted"), { source, posted, time: checked });
+      ? fill(m("safety.alertUpdatedUntil"), { source, updated, until: f.date.format(new Date(current.to)), time: checked })
+      : fill(m("safety.alertUpdated"), { source, updated, time: checked });
   const key = status && HEADLINE[status];
   const lead = next ? m("safety.comingUp", { kind: m(`safety.upcoming.${a.kind}`), date: f.day.format(new Date(next.from)) }) : key && m(key);
   const ban = a.kind === "fire-ban";

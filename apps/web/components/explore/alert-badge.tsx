@@ -8,7 +8,7 @@
 import { formatAgo } from "@trailaroo/core/ago";
 import { type AlertsFile, isStale, type SafetyTrail, SYDNEY_TZ, trailSafety } from "@trailaroo/core/alerts";
 import type { ClosuresMessages } from "@trailaroo/core/trail-i18n";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { loadAlerts, OFFICIAL } from "@/lib/alerts";
 import { Icon } from "../icon";
 
@@ -22,6 +22,11 @@ export type ClosuresProps = {
   hideClosed: boolean;
   onChange: (c: Closures) => void;
 };
+
+/** What the alerts file says right now, for the cards; `key` changes only when something Explore shows would. */
+type View =
+  | { kind: "stale"; good: boolean; time: string | number; ago: string; key: string }
+  | { kind: "ok"; checkedAt: string; entries: [string, "closed" | "part-closed" | "alert"][]; key: string };
 
 /** Loads the alerts file, keeps it checked against the clock, and hands Explore what to show. Renders nothing itself. */
 export default function ClosuresWatch({ cards, messages: m, locale, hideClosed, onChange }: ClosuresProps) {
@@ -56,9 +61,36 @@ export default function ClosuresWatch({ cards, messages: m, locale, hideClosed, 
 
   const clock = useMemo(() => new Intl.DateTimeFormat(locale, { timeZone: SYDNEY_TZ, hour: "numeric", minute: "2-digit" }), [locale]);
 
-  useEffect(() => {
-    if (file === undefined) return;
+  // What Explore shows only changes when this does, so a minute's tick that changes nothing sends nothing: `view` keeps its
+  // identity while its `key` is the same (the matching still runs each tick, but Explore isn't told).
+  const last = useRef<View | undefined>(undefined);
+  const view = useMemo((): View | undefined => {
+    if (file === undefined) return undefined;
     const at = new Date(now);
+    let next: View;
+    if (!file || isStale(file, "npws", at)) {
+      const good = file?.feeds.npws.lastGoodAt;
+      // Out of date: how old, and the last good check. Never read, or no file: when we tried.
+      const time = good ?? (file ? file.feeds.npws.checkedAt : triedAt);
+      const ago = good ? formatAgo((now - Date.parse(good)) / 1000, locale) : "";
+      next = { kind: "stale", good: good !== undefined, time, ago, key: `stale|${good !== undefined}|${time}|${ago}` };
+    } else {
+      const checkedAt = file.feeds.npws.lastGoodAt ?? file.generatedAt;
+      // Part closed is still a warning, never "Closed": the trail page says which part.
+      const entries: [string, "closed" | "part-closed" | "alert"][] = [];
+      for (const card of cards) {
+        const { status } = trailSafety(file, card, at);
+        if (status === "closed" || status === "part-closed" || status === "alert") entries.push([card.slug, status]);
+      }
+      next = { kind: "ok", checkedAt, entries, key: `ok|${checkedAt}|${entries.map(([slug, status]) => `${slug}:${status}`).sort().join(",")}` };
+    }
+    if (last.current?.key === next.key) return last.current;
+    last.current = next;
+    return next;
+  }, [file, now, triedAt, cards, locale]);
+
+  useEffect(() => {
+    if (!view) return;
     /** "{source}, … {time}" with the source and a <time> filled in. */
     const src = (template: string, t: number | string, Tag: "span" | "p" = "span") => {
       const d = new Date(t);
@@ -71,33 +103,28 @@ export default function ClosuresWatch({ cards, messages: m, locale, hideClosed, 
         </Tag>
       );
     };
-    if (!file || isStale(file, "npws", at)) {
-      const good = file?.feeds.npws.lastGoodAt;
-      // Out of date: how old, and the last good check. Never read, or no file: when we tried.
-      const line = good
-        ? <Line text={m["closures.stale"].replace("{ago}", formatAgo((now - Date.parse(good)) / 1000, locale))} src={src(m["closures.lastGood"], good, "p")} filterOff={hideClosed} m={m} />
-        : <Line text={m["closures.error"]} src={src(m["closures.tried"], file ? file.feeds.npws.checkedAt : triedAt, "p")} filterOff={hideClosed} m={m} />;
+    if (view.kind === "stale") {
+      const line = view.good
+        ? <Line text={m["closures.stale"].replace("{ago}", view.ago)} src={src(m["closures.lastGood"], view.time, "p")} filterOff={hideClosed} m={m} />
+        : <Line text={m["closures.error"]} src={src(m["closures.tried"], view.time, "p")} filterOff={hideClosed} m={m} />;
       onChange({ badges: new Map(), line });
       return;
     }
-    const checked = src(m["closures.checked"], file.feeds.npws.lastGoodAt ?? file.generatedAt);
+    const checked = src(m["closures.checked"], view.checkedAt);
     const closed = new Set<string>();
     const badges = new Map<string, ReactNode>();
-    for (const card of cards) {
-      const { status } = trailSafety(file, card, at);
-      if (status === "closed") closed.add(card.slug);
-      // Part closed is still a warning, never "Closed": the trail page says which part.
-      if (status !== "closed" && status !== "part-closed" && status !== "alert") continue;
+    for (const [slug, status] of view.entries) {
+      if (status === "closed") closed.add(slug);
       const danger = status === "closed";
       badges.set(
-        card.slug,
+        slug,
         <p className="badge-alert" data-severity={danger ? "danger" : "warning"} role="note">
           {m[danger ? "closures.closed" : "closures.parkAlert"]} {checked}
         </p>,
       );
     }
     onChange({ closed, badges });
-  }, [file, now, triedAt, cards, m, locale, clock, hideClosed, onChange]);
+  }, [view, m, clock, hideClosed, onChange]);
 
   return null;
 }
