@@ -7,6 +7,9 @@ import { AwsClient } from "aws4fetch";
 export type Publisher = { read(): Promise<AlertsFile | undefined>; write(file: AlertsFile): Promise<void> };
 
 const KEY = "conditions/alerts.json";
+const LOCAL_PATH = ".data/conditions/alerts.json";
+/** One R2 GET or PUT, retries included. A hung request must not hold the run past Railway's next cron slot. */
+const R2_TIMEOUT_MS = 30_000;
 
 /** A previous file that isn't ours (bad JSON or bad shape) counts as no previous file; `onInvalid` says why. */
 function validate(text: string, onInvalid: (message: string) => void): AlertsFile | undefined {
@@ -22,12 +25,32 @@ function validate(text: string, onInvalid: (message: string) => void): AlertsFil
 
 export type R2Env = { R2_ACCOUNT_ID: string; R2_ACCESS_KEY_ID: string; R2_SECRET_ACCESS_KEY: string; R2_BUCKET: string };
 
-export function r2Publisher(env: R2Env, onInvalid: (message: string) => void = console.warn): Publisher {
+const R2_VARS = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"] as const;
+
+/**
+ * R2 when all four R2_* variables are set; the local file when none are and NODE_ENV isn't "production". Anything else
+ * throws (the run exits 1 with an error check-in), so a typo never quietly writes to a container's throwaway disk.
+ */
+export function choosePublisher(
+  env: Record<string, string | undefined>,
+  onInvalid: (message: string) => void = console.warn,
+): { publisher: Publisher; where: string } {
+  const missing = R2_VARS.filter((k) => !env[k]);
+  if (missing.length === 0) {
+    const r2 = Object.fromEntries(R2_VARS.map((k) => [k, env[k] ?? ""])) as R2Env;
+    return { publisher: r2Publisher(r2, onInvalid), where: `R2 bucket ${r2.R2_BUCKET}` };
+  }
+  if (missing.length < R2_VARS.length) throw new Error(`R2 is half set up: missing ${missing.join(", ")}`);
+  if (env.NODE_ENV === "production") throw new Error(`no R2 variables in production (${R2_VARS.join(", ")}); refusing to write a local file`);
+  return { publisher: filePublisher(LOCAL_PATH, onInvalid), where: `local file ${LOCAL_PATH}` };
+}
+
+export function r2Publisher(env: R2Env, onInvalid: (message: string) => void = console.warn, timeoutMs = R2_TIMEOUT_MS): Publisher {
   const aws = new AwsClient({ accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY, service: "s3", region: "auto" });
   const url = `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET}/${KEY}`;
   return {
     async read() {
-      const res = await aws.fetch(url, { method: "GET" });
+      const res = await aws.fetch(url, { method: "GET", signal: AbortSignal.timeout(timeoutMs) });
       if (res.status === 404) return undefined;
       if (!res.ok) throw new Error(`R2 read failed: HTTP ${res.status}`);
       return validate(await res.text(), onInvalid);
@@ -37,6 +60,7 @@ export function r2Publisher(env: R2Env, onInvalid: (message: string) => void = c
         method: "PUT",
         headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
         body: JSON.stringify(file),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) throw new Error(`R2 write failed: HTTP ${res.status}`);
     },

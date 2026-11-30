@@ -33,15 +33,15 @@ describe("parseRfs", () => {
       { date: "2026-12-01", rating: expect.any(String), totalFireBan: false },
     ]);
   });
-  it("uses the fetch time and no issuedAt without Last-Modified", () => {
-    const x = parseRfs(rfsXml, null);
-    expect(x.issuedAt).toBeUndefined();
-    expect(x.fire[0]?.days[0]?.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  it("fails without Last-Modified, rather than dating the feed by the fetch time", () => {
+    expect(() => parseRfs(rfsXml, null)).toThrow(/Last-Modified/);
+    expect(() => parseRfs(rfsXml, "")).toThrow(/Last-Modified/);
   });
+  it("fails on an unreadable Last-Modified", () => expect(() => parseRfs(rfsXml, "yesterday-ish")).toThrow(/Last-Modified/));
   it("validates against the alerts file schema", () => {
     expect(alertsFileSchema.safeParse(wrap({ fire: r.fire })).success).toBe(true);
   });
-  it("rejects html", () => expect(() => parseRfs(HTML, null)).toThrow());
+  it("rejects html", () => expect(() => parseRfs(HTML, LAST_MODIFIED)).toThrow());
   it("rejects missing districts", () => {
     const cut = rfsXml.replace(/<District>\s*<Name>Far Western<\/Name>[\s\S]*?<\/District>/, "");
     expect(cut).not.toBe(rfsXml);
@@ -71,6 +71,9 @@ describe("parseEsa", () => {
     expect(alertsFileSchema.safeParse(wrap({ fire: r.fire })).success).toBe(true);
   });
   it("rejects html", () => expect(() => parseEsa(HTML)).toThrow());
+  it("fails without a lastBuildDate", () => expect(() => parseEsa(esaXml.replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, ""))).toThrow(/lastBuildDate/));
+  it("fails on an unreadable lastBuildDate", () =>
+    expect(() => parseEsa(esaXml.replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, "<lastBuildDate>soon</lastBuildDate>"))).toThrow(/lastBuildDate/));
   it("rejects a feed with no ACT district", () => expect(() => parseEsa(esaXml.replace("<Name>ACT</Name>", "<Name>Other</Name>"))).toThrow(/ACT/));
 });
 
@@ -112,6 +115,29 @@ describe("parseNpws", () => {
     const odd = { ...(structuredClone(npws.Alerts[1]) as object), Type: "Mystery" };
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect(parseNpws({ Alerts: [odd] })[0]?.kind).toBe("notice");
+  });
+  it("treats a type named like an Object property (\"constructor\") as an unknown type, not a crash", () => {
+    const odd = { ...(structuredClone(npws.Alerts[1]) as object), Type: "constructor" };
+    const warn = vi.fn();
+    const [a] = parseNpws({ Alerts: [odd] }, undefined, warn);
+    expect(a?.kind).toBe("notice");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(alertsFileSchema.safeParse(wrap({ parkAlerts: [a] })).success).toBe(true);
+  });
+  it("fails when no alert names a park or track any more (NPWS renamed its location labels)", () => {
+    const renamed = {
+      Alerts: npws.Alerts.map((raw) => {
+        const a = structuredClone(raw) as unknown as { Locations: Record<string, unknown>[] };
+        return { ...a, Locations: a.Locations.map((l) => ({ ...l, Type: "National park", PrimaryIdentity: "National park" })) };
+      }),
+    };
+    expect(() => parseNpws(renamed)).toThrow(/park or walking track/);
+  });
+  it("fails when under a quarter of the alerts name a park or track", () => {
+    const venue = { Locations: [{ Type: "EventVenue", PrimaryIdentity: "", Name: null }] };
+    const one = structuredClone(npws.Alerts[1]);
+    expect(() => parseNpws({ Alerts: [one, venue, venue, venue, venue] })).toThrow(/1 of 5/);
+    expect(parseNpws({ Alerts: [one, venue, venue, venue] })).toHaveLength(1);
   });
   it("validates against the alerts file schema", () => {
     expect(alertsFileSchema.safeParse(wrap({ parkAlerts: alerts })).success).toBe(true);

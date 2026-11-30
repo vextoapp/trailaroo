@@ -30,6 +30,9 @@ const KINDS: Record<string, AlertsFile["parkAlerts"][number]["kind"]> = {
   "NPWS fire ban": "fire-ban",
 };
 
+/** Below this share of alerts naming a park or walking track, NPWS has probably renamed its location labels (30 Nov 2026: 345 of 430). */
+const MIN_KEPT_SHARE = 0.25;
+
 /** NPWS times carry no zone and are UTC. Anything unreadable throws: a feed with a bad date fails whole rather than dropping a closure. */
 function utc(s: string): string {
   const d = new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(s) ? s : `${s}Z`);
@@ -39,7 +42,8 @@ function utc(s: string): string {
 
 /**
  * NSW NPWS alerts and closures (the JSON the park alerts page loads). Keeps the title, kind, times, and the parks and
- * walking tracks named; never the description. Throws on anything that isn't the feed, or on no alerts at all.
+ * walking tracks named; never the description. Throws on anything that isn't the feed, on no alerts at all, and when
+ * too few alerts name a park or walking track (an empty list would read as "no alerts" for every NSW trail).
  */
 export function parseNpws(
   json: unknown,
@@ -61,7 +65,8 @@ export function parseNpws(
     }).map((l) => location.parse(l));
     const parks = kept.filter(isPark);
     const tracks = kept.filter(isTrack);
-    const kind = KINDS[a.Type];
+    // Own keys only: "constructor" or "toString" must not read Object's prototype.
+    const kind = Object.hasOwn(KINDS, a.Type) ? KINDS[a.Type] : undefined;
     if (!kind) onUnknownType(`NPWS alert ${a.AlertId}: unknown type "${a.Type}", treated as a notice`);
     const path = parks[0]?.Url ? `${parks[0].Url}/local-alerts` : tracks[0]?.Url || "/alerts/alerts-list";
     out.push({
@@ -80,6 +85,9 @@ export function parseNpws(
         return { name: l.Name, whole: l.EntireArea, at: [l.PointData.Lng, l.PointData.Lat] as [number, number] };
       }),
     });
+  }
+  if (out.length < Alerts.length * MIN_KEPT_SHARE) {
+    throw new Error(`only ${out.length} of ${Alerts.length} alerts name a park or walking track; NPWS may have renamed its location labels`);
   }
   return out;
 }

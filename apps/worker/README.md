@@ -23,10 +23,10 @@ With no R2 variables set this calls the three real public feeds (3 requests) and
 | Variable | Meaning |
 |---|---|
 | `WORKER_ROLES` | Comma list of jobs to run. Without `conditions` the process logs and exits 0. |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Publish to R2. If any is missing, the file goes to `.data/conditions/alerts.json`. |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Publish to R2 (each request gives up after 30 s). With none set, the file goes to `.data/conditions/alerts.json`, except under `NODE_ENV=production` (the Docker image), where the run fails. Some set but not all: the run fails, naming the missing ones. |
 | `SENTRY_DSN` | Optional. Feed failures go to Sentry, and each run sends a cron check-in (monitor `conditions`, every 30 minutes, created on the first check-in). Without it there are no Sentry calls. |
 
-Exit code is non-zero only when the file could not be read or written. A failed feed alone exits 0 but sends an `error` check-in.
+Exit code is non-zero only when the R2 variables are incomplete or the file could not be read or written. A failed feed alone exits 0 but sends an `error` check-in. A feed fails (and keeps its last good copy) on a bad response, on output that doesn't fit the file's schema, on an RFS response without a readable `Last-Modified` or an ESA feed without a readable `lastBuildDate`, and when fewer than a quarter of NPWS alerts name a park or walking track (a sign NPWS renamed its location labels).
 
 ## Deploy
 

@@ -1,7 +1,7 @@
 import { runConditions } from "./conditions";
 import { fetchFeed } from "./feeds/fetch";
 import { startMonitor } from "./monitor";
-import { filePublisher, r2Publisher } from "./publish";
+import { choosePublisher } from "./publish";
 
 const roles = (process.env.WORKER_ROLES ?? "").split(",").map((r) => r.trim());
 if (!roles.includes("conditions")) {
@@ -15,16 +15,13 @@ let writeFailed = false;
 let anyFeedFailed = false;
 
 try {
-  const { R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET } = process.env;
   const onInvalid = (message: string) => {
     console.warn(message);
     monitor.warn(message);
   };
-  const publisher =
-    R2_ACCOUNT_ID && R2_ACCESS_KEY_ID && R2_SECRET_ACCESS_KEY && R2_BUCKET
-      ? r2Publisher({ R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET }, onInvalid)
-      : filePublisher(".data/conditions/alerts.json", onInvalid);
-  console.log(`publishing to ${R2_BUCKET ? "R2" : "a local file"}`);
+  // Throws on half-set R2 variables, or none in production: caught below, exit 1 with an error check-in.
+  const { publisher, where } = choosePublisher(process.env, onInvalid);
+  console.log(`publishing to ${where}`);
 
   const { file, failed } = await runConditions({
     fetchFeed,

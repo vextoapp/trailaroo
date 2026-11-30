@@ -2,9 +2,9 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { alertsFileSchema } from "@trailaroo/core";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runConditions } from "../src/conditions";
-import { filePublisher } from "../src/publish";
+import { choosePublisher, filePublisher, r2Publisher } from "../src/publish";
 
 const read = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), "utf8");
 const BODIES: Record<string, { text: string; lastModified: string | null }> = {
@@ -79,6 +79,22 @@ describe("runConditions", () => {
     expect(alertsFileSchema.safeParse(file).success).toBe(true);
   });
 
+  it("a feed whose output fails the file's schema fails alone; the other feeds still publish", async () => {
+    const npws = JSON.parse(read("npws.json")) as { Alerts: { AlertDateTimes: { StartDateTimeUtc: string }[] }[] };
+    const odd = structuredClone(npws);
+    for (const a of odd.Alerts) for (const w of a.AlertDateTimes) w.StartDateTimeUtc = "+010000-01-01T00:00:00Z"; // readable, but not our ISO shape
+    const base = fakeFetch();
+    const fetchFeed = async (url: string) => (url.includes("nswparks.cloud") ? { text: JSON.stringify(odd), lastModified: null } : base(url));
+    const report = vi.fn();
+    const { file, failed } = await runConditions({ fetchFeed, publisher: filePublisher(tmpFile()), now: at("2026-11-30T00:00:00Z"), report });
+    expect(failed).toEqual(["npws"]);
+    expect(report.mock.calls[0]?.[0]).toBe("npws");
+    expect(file.feeds.rfs.ok).toBe(true);
+    expect(file.feeds.esa.ok).toBe(true);
+    expect(file.fire).toHaveLength(21);
+    expect(file.parkAlerts).toEqual([]);
+  });
+
   it("ignores a previous file that fails the schema", async () => {
     const path = tmpFile();
     const publisher = filePublisher(path);
@@ -102,5 +118,32 @@ describe("filePublisher", () => {
     writeFileSync(path, "not json");
     expect(await publisher.read()).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("choosePublisher", () => {
+  const all = { R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "key", R2_SECRET_ACCESS_KEY: "secret", R2_BUCKET: "bucket" };
+  it("all four R2 variables: R2", () => {
+    expect(choosePublisher({ ...all, NODE_ENV: "production" }).where).toBe("R2 bucket bucket");
+  });
+  it("no R2 variables outside production: the local file", () => {
+    expect(choosePublisher({}).where).toBe("local file .data/conditions/alerts.json");
+    expect(choosePublisher({ R2_BUCKET: "" }).where).toBe("local file .data/conditions/alerts.json");
+  });
+  it("some but not all R2 variables: fails, naming the missing ones", () => {
+    expect(() => choosePublisher({ R2_ACCOUNT_ID: "acc", R2_BUCKET: "bucket" })).toThrow(/R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY/);
+  });
+  it("production without R2: fails rather than writing to the container's disk", () => {
+    expect(() => choosePublisher({ NODE_ENV: "production" })).toThrow(/production/);
+  });
+});
+
+describe("r2Publisher", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("gives up on a request that hangs", async () => {
+    vi.stubGlobal("fetch", (req: Request) => new Promise((_, reject) => req.signal.addEventListener("abort", () => reject(req.signal.reason))));
+    const r2 = r2Publisher({ R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "key", R2_SECRET_ACCESS_KEY: "secret", R2_BUCKET: "bucket" }, vi.fn(), 20);
+    await expect(r2.read()).rejects.toThrow(/timeout|aborted/i);
+    await expect(r2.write({} as Parameters<typeof r2.write>[0])).rejects.toThrow(/timeout|aborted/i);
   });
 });

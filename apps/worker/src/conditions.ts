@@ -27,11 +27,12 @@ const FEEDS: FeedId[] = ["rfs", "esa", "npws"];
 
 const shortError = (err: unknown) => (err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 200);
 
+/** Each feed's slice is checked against the file's schema here, so a parser bug fails that feed alone, not the run. */
 async function collect(id: FeedId, deps: RunDeps): Promise<Fetched> {
   const { text, lastModified } = await deps.fetchFeed(FEED_URLS[id], { timeoutMs: TIMEOUT_MS[id] });
-  if (id === "rfs") return parseRfs(text, lastModified);
-  if (id === "esa") return parseEsa(text);
-  return { parkAlerts: parseNpws(JSON.parse(text), undefined, deps.onUnknownType) };
+  if (id === "npws") return { parkAlerts: alertsFileSchema.shape.parkAlerts.parse(parseNpws(JSON.parse(text), undefined, deps.onUnknownType)) };
+  const { issuedAt, fire } = id === "rfs" ? parseRfs(text, lastModified) : parseEsa(text);
+  return { issuedAt, fire: alertsFileSchema.shape.fire.parse(fire) };
 }
 
 /**
