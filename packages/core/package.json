@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./trails": "./src/trails.ts",
     "./places": "./src/places.ts",
+    "./trail-i18n": "./src/trail-i18n.ts",
     "./data/places.json": "./data/places.json"
   },
   "scripts": {
