@@ -97,7 +97,8 @@ export const forecastSchema = z.object({
   cell: z.string(),
   fetchedAt: z.number(),
   timezone: z.string(),
-  rain72hMm: z.number(),
+  /** Null when more than 6 of the 72 hours are missing, so a gap never reads as a dry spell. */
+  rain72hMm: z.number().nullable(),
   days: z.array(daySchema),
   hours: z.array(hourSchema),
 });
@@ -110,6 +111,9 @@ const series = z.array(z.number().nullable());
 const columns = <K extends string>(keys: readonly K[]) =>
   z.object({ time: z.array(z.number()), ...(Object.fromEntries(keys.map((k) => [k, series])) as Record<K, typeof series>) });
 const upstreamSchema = z.object({ timezone: z.string(), hourly: columns(HOURLY), daily: columns(DAILY) });
+
+/** Missing hours the 72 h rain total tolerates; beyond this it is null rather than an undercount. */
+const MAX_RAIN_GAPS = 6;
 
 /** Local YYYY-MM-DD of an instant in a time zone. */
 function localDate(t: number, timeZone: string): string {
@@ -131,16 +135,23 @@ function row<K extends string>(cols: Record<K, (number | null)[]>, keys: readonl
 
 /**
  * Our forecast from an Open-Meteo body (see `openMeteoUrl`), as of `fetchedAt` (epoch seconds). Past days and hours
- * are dropped; `rain72hMm` sums hourly precipitation over the 72 hours before `fetchedAt`. Throws on a malformed body.
+ * are dropped; `rain72hMm` sums hourly precipitation over the 72 hours before `fetchedAt`, or is null when more than
+ * `MAX_RAIN_GAPS` of those hours are missing (null or not in the body). Throws on a malformed body.
  */
 export function toForecast(cell: string, body: unknown, fetchedAt: number): Forecast {
   const { timezone, hourly, daily } = upstreamSchema.parse(body);
 
   // Open-Meteo's hourly precipitation is the total for the hour ending at `time`.
   let rain = 0;
+  let known = 0;
   hourly.time.forEach((t, i) => {
-    if (t > fetchedAt - 72 * 3600 && t <= fetchedAt) rain += hourly.precipitation[i] ?? 0;
+    const mm = hourly.precipitation[i];
+    if (t > fetchedAt - 72 * 3600 && t <= fetchedAt && mm !== null && mm !== undefined) {
+      rain += mm;
+      known++;
+    }
   });
+  const rain72hMm = 72 - known > MAX_RAIN_GAPS ? null : Math.round(rain * 10) / 10;
 
   const today = localDate(fetchedAt, timezone);
   const days: Day[] = [];
@@ -181,5 +192,5 @@ export function toForecast(cell: string, body: unknown, fetchedAt: number): Fore
     });
   });
 
-  return { cell, fetchedAt, timezone, rain72hMm: Math.round(rain * 10) / 10, days, hours };
+  return { cell, fetchedAt, timezone, rain72hMm, days, hours };
 }

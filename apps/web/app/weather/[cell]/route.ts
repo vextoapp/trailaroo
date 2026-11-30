@@ -24,7 +24,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cel
   try {
     const forecast = await cache.get(cell, Math.floor(Date.now() / 1000));
     return Response.json(forecast, { headers: { "Cache-Control": "public, max-age=600" } });
-  } catch {
+  } catch (error) {
+    // Only the cell and the upstream error: nothing from the visitor's request.
+    console.error(`weather ${cell}: ${error instanceof Error ? error.message : String(error)}`);
     return Response.json({ error: "unavailable" }, { status: 502 });
   }
 }

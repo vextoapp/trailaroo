@@ -1,5 +1,6 @@
 // Stand-in for api.open-meteo.com in e2e: serves the core test fixture with its times shifted so the fixture's
-// "today" (30 Nov 2026) is the real today in Australia/Sydney, and counts the forecast requests it answers (GET /count).
+// "today" (30 Nov 2026) is the real today in Australia/Sydney, and counts the forecast requests it answers:
+// GET /count for all of them, GET /count?cell=<id> for one weather cell.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
@@ -20,6 +21,9 @@ function todayMidnight() {
   return Date.UTC(parts.year, parts.month - 1, parts.day) / 1000 - offsetS;
 }
 
+// One shift for every time anchors today's midnight exactly. The fixture is in AEDT, so when a DST change falls inside
+// the 10 days (or today is in AEST), the other days' times land up to an hour off local midnight. Those still fall on
+// the right side of "today", so the app still sees 7 days; only exact local times of other days are off.
 function shifted() {
   const by = todayMidnight() - FIXTURE_TODAY;
   const move = (times) => times.map((t) => t + by);
@@ -30,13 +34,19 @@ function shifted() {
   };
 }
 
-let count = 0;
+/** Requests per weather cell, keyed like the app's cell ids. */
+const counts = new Map();
 createServer((req, res) => {
-  const { pathname } = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
+  const { pathname, searchParams } = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
   res.setHeader("Content-Type", "application/json");
-  if (pathname === "/count") return res.end(JSON.stringify({ count }));
+  if (pathname === "/count") {
+    const cell = searchParams.get("cell");
+    const count = cell ? (counts.get(cell) ?? 0) : [...counts.values()].reduce((a, b) => a + b, 0);
+    return res.end(JSON.stringify({ count }));
+  }
   if (pathname === "/v1/forecast") {
-    count++;
+    const cell = `${Math.floor(Number(searchParams.get("latitude")) * 10)}_${Math.floor(Number(searchParams.get("longitude")) * 10)}`;
+    counts.set(cell, (counts.get(cell) ?? 0) + 1);
     return res.end(JSON.stringify(shifted()));
   }
   res.statusCode = 404;

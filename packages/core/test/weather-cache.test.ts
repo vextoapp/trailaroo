@@ -46,6 +46,27 @@ describe("createForecastCache", () => {
     expect(stale.fetchedAt).toBe(T0);
     await expect(cache.get(CELL, T0 + 420 * MIN)).rejects.toThrow("down");
   });
+  it("backs off for 10 minutes after a failure, then retries", async () => {
+    const fetcher = vi.fn(async (_url: string): Promise<unknown> => Promise.reject(new Error("429")));
+    const cache = createForecastCache("http://x", fetcher);
+    await expect(cache.get(CELL, T0)).rejects.toThrow("429");
+    await expect(cache.get(CELL, T0 + 1 * MIN)).rejects.toThrow("429");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher.mockResolvedValue(fixture);
+    const fresh = await cache.get(CELL, T0 + 11 * MIN);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fresh.fetchedAt).toBe(T0 + 11 * MIN);
+  });
+  it("serves the old copy during the back-off without fetching", async () => {
+    const fetcher = ok();
+    const cache = createForecastCache("http://x", fetcher);
+    await cache.get(CELL, T0);
+    fetcher.mockRejectedValue(new Error("down"));
+    await cache.get(CELL, T0 + 120 * MIN);
+    const stale = await cache.get(CELL, T0 + 121 * MIN);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(stale.fetchedAt).toBe(T0);
+  });
   it("throws when the first fetch fails", async () => {
     const cache = createForecastCache("http://x", async () => Promise.reject(new Error("down")));
     await expect(cache.get(CELL, T0)).rejects.toThrow("down");

@@ -68,6 +68,20 @@ describe("toForecast", () => {
     expect(forecast.hours).toHaveLength(240 - 3 * 24 - 10);
   });
   it("sums the rain in the 72 hours before the fetch", () => expect(forecast.rain72hMm).toBe(4.1)); // 1.2 + 2.5 + 0.4
+  it("gives up on the 72 h rain total when more than 6 of the hours are missing", () => {
+    // Zero-rain hours inside the window (27 Nov 12:00 onwards), so nulling them leaves the known total at 4.1.
+    const withGaps = (n: number) => {
+      const precipitation: (number | null)[] = [...fixture.hourly.precipitation];
+      for (let i = 0; i < n; i++) precipitation[12 + i] = null;
+      return { ...fixture, hourly: { ...fixture.hourly, precipitation } };
+    };
+    expect(toForecast("-339_1512", withGaps(6), FETCHED_AT).rain72hMm).toBe(4.1);
+    expect(toForecast("-339_1512", withGaps(7), FETCHED_AT).rain72hMm).toBeNull();
+  });
+  it("counts hours the body doesn't cover as missing", () => {
+    // Fetched 3 days after the fixture ends: no hour of the window is known.
+    expect(toForecast("-339_1512", fixture, FETCHED_AT + 10 * 24 * H).rain72hMm).toBeNull();
+  });
   it("carries the cell and the fetch time", () => {
     expect(forecast.cell).toBe("-339_1512");
     expect(forecast.fetchedAt).toBe(FETCHED_AT);
