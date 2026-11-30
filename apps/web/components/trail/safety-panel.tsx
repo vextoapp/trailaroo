@@ -23,6 +23,8 @@ const translator = <C extends Record<string, string>>(c: C) => (key: keyof C & s
   (c[key] as string).replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
 /** Park alerts shown before the rest fold into "N more". */
 const SHOWN = 3;
+/** While the page is open and visible, the file is fetched again this often (the worker writes it every 30 minutes). */
+const RELOAD_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
 /** Formatters for the visitor's locale, in Sydney time. */
 function formats(locale: string) {
@@ -73,7 +75,8 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
         if (!live) return;
         setNow(Date.now());
         if (result) {
-          setState({ status: "ok", file: result.file });
+          // A load that finishes late never replaces a newer file already shown.
+          setState((s) => (s.status === "ok" && Date.parse(result.file.generatedAt) < Date.parse(s.file.generatedAt) ? s : { status: "ok", file: result.file }));
           setOnline(!result.offline);
         } else setState((s) => (s.status === "ok" ? s : { status: "error", triedAt: Date.now() })); // keep the last file; it ages on its own
       });
@@ -86,12 +89,14 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
     setOnline(navigator.onLine);
     load();
     const tick = setInterval(() => setNow(Date.now()), 60_000);
+    const reload = setInterval(() => document.visibilityState === "visible" && load(), RELOAD_MS);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     document.addEventListener("visibilitychange", onShow);
     return () => {
       live = false;
       clearInterval(tick);
+      clearInterval(reload);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       document.removeEventListener("visibilitychange", onShow);
@@ -162,10 +167,12 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
       </Note>,
     );
   }
-  if (!online && s.lastGoodAt) {
-    const at = s.lastGoodAt;
+  // Offline: how old our copy is, from the oldest last good check among the feeds that have one (a never-read feed has its own line).
+  const kept = feeds.filter((id) => file.feeds[id].lastGoodAt !== undefined);
+  if (!online && kept.length) {
+    const at = oldest(kept);
     notes.push(
-      <Note key="offline" severity="unknown" icon="i-cloud-off" src={fill(m("safety.lastGood"), { source: from(names(feeds)), time: when(at) })}>
+      <Note key="offline" severity="unknown" icon="i-cloud-off" src={fill(m("safety.lastGood"), { source: from(names(kept)), time: when(at) })}>
         <strong>{m("safety.offline", { ago: f.ago((now - Date.parse(at)) / 1000) })}</strong> {m("safety.offlineNote")}
       </Note>,
     );
@@ -195,10 +202,14 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
   }
 
   const fire = s.fire;
-  const fireFeed: "rfs" | "esa" = fire && fire !== "missing" ? fire.source : s.tracked === "act" ? "esa" : "rfs";
+  // Every feed the fire line comes from: a border trail's line is the RFS's and the ESA's together.
+  const fireFeeds: ("rfs" | "esa")[] = fire && fire !== "missing" ? fire.sources : [s.tracked === "act" ? "esa" : "rfs"];
   const nsw = districts.filter((d) => d !== "ACT");
-  const fireFrom = fireFeed === "esa" ? m("safety.from.esa") : nsw.length === 1 ? m("safety.from.rfsDistrict", { district: nsw[0] ?? "" }) : m("safety.from.rfs");
+  const fireFrom = f.list.format(
+    fireFeeds.map((id) => (id === "esa" ? m("safety.from.esa") : nsw.length === 1 ? m("safety.from.rfsDistrict", { district: nsw[0] ?? "" }) : m("safety.from.rfs"))),
+  );
   if (fire === "missing") {
+    const fireFeed = fireFeeds[0] ?? "rfs";
     notes.push(
       <Note key="fire" severity="warning" icon="i-fire" src={fill(m("safety.checked"), { source: from(fireFrom), time: when(goodAt(fireFeed)) })}>
         <strong>{m("safety.fireMissing")}</strong> {link(OFFICIAL[fireFeed], m(`safety.link.${fireFeed}`))}
@@ -209,7 +220,7 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
     notes.push(
       <Note
         key="fire" icon="i-fire" rating={fire.rating}
-        src={fill(m(s.stale.includes(fire.source) ? "safety.updatedStale" : "safety.updated"), { source: from(fireFrom), time: when(fire.issuedAt ?? goodAt(fire.source)) })}
+        src={fill(m(fire.sources.some((id) => s.stale.includes(id)) ? "safety.updatedStale" : "safety.updated"), { source: from(fireFrom), time: when(fire.issuedAt ?? oldest(fire.sources)) })}
       >
         <span className="afdrs" data-rating={fire.rating}>{m(`safety.rating.${fire.rating}`)}</span> <strong>{m("safety.fireToday")}</strong>{" "}
         {fire.totalFireBan ? <strong className="ban"><Icon id="i-fire" small />{m("safety.ban")}</strong> : m("safety.noBan")}

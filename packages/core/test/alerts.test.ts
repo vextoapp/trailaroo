@@ -216,7 +216,7 @@ describe("fire", () => {
       rating: "high",
       totalFireBan: false,
       tomorrow: { rating: "high", totalFireBan: true },
-      source: "rfs",
+      sources: ["rfs"],
       issuedAt: "2026-11-29T19:13:22.000Z",
     });
   });
@@ -229,7 +229,7 @@ describe("fire", () => {
   it("an ACT trail reads the ESA entry, and is act-untracked whatever NPWS says", () => {
     const s = trailSafety(file([alert({ parks: [{ name: "Namadgi National Park", whole: true }] })]), trail({ park: "Namadgi National Park", fireDistricts: ["ACT"] }), NOW);
     expect(s.tracked).toBe("act");
-    expect(s.fire).toMatchObject({ rating: "extreme", source: "esa" });
+    expect(s.fire).toMatchObject({ rating: "extreme", sources: ["esa"] });
     expect(s.status).toBe("act-untracked");
     expect(s.stale).toEqual([]);
   });
@@ -312,7 +312,24 @@ describe("stale feeds", () => {
     expect(s.tracked).toBe("nsw");
     expect(s.status).toBe("closed");
     expect(s.stale).toEqual(["rfs"]);
-    expect(s.fire).toMatchObject({ rating: "high", totalFireBan: false, source: "rfs" });
+    expect(s.fire).toMatchObject({ rating: "high", totalFireBan: false, sources: ["rfs", "esa"] });
+  });
+  it("a border trail names both fire feeds, with the older issue time", () => {
+    const border = trail({ park: "Namadgi National Park", fireDistricts: ["ACT", "Southern Ranges"] });
+    const f = file([], {
+      feeds: { ...feeds(), esa: { ok: true, checkedAt: iso(1), lastGoodAt: iso(1), issuedAt: "2026-11-29T21:00:00.000Z" } },
+      fire: [
+        { district: "ACT", source: "esa", days: [{ date: "2026-11-30", rating: "moderate", totalFireBan: true }] },
+        { district: "Southern Ranges", source: "rfs", days: [{ date: "2026-11-30", rating: "high", totalFireBan: false }] },
+      ],
+    });
+    // The rating is the RFS's, the ban the ESA's: both feeds made the line.
+    expect(trailSafety(f, border, NOW).fire).toEqual({ rating: "high", totalFireBan: true, sources: ["rfs", "esa"], issuedAt: "2026-11-29T19:13:22.000Z" });
+    const later = file([], { ...f, feeds: { ...f.feeds, esa: { ...f.feeds.esa, issuedAt: "2026-11-29T18:00:00.000Z" } } });
+    expect(trailSafety(later, border, NOW).fire).toMatchObject({ issuedAt: "2026-11-29T18:00:00.000Z" });
+    // A feed with no issue time of its own: no issue time for the line (the page falls back to when we checked).
+    const none = file([], { ...f, feeds: feeds() });
+    expect(trailSafety(none, border, NOW).fire).not.toHaveProperty("issuedAt");
   });
   it("an ACT trail depends on esa only", () => {
     const f = file([], { feeds: { ...feeds(500), esa: { ok: false, checkedAt: iso(1) } } });

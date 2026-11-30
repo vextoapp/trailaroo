@@ -23,6 +23,9 @@ export type ClosuresProps = {
   onChange: (c: Closures) => void;
 };
 
+/** While Explore is open and visible, the file is fetched again this often (the worker writes it every 30 minutes). */
+const RELOAD_MS = 5 * 60_000;
+
 /** What the alerts file says right now, for the cards; `key` changes only when something Explore shows would. */
 type View =
   | { kind: "stale"; good: boolean; time: string | number; ago: string; key: string }
@@ -44,16 +47,23 @@ export default function ClosuresWatch({ cards, messages: m, locale, hideClosed, 
         if (!live) return;
         setNow(Date.now());
         setTriedAt(Date.now());
-        setFile((f) => result?.file ?? f ?? null); // keep the last file; it ages on its own
+        // Keep the last file when a load fails (it ages on its own), and when a late load brings an older one.
+        setFile((f) => {
+          const next = result?.file;
+          if (!next) return f ?? null;
+          return f && Date.parse(next.generatedAt) < Date.parse(f.generatedAt) ? f : next;
+        });
       });
     const onShow = () => document.visibilityState === "visible" && load();
     load();
     const tick = setInterval(() => setNow(Date.now()), 60_000);
+    const reload = setInterval(onShow, RELOAD_MS);
     window.addEventListener("online", load);
     document.addEventListener("visibilitychange", onShow);
     return () => {
       live = false;
       clearInterval(tick);
+      clearInterval(reload);
       window.removeEventListener("online", load);
       document.removeEventListener("visibilitychange", onShow);
     };
