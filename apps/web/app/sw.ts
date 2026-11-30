@@ -11,10 +11,10 @@ declare global {
 }
 declare const self: ServiceWorkerGlobalScope;
 
-/** NetworkFirst treats a 502 as an answer; this makes it a failure, so the last good copy is served instead. */
+/** NetworkFirst treats a 502 or 503 as an answer; this makes it a failure, so the last good copy is served instead. */
 const failOnBadStatus: SerwistPlugin = {
   fetchDidSucceed: async ({ response }) => {
-    if (!response.ok) throw new Error(`weather ${response.status}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response;
   },
 };
@@ -34,6 +34,15 @@ const serwist = new Serwist({
         cacheName: "weather",
         networkTimeoutSeconds: 5,
         plugins: [failOnBadStatus, new ExpirationPlugin({ maxEntries: 50, maxAgeSeconds: 7 * 24 * 60 * 60 })],
+      }),
+    },
+    // Official alerts: fresh when online, the last copy offline (the panel shows its age and hides alerts whose time is up).
+    {
+      matcher: ({ url, sameOrigin }) => sameOrigin && url.pathname === "/conditions/alerts.json",
+      handler: new NetworkFirst({
+        cacheName: "alerts",
+        networkTimeoutSeconds: 5,
+        plugins: [failOnBadStatus, new ExpirationPlugin({ maxEntries: 1, maxAgeSeconds: 7 * 24 * 60 * 60 })],
       }),
     },
     ...defaultCache,

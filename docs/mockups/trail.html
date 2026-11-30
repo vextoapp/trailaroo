@@ -101,8 +101,7 @@
   .mock-switch { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1.5px dashed var(--border); border-radius: var(--radius-m); }
   .mock-switch .segmented { flex-wrap: wrap; border-radius: var(--radius-m); }
   .alert-state { display: none; gap: var(--space-2); }
-  body[data-alerts="act"] [data-state="act"], body[data-alerts="current"] [data-state="current"], body[data-alerts="park"] [data-state="park"],
-  body[data-alerts="closed"] [data-state="closed"], body[data-alerts="stale"] [data-state="stale"], body[data-alerts="offline"] [data-state="offline"] { display: grid; }
+  body[data-alerts="act"] [data-state="act"], body[data-alerts="current"] [data-state="current"], body[data-alerts="park"] [data-state="park"], body[data-alerts="closed"] [data-state="closed"], body[data-alerts="partclosed"] [data-state="partclosed"], body[data-alerts="soon"] [data-state="soon"], body[data-alerts="many"] [data-state="many"], body[data-alerts="nopark"] [data-state="nopark"], body[data-alerts="untracked"] [data-state="untracked"], body[data-alerts="error"] [data-state="error"], body[data-alerts="stale"] [data-state="stale"], body[data-alerts="offline"] [data-state="offline"], body[data-alerts="never"] [data-state="never"] { display: grid; }
   .route-band { fill: none; stroke-width: 5; stroke-linecap: butt; }
   body:not([data-routecolour="steepness"]) #steep-bands, body:not([data-routecolour="surface"]) #surface-bands { display: none; }
   .band-legend { margin-top: var(--space-2); }
@@ -185,21 +184,28 @@
     <section class="safety" aria-labelledby="safety-h">
       <h2 id="safety-h" class="visually-hidden">Safety today</h2>
       <div class="mock-switch">
-        <p class="meta" id="mock-switch-h">Mock-up only. Gibraltar Peak is in the ACT, so it opens on the ACT state; the others show how a NSW trail looks.</p>
+        <p class="meta" id="mock-switch-h">Mock-up only. Gibraltar Peak is in the ACT, so it opens on the ACT state; the others show how a NSW trail looks (Not tracked: a Jervis Bay trail).</p>
         <div class="segmented" role="group" aria-labelledby="mock-switch-h">
           <button type="button" data-set="alerts=act" aria-pressed="true">ACT</button>
           <button type="button" data-set="alerts=current" aria-pressed="false">Current</button>
           <button type="button" data-set="alerts=park" aria-pressed="false">Park alert</button>
           <button type="button" data-set="alerts=closed" aria-pressed="false">Closed</button>
+          <button type="button" data-set="alerts=partclosed" aria-pressed="false">Part closed</button>
+          <button type="button" data-set="alerts=soon" aria-pressed="false">Coming up</button>
+          <button type="button" data-set="alerts=many" aria-pressed="false">Many alerts</button>
+          <button type="button" data-set="alerts=nopark" aria-pressed="false">Not in a park</button>
+          <button type="button" data-set="alerts=untracked" aria-pressed="false">Not tracked</button>
+          <button type="button" data-set="alerts=error" aria-pressed="false">Couldn't load</button>
           <button type="button" data-set="alerts=stale" aria-pressed="false">Out of date</button>
+          <button type="button" data-set="alerts=never" aria-pressed="false">Not checked yet</button>
           <button type="button" data-set="alerts=offline" aria-pressed="false">Offline</button>
         </div>
       </div>
 
       <div class="alert-state" data-state="act">
-        <div class="notice fire" role="note" data-alert="fire">
+        <div class="notice fire" data-rating="moderate" role="note" data-alert="fire">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
-          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.</div>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: Moderate, no total fire ban</span></div>
           <p class="src"><span class="from">ACT Emergency Services Agency</span>, updated <time>9:30 am today</time></p>
         </div>
         <div class="notice" data-severity="unknown" role="note">
@@ -208,51 +214,163 @@
         </div>
       </div>
       <div class="alert-state" data-state="current">
-        <div class="notice fire" role="note" data-alert="fire">
+        <div class="notice fire" data-rating="moderate" role="note" data-alert="fire">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
-          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.</div>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: High, total fire ban</span></div>
           <p class="src"><span class="from">NSW RFS, Southern Ranges district</span>, updated <time>9:30 am today</time></p>
         </div>
         <div class="notice" data-severity="ok" role="note" data-alert="current">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-check"/></svg>
-          <div>No alerts from NSW NPWS for this park.</div>
+          <div>NSW NPWS lists no alerts for this park or nearby tracks.</div>
           <p class="src"><span class="from">NSW NPWS</span>, checked <time>9:30 am today</time></p>
         </div>
       </div>
       <div class="alert-state" data-state="park">
         <div class="notice" data-severity="warning" role="note" data-alert="park">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
-          <div><strong>Park alert: check before you go.</strong> Track works on the Mountain Creek fire trail. <a href="https://www.nationalparks.nsw.gov.au/alerts">Read it on the NPWS site</a></div>
-          <p class="src"><span class="from">NSW NPWS</span>, posted 22 Nov, checked <time>9:30 am today</time></p>
+          <div><strong>Park alert: check before you go.</strong> <span class="computed">Notice</span> Track works on the Mountain Creek fire trail. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Track works on the Mountain Creek fire trail.">Read it on the NPWS site</a></div>
+          <p class="src"><span class="from">NSW NPWS</span>, updated 22 Nov, checked <time>9:30 am today</time></p>
         </div>
-        <div class="notice fire" role="note" data-alert="fire">
+        <div class="notice" data-severity="unknown" data-kind="ban" role="note" data-alert="park">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
-          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.</div>
+          <div><span class="computed">Fire ban</span> Campfire and wood barbecue ban in this park. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Campfire and wood barbecue ban in this park.">Read it on the NPWS site</a></div>
+          <p class="src"><span class="from">NSW NPWS</span>, updated 14 Nov, checked <time>9:30 am today</time></p>
+        </div>
+        <div class="notice fire" data-rating="moderate" role="note" data-alert="fire">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: High, total fire ban</span></div>
           <p class="src"><span class="from">NSW RFS, Southern Ranges district</span>, updated <time>9:30 am today</time></p>
         </div>
       </div>
       <div class="alert-state" data-state="closed">
-        <div class="notice" data-severity="danger" role="note" data-alert="closed">
+        <div class="notice" data-severity="danger" role="note" data-alert="park">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
-          <div><strong>Closed.</strong> Gibraltar Peak track is closed for track repairs. <a href="https://www.nationalparks.nsw.gov.au/alerts">Read it on the NPWS site</a></div>
-          <p class="src"><span class="from">NSW NPWS</span>, posted 25 Nov, until 12 Dec, checked <time>9:30 am today</time></p>
+          <div><strong>Closed.</strong> <span class="computed">Closure</span> Gibraltar Peak track is closed for track repairs. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Gibraltar Peak track is closed for track repairs.">Read it on the NPWS site</a></div>
+          <p class="src"><span class="from">NSW NPWS</span>, updated 25 Nov, until 12 Dec, checked <time>9:30 am today</time></p>
         </div>
-        <div class="notice fire" role="note" data-alert="fire">
+        <div class="notice fire" data-rating="moderate" role="note" data-alert="fire">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
-          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.</div>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: High, total fire ban</span></div>
           <p class="src"><span class="from">NSW RFS, Southern Ranges district</span>, updated <time>9:30 am today</time></p>
+        </div>
+      </div>
+      <div class="alert-state" data-state="partclosed">
+        <div class="notice" data-severity="warning" role="note" data-alert="park">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+          <div><strong>Part of this track is closed.</strong> <span class="computed">Closure</span> Partial closure due to track repairs. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Partial closure due to track repairs.">Read it on the NPWS site</a></div>
+          <p class="src"><span class="from">NSW NPWS</span>, updated 25 Nov, until 12 Dec, checked <time>9:30 am today</time></p>
+        </div>
+        <div class="notice fire" data-rating="moderate" role="note" data-alert="fire">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: High, total fire ban</span></div>
+          <p class="src"><span class="from">NSW RFS, Southern Ranges district</span>, updated <time>9:30 am today</time></p>
+        </div>
+      </div>
+      <div class="alert-state" data-state="soon">
+        <div class="notice" data-severity="info" role="note" data-alert="park">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
+          <div><strong>Coming up: closed from Sat 9 Jan.</strong> <span class="computed">Closure</span> Upcoming closure for track repairs. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Upcoming closure for track repairs.">Read it on the NPWS site</a></div>
+          <p class="src"><span class="from">NSW NPWS</span>, updated 28 Nov, from 9 Jan to 30 Jan, checked <time>9:30 am today</time></p>
+        </div>
+        <div class="notice fire" data-rating="moderate" role="note" data-alert="fire">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: High, total fire ban</span></div>
+          <p class="src"><span class="from">NSW RFS, Southern Ranges district</span>, updated <time>9:30 am today</time></p>
+        </div>
+      </div>
+      <div class="alert-state" data-state="many">
+        <div class="notice" data-severity="danger" role="note" data-alert="park">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+          <div><span class="computed">Bushfire</span> <strong>Bushfire near Mountain Creek, advice level.</strong> <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Bushfire near Mountain Creek, advice level.">Read it on the NPWS site</a></div>
+          <p class="src"><span class="from">NSW NPWS</span>, updated 30 Nov, checked <time>9:30 am today</time></p>
+        </div>
+        <div class="notice" data-severity="warning" role="note" data-alert="park">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+          <div><span class="computed">Safety warning</span> <strong>Flash flooding risk on creek crossings.</strong> <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Flash flooding risk on creek crossings.">Read it on the NPWS site</a></div>
+          <p class="src"><span class="from">NSW NPWS</span>, updated 29 Nov, checked <time>9:30 am today</time></p>
+        </div>
+        <div class="notice" data-severity="warning" role="note" data-alert="park">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+          <div><span class="computed">Notice</span> Track works on the Mountain Creek fire trail. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Track works on the Mountain Creek fire trail.">Read it on the NPWS site</a></div>
+          <p class="src"><span class="from">NSW NPWS</span>, updated 22 Nov, checked <time>9:30 am today</time></p>
+        </div>
+        <details class="text-version more-alerts">
+          <summary>4 more alerts</summary>
+        <div class="notice" data-severity="warning" role="note" data-alert="park">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+            <div><span class="computed">Notice</span> Road works on the park entry road. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Road works on the park entry road.">Read it on the NPWS site</a></div>
+            <p class="src"><span class="from">NSW NPWS</span>, updated 20 Nov, checked <time>9:30 am today</time></p>
+          </div>
+        <div class="notice" data-severity="warning" role="note" data-alert="park">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+            <div><span class="computed">Notice</span> Toilets closed at the lower car park. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Toilets closed at the lower car park.">Read it on the NPWS site</a></div>
+            <p class="src"><span class="from">NSW NPWS</span>, updated 18 Nov, checked <time>9:30 am today</time></p>
+          </div>
+        <div class="notice" data-severity="warning" role="note" data-alert="park">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+            <div><span class="computed">Notice</span> Heavy vehicle access limited. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Heavy vehicle access limited.">Read it on the NPWS site</a></div>
+            <p class="src"><span class="from">NSW NPWS</span>, updated 12 Nov, checked <time>9:30 am today</time></p>
+          </div>
+        <div class="notice" data-severity="unknown" data-kind="ban" role="note" data-alert="park">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
+            <div><span class="computed">Fire ban</span> Campfire and wood barbecue ban in this park. <a href="https://www.nationalparks.nsw.gov.au/alerts" aria-label="Read it on the NPWS site: Campfire and wood barbecue ban in this park.">Read it on the NPWS site</a></div>
+            <p class="src"><span class="from">NSW NPWS</span>, updated 14 Nov, checked <time>9:30 am today</time></p>
+          </div>
+        </details>
+        <div class="notice fire" data-rating="high" role="note" data-alert="fire">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
+          <div><span class="afdrs" data-rating="high">High</span> <strong>fire danger today.</strong> <strong class="ban"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>Total fire ban today.</strong><span class="fire-next">Tomorrow: Extreme, total fire ban</span></div>
+          <p class="src"><span class="from">NSW RFS, Southern Ranges district</span>, updated <time>9:30 am today</time></p>
+        </div>
+      </div>
+      <div class="alert-state" data-state="nopark">
+        <div class="notice fire" data-rating="moderate" role="note" data-alert="fire">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: High, total fire ban</span></div>
+          <p class="src"><span class="from">NSW RFS, Southern Ranges district</span>, updated <time>9:30 am today</time></p>
+        </div>
+        <div class="notice" data-severity="unknown" role="note" data-alert="nopark">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
+          <div>NSW NPWS lists no alerts for tracks near this trail.</div>
+          <p class="src"><span class="from">NSW NPWS</span>, checked <time>9:30 am today</time></p>
+        </div>
+      </div>
+      <div class="alert-state" data-state="untracked">
+        <div class="notice" data-severity="unknown" role="note">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
+          <div><strong>Fire danger and park alerts aren't tracked here yet.</strong> Check <a href="https://parksaustralia.gov.au/booderee/">Parks Australia</a> and <a href="https://www.rfs.nsw.gov.au/fire-information/fdr-and-tobans">NSW RFS fire danger</a>.</div>
+        </div>
+      </div>
+      <div class="alert-state" data-state="error">
+        <div class="notice" data-severity="warning" role="note" data-alert="error">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+          <div><strong>We couldn't load alerts. Check the official sites.</strong> <a href="https://www.nationalparks.nsw.gov.au/alerts">NSW NPWS alerts</a> and <a href="https://www.rfs.nsw.gov.au/fire-information/fdr-and-tobans">NSW RFS fire danger</a></div>
+          <p class="src"><span class="from">NSW RFS, ACT ESA and NSW NPWS</span>, tried <time>9:41 am today</time></p>
         </div>
       </div>
       <div class="alert-state" data-state="stale">
         <div class="notice" data-severity="warning" role="note" data-alert="stale">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>
-          <div><strong>Alerts may be out of date, last checked 2 h ago. Check the official site.</strong> <a href="https://www.nationalparks.nsw.gov.au/alerts">NSW NPWS alerts</a>, <a href="https://www.rfs.nsw.gov.au/fire-information/fdr-and-tobans">NSW RFS fire danger</a></div>
+          <div><strong>Alerts may be out of date, last checked 2 h ago. Check the official site.</strong> <a href="https://www.nationalparks.nsw.gov.au/alerts">NSW NPWS alerts</a> and <a href="https://www.rfs.nsw.gov.au/fire-information/fdr-and-tobans">NSW RFS fire danger</a></div>
           <p class="src"><span class="from">NSW NPWS and NSW RFS</span>, last good check <time>7:30 am today</time></p>
         </div>
         <div class="notice fire" role="note" data-alert="fire">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
-          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.</div>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: High, total fire ban</span></div>
           <p class="src"><span class="from">NSW RFS</span>, updated <time>7:30 am today</time>, may have changed</p>
+        </div>
+      </div>
+      <!-- A feed that has never been read (no last good check): say when we tried, never "last good check". -->
+      <div class="alert-state" data-state="never">
+        <div class="notice" data-severity="warning" role="note" data-alert="never">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>
+          <div><strong>We couldn't check NSW NPWS yet. Check the official site.</strong> <a href="https://www.nationalparks.nsw.gov.au/alerts">NSW NPWS alerts</a></div>
+          <p class="src"><span class="from">NSW NPWS</span>, tried <time>9:41 am today</time></p>
+        </div>
+        <div class="notice fire" role="note" data-alert="fire">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: High, total fire ban</span></div>
+          <p class="src"><span class="from">NSW RFS</span>, updated <time>6:30 am today</time></p>
         </div>
       </div>
       <div class="alert-state" data-state="offline">
@@ -263,7 +381,7 @@
         </div>
         <div class="notice fire" role="note" data-alert="fire">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-fire"/></svg>
-          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.</div>
+          <div><span class="afdrs" data-rating="moderate">Moderate</span> <strong>fire danger today.</strong> No total fire ban.<span class="fire-next">Tomorrow: High, total fire ban</span></div>
           <p class="src"><span class="from">NSW RFS</span>, updated <time>6:30 am today</time></p>
         </div>
       </div>
@@ -272,6 +390,11 @@
         <div>Start by <strong>1:40 pm</strong> to be back before sunset at 8:02 pm, at the usual time there and back.</div>
       </div>
     </section>
+    <div class="credits">
+      <p class="meta">Fire danger from <a href="https://www.rfs.nsw.gov.au/">NSW RFS</a> (CC BY 3.0 AU)</p>
+      <p class="meta">ACT fire danger from the <a href="https://esa.act.gov.au/">ACT Emergency Services Agency</a> (CC BY 4.0)</p>
+      <p class="meta">Park alerts from <a href="https://www.nationalparks.nsw.gov.au/">NSW National Parks and Wildlife Service</a>, © State of NSW and DCCEEW (CC BY 4.0)</p>
+    </div>
 
     <div class="main-actions">
       <a class="btn btn-primary" href="record.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start this trail</a>

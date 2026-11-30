@@ -24,10 +24,12 @@ import {
   t,
 } from "@trailaroo/core/client";
 import type { Place } from "@trailaroo/core/places";
+import type { ClosuresMessages } from "@trailaroo/core/trail-i18n";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type ComponentType, type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { DifficultyBadge } from "@/components/difficulty-badge";
+import type { Closures, ClosuresProps } from "@/components/explore/alert-badge";
 import { Icon } from "@/components/icon";
 import { LazyMap } from "@/components/lazy-map";
 import { PreviewBanner } from "@/components/preview-banner";
@@ -75,7 +77,7 @@ function effectiveSort(choice: Sort | undefined, searching: boolean): Sort {
   return searching ? "relevant" : "closest";
 }
 
-export function ExploreView({ cards }: { cards: ExploreCard[] }) {
+export function ExploreView({ cards, closuresMessages, locale }: { cards: ExploreCard[]; closuresMessages: ClosuresMessages; locale: string }) {
   const [view, setView] = useState<View>("list");
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -144,6 +146,25 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
     mq.addEventListener("change", update);
     return () => mq.removeEventListener("change", update);
   }, []);
+  // Official closures load after first paint (components/explore/alert-badge.tsx); until then, no badges and no filtering by them.
+  const [ClosuresWatch, setClosuresWatch] = useState<ComponentType<ClosuresProps>>();
+  const [closures, setClosures] = useState<Closures>();
+  // When that chunk last failed to load: the couldn't-load line shows until it loads (tried again when back online).
+  const [chunkFailedAt, setChunkFailedAt] = useState<number>();
+  useEffect(() => {
+    const load = () =>
+      import("@/components/explore/alert-badge").then(
+        (mod) => {
+          setClosuresWatch(() => mod.default);
+          window.removeEventListener("online", load);
+        },
+        () => setChunkFailedAt(Date.now()),
+      );
+    load();
+    window.addEventListener("online", load);
+    return () => window.removeEventListener("online", load);
+  }, []);
+  const closed = closures?.closed;
   const query = useDeferredValue(q.trim());
   const sort = effectiveSort(sortChoice, query !== "");
 
@@ -177,15 +198,16 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
   const shown = useMemo(() => {
     const scores = query ? new Map(rank(query, searchItems, from, cards.length).map((r) => [r.item.value, r.score])) : undefined;
     const inArea = ({ start: [lon, lat] }: ExploreCard) => !area || (lon >= area[0] && lon <= area[2] && lat >= area[1] && lat <= area[3]);
-    const kept = cards.filter((c) => (!scores || scores.has(c.slug)) && matches(c, filters, from) && inArea(c));
+    const kept = cards.filter((c) => (!scores || scores.has(c.slug)) && matches(c, filters, from, closed) && inArea(c));
     return sortTrails(kept, sort, from, scores);
-  }, [cards, searchItems, query, filters, sort, from, area]);
-  const mapTrails = useMemo(() => shown.map(({ slug, start }) => ({ slug, start })), [shown]);
+  }, [cards, searchItems, query, filters, sort, from, area, closed]);
+  const mapTrails = useMemo(() => shown.map(({ slug, start }) => ({ slug, start, closed: closed?.has(slug) })), [shown, closed]);
   const sheetCount = activeCount(filters);
   const anyFilter = filters.fam || filters.diff || filters.len || filters.climb || sheetCount > 0 || area;
   const count = shown.length === 1 ? t("explore.countOne") : t("explore.count", { count: shown.length });
   const [osmCreditBefore, osmCreditAfter] = t("credit.osm").split("{osm}");
   const [capadBefore, capadAfter] = t("credit.capad").split("{capad}");
+  const [npwsBefore, npwsAfter] = closuresMessages["closures.credit"].split("{npws}");
   const [nearBefore, nearAfter] = t("explore.near").split("{place}");
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
 
@@ -268,6 +290,7 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
               </label>
             </p>
           </div>
+          {closures?.line ?? (chunkFailedAt !== undefined && !ClosuresWatch && <ClosuresFailed at={chunkFailedAt} m={closuresMessages} locale={locale} filterOff={filters.hideClosed} />)}
           {shown.length === 0 ? (
             anyFilter ? (
               <div className="results-none">
@@ -295,6 +318,8 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
                     <p className="facts num">{c.difficulty && <DifficultyBadge level={c.difficulty} />}<span>{c.facts}</span></p>
                     <p className="meta num">{[c.metaBase, t("explore.away", { distance: formatDistance(distanceM(from, c.start)) })].join(" · ")}</p>
                   </div>
+                  {/* Over the cover (CSS), but after the title in the DOM, so the trail's name is read first. */}
+                  {closures?.badges.get(c.slug)}
                 </article>
               ))}
             </div>
@@ -312,10 +337,13 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
           <p className="credit">
             {capadBefore}<a href="https://www.dcceew.gov.au/environment/land/nrs/science/capad">CAPAD 2024</a>{capadAfter}
           </p>
+          <p className="credit">
+            {npwsBefore}<a href="https://www.nationalparks.nsw.gov.au/alerts">{closuresMessages["closures.creditName"]}</a>{npwsAfter}
+          </p>
           <p className="credit">{t("credit.photos")}</p>
         </section>
         <div className="map ex-map">
-          {(wide || view === "map") && <LazyMap mode="all" label={t("explore.mapLabel", { count, area: place })} trails={mapTrails} focus={focus} onArea={setArea} />}
+          {(wide || view === "map") && <LazyMap mode="all" label={t("explore.mapLabel", { count, area: place })} trails={mapTrails} focus={focus} onArea={setArea} closedKey={[closuresMessages["closures.mapKey"], closuresMessages["closures.legend"]]} />}
         </div>
       </div>
 
@@ -325,9 +353,32 @@ export function ExploreView({ cards }: { cards: ExploreCard[] }) {
         <button type="button" aria-pressed={view === "map"} onClick={() => setView("map")}><Icon id="i-map" small />{t("explore.map")}</button>
       </div>
       {loaded.filters && (
-        <FiltersSheet open={sheet === "filters"} onClose={closeSheet} filters={filters} setFilters={setFilters} chips={chips} count={shown.length} place={place} />
+        <FiltersSheet open={sheet === "filters"} onClose={closeSheet} filters={filters} setFilters={setFilters} chips={chips} count={shown.length} place={place} closures={closuresMessages} canHideClosed={Boolean(closed)} />
       )}
+      {ClosuresWatch && <ClosuresWatch cards={cards} messages={closuresMessages} locale={locale} hideClosed={filters.hideClosed} onChange={setClosures} />}
       {loaded.location && <LocationSheet open={sheet === "location"} onClose={closeSheet} chosen={chosen} from={from} choose={choose} chooseLater={chooseLater} />}
     </main>
+  );
+}
+
+/** The closures code couldn't load: the same line the closures code shows when the file can't load (alert-badge.tsx), kept small. */
+function ClosuresFailed({ at, m, locale, filterOff }: { at: number; m: ClosuresMessages; locale: string; filterOff: boolean }) {
+  const [before = "", after = ""] = m["closures.tried"].split("{time}");
+  const [src1 = "", src2 = ""] = before.split("{source}");
+  const d = new Date(at);
+  return (
+    <div className="notice results-note" data-severity="warning" role="note">
+      <Icon id="i-alert" />
+      <div>
+        <strong>{m["closures.error"]}</strong>{" "}
+        <a href="https://www.nationalparks.nsw.gov.au/alerts" rel="noopener" target="_blank">{m["closures.link"]}<span className="visually-hidden"> {m["closures.newTab"]}</span></a>
+        {filterOff && <> {m["closures.filterOff"]}</>}
+      </div>
+      <p className="src">
+        {src1}<span className="from">{m["closures.source"]}</span>{src2}
+        <time dateTime={d.toISOString()}>{d.toLocaleTimeString(locale, { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" })}</time>
+        {after}
+      </p>
+    </div>
   );
 }

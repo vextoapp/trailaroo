@@ -1,5 +1,8 @@
 import { z } from "zod";
+import { FIRE_DISTRICTS, type FireDistrict } from "./fire-districts";
 import { inMultiPolygon, type Position } from "./geo";
+
+export { FIRE_DISTRICTS, type FireDistrict };
 
 /**
  * Fire weather districts as the NSW RFS fire danger feed (rfs.nsw.gov.au/feeds/fdrToban.xml, CC BY 3.0 AU)
@@ -7,31 +10,6 @@ import { inMultiPolygon, type Position } from "./geo";
  * the live feed. "ACT" is the whole territory, rated by the ACT Emergency Services Agency.
  * The conditions worker (M2 plan 5) matches ratings to trails on these exact names.
  */
-/** District names, exactly as the feed writes them. Kept apart from the council lists so the app's bundle needs only these. */
-export const FIRE_DISTRICTS = [
-  "Far North Coast",
-  "North Coast",
-  "Greater Hunter",
-  "Greater Sydney Region",
-  "Illawarra/Shoalhaven",
-  "Far South Coast",
-  "Monaro Alpine",
-  "ACT",
-  "Southern Ranges",
-  "Central Ranges",
-  "New England",
-  "Northern Slopes",
-  "North Western",
-  "Upper Central West Plains",
-  "Lower Central West Plains",
-  "Southern Slopes",
-  "Eastern Riverina",
-  "Southern Riverina",
-  "Northern Riverina",
-  "South Western",
-  "Far Western",
-] as const;
-export type FireDistrict = (typeof FIRE_DISTRICTS)[number];
 
 /** Councils in each district (pipeline only). */
 export const FIRE_DISTRICT_COUNCILS: Record<FireDistrict, readonly string[]> = {

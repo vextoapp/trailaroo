@@ -1,4 +1,5 @@
-import { exploreTrail, formatClimb, formatDistance, formatDuration, t } from "@trailaroo/core";
+import { DEFAULT_LOCALE, exploreTrail, formatClimb, formatDistance, formatDuration, t } from "@trailaroo/core";
+import { closuresMessages } from "@trailaroo/core/trail-i18n";
 import { getTrailPhotos, trailFacts, trails } from "@trailaroo/core/trails";
 import type { Metadata } from "next";
 import { PhotoCarousel } from "@/components/photo-carousel";
@@ -22,7 +23,7 @@ export default function ExplorePage() {
   return (
     <>
       <SeenHome />
-      <ExploreView cards={cards} />
+      <ExploreView cards={cards} closuresMessages={closuresMessages()} locale={DEFAULT_LOCALE} />
     </>
   );
 }

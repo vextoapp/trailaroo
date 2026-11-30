@@ -5,6 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
+    "./alerts": "./src/alerts.ts",
+    "./ago": "./src/ago.ts",
     "./trails": "./src/trails.ts",
     "./places": "./src/places.ts",
     "./trail-i18n": "./src/trail-i18n.ts",

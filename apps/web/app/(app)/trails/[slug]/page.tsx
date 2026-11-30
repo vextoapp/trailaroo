@@ -1,7 +1,7 @@
 import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, windowGrades } from "@trailaroo/core";
 import placesData from "@trailaroo/core/data/places.json";
 import { placeFileSchema } from "@trailaroo/core/places";
-import { tt } from "@trailaroo/core/trail-i18n";
+import { safetyMessages, tt } from "@trailaroo/core/trail-i18n";
 import { describeTrail, nearestTown, routeInWords } from "@trailaroo/core/trail-text";
 import { getTrail, getTrailPhotos, importedAt, trailFacts, trails } from "@trailaroo/core/trails";
 import { cellOf } from "@trailaroo/core/weather";
@@ -17,12 +17,14 @@ import { PhotoCarousel } from "@/components/photo-carousel";
 import { PreviewBanner } from "@/components/preview-banner";
 import { RememberViewed } from "@/components/remember-viewed";
 import { ShareButton } from "@/components/share-button";
+import { LazySafety } from "@/components/trail/lazy-safety";
 import { LazyWeather } from "@/components/trail/lazy-weather";
 import { RelatedTrails } from "@/components/trail/related";
 import { Sights } from "@/components/trail/sights";
 import { SurfaceBreakdown } from "@/components/trail/surface-breakdown";
 import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
+import { OFFICIAL } from "@/lib/alerts";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
 
 /** Screen-reader cue for a link that opens a new tab. */
@@ -62,6 +64,48 @@ const mapColourLabels = {
   steepness: labelsFor(STEEPNESS, (k) => tt(`trail.grade.${k}`)),
   surface: labelsFor(SURFACES, (k) => tt(`trail.surface.${k}`)),
 };
+
+/** Where each feed's credit links: the agency's home page. */
+const CREDIT_HOME = { rfs: "https://www.rfs.nsw.gov.au/", esa: "https://esa.act.gov.au/", npws: "https://www.nationalparks.nsw.gov.au/" } as const;
+
+/** "Safety today": the server writes the heading, a placeholder with the official links and the credits; the panel fills in. */
+function Safety({ trail }: { trail: Trail }) {
+  const districts = trail.fireDistricts ?? [];
+  const nsw = districts.some((d) => d !== "ACT");
+  const credits = (["rfs", "esa", "npws"] as const).filter((id) => (id === "esa" ? districts.includes("ACT") : nsw));
+  return (
+    <>
+      <section className="safety" aria-labelledby="safety-h">
+        <h2 id="safety-h" className="visually-hidden">{tt("safety.heading")}</h2>
+        <LazySafety
+          trail={{ name: trail.name, park: trail.park, bbox: trail.bbox, fireDistricts: trail.fireDistricts }}
+          messages={safetyMessages()}
+          locale={DEFAULT_LOCALE}
+          failed={
+            <div className="notice" data-severity="warning" role="note">
+              <Icon id="i-alert" />
+              <div>
+                <strong>{tt("safety.error")}</strong> <a href={OFFICIAL.rfs}>{tt("safety.link.rfs")}</a>, <a href={OFFICIAL.esa}>{tt("safety.link.esa")}</a>, <a href={OFFICIAL.npws}>{tt("safety.link.npws")}</a>
+              </div>
+            </div>
+          }
+        >
+          <p className="meta">
+            {tt("safety.checking")} <a href={OFFICIAL.rfs}>{tt("safety.name.rfs")}</a>, <a href={OFFICIAL.esa}>{tt("safety.name.esa")}</a>, <a href={OFFICIAL.npws}>{tt("safety.name.npws")}</a>
+          </p>
+        </LazySafety>
+      </section>
+      {credits.length > 0 && (
+        <div className="credits safety-credits">
+          {credits.map((id) => {
+            const [before, after] = tt(`safety.credit.${id}`).split(`{${id}}`);
+            return <p key={id} className="meta">{before}<a href={CREDIT_HOME[id]}>{tt(`safety.creditName.${id}`)}</a>{after}</p>;
+          })}
+        </div>
+      )}
+    </>
+  );
+}
 
 const coordFmt = new Intl.NumberFormat(DEFAULT_LOCALE, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const dateFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month: "long", year: "numeric" });
@@ -143,6 +187,7 @@ export default async function TrailPage({ params }: Params) {
             <a className="btn" href={`${routeUrl}.kml`} download><Icon id="i-export" small />{tt("trail.exportKml")}</a>
             <a className="btn" href={editUrl}><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
           </div>
+          <Safety trail={trail} />
           <div style={{ margin: "var(--space-6) 0" }}><PreviewBanner /></div>
           <section aria-labelledby="route-h" style={{ marginBottom: "var(--space-7)" }}>
             <h2 id="route-h">{t("trail.route")}</h2>

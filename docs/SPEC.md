@@ -97,7 +97,7 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 ### 1. Explore
 
 - [ ] Unified search: trails, places, parks, peaks and points of interest, with typo tolerance and results ranked by distance and rating (M2, 29 Nov 2026: done except ranking by rating, which needs M3 ratings)
-- [ ] Filters: difficulty, length, elevation gain, estimated time, route type (loop, out-and-back, point-to-point), activity, features (views, waterfall, lake, river, beach, forest, wildflowers, wildlife, historic, cave), dog policy, kid-friendly, wheelchair-friendly, surface, shade, distance from me, rating, open or closed (M2, 29 Nov 2026: done except rating (M3), shade (M7) and open or closed, which arrives with the alerts feed in M2 plan 5)
+- [ ] Filters: difficulty, length, elevation gain, estimated time, route type (loop, out-and-back, point-to-point), activity, features (views, waterfall, lake, river, beach, forest, wildflowers, wildlife, historic, cave), dog policy, kid-friendly, wheelchair-friendly, surface, shade, distance from me, rating, open or closed (M2, 29 Nov 2026: done except rating (M3) and shade (M7); open or closed done in M2 plan 5, 30 Nov 2026)
 - [ ] Sort: most relevant, closest, highest rated, most reviewed, newest, shortest, longest (M2, 29 Nov 2026: done except highest rated and most reviewed, which are M3)
 - [ ] Result cards: photo carousel, mini route map, rating, difficulty, length, estimated time, save and download (M2, 30 Nov 2026: the photo carousel is done, built but untested on real photos because none have been picked yet; rating and save are M3, download M5)
 - [x] Map view: clustered trail pins, route lines on zoom, "search this area", synced with the list (side by side on desktop) (done 29 Nov 2026)
@@ -116,8 +116,8 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 - [x] Tags with confidence and source
 - [ ] 3D flyover preview (terrain) and photo tour
 - [ ] Popular times by hour and day, and a community heatmap
-- [ ] Weather: 7-day and hourly forecast, sunrise and sunset, UV, wind, rain in the last 72 hours, fire danger, official warnings (M2: done except fire danger and official warnings, plan 5)
-- [ ] Conditions: computed (wet terrain, heat, wind) plus community reports that expire and official park alerts and closures (M2: computed done; official alerts in plan 5; community reports M3)
+- [x] Weather: 7-day and hourly forecast, sunrise and sunset, UV, wind, rain in the last 72 hours, fire danger, official warnings (M2: forecast done in plan 4; fire danger and official warnings done in plan 5, 30 Nov 2026)
+- [ ] Conditions: computed (wet terrain, heat, wind) plus community reports that expire and official park alerts and closures (M2: computed done in plan 4; official alerts and closures done in plan 5, 30 Nov 2026; community reports M3)
 - [ ] Reviews: AI summary that cites its sources, search, filters, likes, the reviewer's linked recording
 - [ ] Actions: download offline, save to a list, share, start navigation, customise route, directions (drive, public transport, walk), report a problem, suggest an edit, export GPX, KML or FIT (M2: share, directions, suggest an edit, GPX and KML done; FIT M4, download M5, save M3, start navigation M4, customise M6, report M3)
 - [x] Nearby and similar trails
@@ -264,6 +264,17 @@ Trail page (M2 plan 4, 30 Nov 2026; constants in `packages/core/src/steepness.ts
   - daylight (today only): "Start by {time} to finish before sunset at {sunset}" from the usual time; after that time, "Starting now, you'd finish after sunset at {sunset}." Not shown after today's sunset.
   - Hints are hidden, with a note, when the forecast is more than 6 hours old.
 
+Alerts (M2 plan 5, 30 Nov 2026; rules in `packages/core/src/alerts.ts`):
+- **Stale:** a feed is stale 60 minutes after its last good fetch, or if it has never been fetched. A stale feed is said to be stale, with the time of its last good data; a feed never fetched says "We couldn't check {feed} yet" with the time we tried. A failed fetch keeps the last good data.
+- **Feeds fail rather than guess:** the worker fails a feed (keeping its last good copy) when RFS has no readable Last-Modified, ESA has no readable lastBuildDate, under a quarter of NPWS alerts name a park or walking track, or a feed's output doesn't fit the file's schema. One feed failing never stops the other two.
+- **Closed:** a trail shows "Closed" only when a current NPWS closure names the whole park, or the trail's own whole track.
+- **Matching a named track:** the alert's track name, normalised, equals the trail's name, and either the alert lists the trail's park or the track's point is within 5 km of the trail's bounding box. A track that is only part closed shows as "Part of this track is closed". An alert naming any other walking track within 5 km of the trail's bounding box is a park alert for the trail (never "Closed"), because NPWS often names only a track.
+- **No alerts:** said only when NPWS is up to date, online, and lists nothing for the park or nearby tracks: "NSW NPWS lists no alerts for this park or nearby tracks." A trail outside any park says "NSW NPWS lists no alerts for tracks near this trail." under the same conditions; when NPWS is stale or never read it says that instead.
+- **Other alerts:** any other current alert shows as a park alert. Order: current closures and bushfires, upcoming closures and bushfires, then current safety warnings, notices and park fire bans (shown last and quieter), then upcoming ones of those; so a closure never folds into "N more". "Closed" or "Part closed" heads the alert that causes it. Upcoming alerts show as "Coming up".
+- **Fire danger:** the worst rating across the trail's districts, for today's date in Sydney; "not in the latest data" if any one of them lacks today. ACT ratings and bans come from ESA, NSW from RFS. A border trail uses every district's feeds.
+- **NPWS text:** type, headline, times and a link only, until NPWS gives permission to republish more.
+- **Known limit:** times show in Sydney time. The 4 trails in the Far Western district (Broken Hill, 30 minutes behind) show times 30 minutes off.
+
 ### Source table
 
 | Layer | Source | Licence and terms | How we use it |
@@ -275,8 +286,8 @@ Trail page (M2 plan 4, 30 Nov 2026; constants in `packages/core/src/steepness.ts
 | Terrain, hillshade, 3D | [Mapterhorn](https://protomaps.com/blog/mapterhorn-terrain/) (Copernicus 30 m global plus finer national data) | Open; attribution to Mapterhorn and its sources | Self-hosted PMTiles extract for our regions; terrain-RGB for MapLibre 3D and elevation profiles |
 | Elevation for stats | Same terrain tiles, sampled on the server | As above | Elevation gain, loss and profile for every trail and recording |
 | Weather forecast | [Open-Meteo](https://open-meteo.com/en/pricing) | Data CC BY 4.0. Free API is non-commercial with fair use; paid plans and self-hosting are available | Cache per grid cell for an hour; move to a paid plan or self-host before launch traffic (see Costs) |
-| Fire danger and bans (NSW and ACT first) | [NSW RFS feeds](https://www.rfs.nsw.gov.au/news-and-media/stay-up-to-date/feeds), [ACT ESA](https://esa.act.gov.au/be-emergency-ready/fire-danger-ratings) | NSW feed is CC BY 3.0 AU | Poll every 30 minutes; show on trail page and on map. Each trail stores the districts its route runs through (`pnpm data:trails`): the feed defines every district as a list of councils, and the council boundaries come from OpenStreetMap (admin_level=6). The ACT is one area. Jervis Bay Territory isn't in the feed, so its trails have no district and show as not tracked |
-| Park closures and alerts | [NSW NPWS RSS feed](https://www.nationalparks.nsw.gov.au/safety/alerts-subscribe); other states to follow | Check terms; ask NPWS for permission to republish | Match alerts to parks and trails; show prominently |
+| Fire danger and bans (NSW and ACT first) | NSW: [RFS `fdrToban.xml`](https://www.rfs.nsw.gov.au/feeds/fdrToban.xml); ACT: [ESA `firedangerrating.xml`](https://esa.act.gov.au/feeds/firedangerrating.xml) (data.act.gov.au dataset 7zub-jyjj) | RFS feed is CC BY 3.0 AU; ESA feed is CC BY 4.0 | Poll every 30 minutes by the conditions worker (`apps/worker`, `WORKER_ROLES=conditions`, Railway cron); file at tiles.trailaroo.com/conditions/alerts.json, read by the app through its own `/conditions/alerts.json` (60-second cache), and the service worker keeps the last copy for offline. The RFS issue time comes from the HTTP Last-Modified header. ACT ratings and bans come from ESA, not RFS's copy. Shown on the trail page and as closure badges on Explore. Each trail stores the districts its route runs through (`pnpm data:trails`): the feed defines every district as a list of councils, and the council boundaries come from OpenStreetMap (admin_level=6). The ACT is one area. Jervis Bay Territory isn't in the feed, so its trails have no district and show as not tracked |
+| Park closures and alerts | NSW NPWS JSON, the feed NPWS's own alerts page uses: `https://api-prd.nswparks.cloud/api/v1/AlertsClosures/alerts/AD1E62CD-1182-456A-9397-EB08FF3EC793` (the [RSS feed](https://www.nationalparks.nsw.gov.au/safety/alerts-subscribe) looked frozen: its newest item was 20 Oct 2026); other states to follow | Site content CC BY 4.0, © State of NSW and DCCEEW. No published API terms: ask NPWS for permission to republish, and mention the JSON use | Poll every 30 minutes by the same worker and file as above. Match alerts to parks and trails (rules under Models in use); show prominently, headline only until NPWS permits more |
 | Park boundaries | [CAPAD 2024](https://data.gov.au/data/dataset/erin-collaborative-australian-protected-areas-database-capad-2024-terrestrial-/resource/34fa7e50-5aba-45bd-ab91-3c1a391e0087) (pipeline download: `https://fed.dcceew.gov.au/api/download/v1/items/ec356a872d8048459fe78fc80213dc70/geojson?layers=0`, 350 MB, saved to `.data/capad/capad-2024-terrestrial.geojson`) | CC BY 4.0 | Park names on trails, park pages and park stamps. Privately governed areas are left out so landholders are never named |
 | Place search | Built-in place list from OSM and CAPAD (`packages/core/data/places.json`, about 170 KB gzipped); [Photon](https://github.com/komoot/photon) (self-hosted) later | ODbL (OSM), CC BY 4.0 (CAPAD); Photon is Apache 2.0 | M2: towns and suburbs, parks, peaks, lakes, waterfalls and lookouts, searched in the browser; Photon when we go Australia-wide or global |
 | Routing for the route builder | [BRouter](https://wiki.openstreetmap.org/wiki/BRouter) (hiking, MTB, road, gravel and car profiles), self-hosted | Open source | Snap-to-trail routing, with freehand drawing if routing fails |
@@ -575,7 +586,7 @@ Each gate is a hands-on test on a real phone. The next phase starts only once th
 **M2 Explore and trail pages**
 
 - [ ] Place search ("Find cities, parks and peaks") through our own Photon index
-- [ ] Fire danger and park alerts polled every 30 minutes, matched to trails, always shown with source and time and never past expiry; a stalled feed shows as stale and raises an alert
+- [ ] Fire danger and park alerts polled every 30 minutes, matched to trails, always shown with source and time and never past expiry; a stalled feed shows as stale and raises an alert (built 30 Nov 2026, M2 plan 5; ticked once the maintainer has set up the Railway cron service, seen a few runs and seen the stale banner and the Sentry alert fire)
 - [ ] Every element in the Feature inventory for Explore and Trail page is present
 - [ ] Trail pages are server-rendered with correct titles, previews and structured data
 - [ ] Lighthouse 95+ on a mid-range Android over throttled 4G
@@ -637,6 +648,7 @@ Before launch, the goal is a few dollars a month (see Decisions > Running costs)
 | BRouter route planning (Australia) | Railway | $10 to $20 |
 | Map, terrain and photo files (tens of GB) | [Cloudflare R2](https://developers.cloudflare.com/r2/pricing/) behind Cloudflare's CDN; no egress fees | $0 to $10 |
 | Weather | [Open-Meteo](https://open-meteo.com/en/pricing) paid Standard plan (1M calls a month, commercial use allowed) or self-hosted | Price shown at checkout; self-hosting costs a small server |
+| Conditions worker (alerts and fire danger, every 30 minutes; added 30 Nov 2026) | Railway cron service | Well under $0.10: about 10 seconds of a small container every 30 minutes. R2 writes stay inside the free tier and Sentry is on its free plan |
 | Email (magic links, alerts) | Resend | Free tier at first |
 | Error tracking | Sentry | Free tier at first |
 
@@ -711,6 +723,12 @@ Your Raspberry Pi 3 B+ (1 GB RAM) runs one job: the conditions worker. The rest 
 | First-load budget unit (30 Nov 2026) | "200 KB" means 200 kB, which is 200,000 bytes of gzip transfer, measured the way the baseline doc says (Lighthouse, mobile) with the real MapLibre chunk subtracted. The earlier "195 KB" figures were KiB (1,024 bytes); main measured 200.8 kB before plan 4 started, so the trail page was already at the limit. |
 | Zod in the browser (30 Nov 2026) | Client code imports `@trailaroo/core/client`, which has no Zod and adds `zod/mini` for the few client-side boundaries; full Zod loads only in lazy chunks. A guard test (`packages/core/test/client-imports.test.ts`) enforces it. `zod/mini` costs about 23 kB gzip under Turbopack. Hand-written guards would save about 17 kB more but would break "Zod at every boundary", so `zod/mini` was chosen. |
 | Rain in the last 72 hours (30 Nov 2026) | Shown as "not known" when more than 6 of the 72 hours are missing, rather than a total that looks complete. |
+| Alerts feed: NPWS JSON (30 Nov 2026) | We read NPWS's JSON feed instead of the RSS one, because the RSS feed's newest item was 20 Oct 2026 and looked frozen. The maintainer approved this; the permission request to NPWS mentions the JSON use. |
+| Headline-only NPWS text (30 Nov 2026) | Until NPWS gives permission to republish, we show type, headline, times and a link back, not the full text. |
+| Park fire bans last (30 Nov 2026) | They are shown after every other alert, and quieter, because they say little about a particular trail. |
+| Missed-run alerting (30 Nov 2026) | A Sentry cron monitor (every plan includes one, so the free plan is enough). The worker creates it on its first check-in. |
+| Alerts file read through our server (30 Nov 2026) | The app fetches `/conditions/alerts.json` from its own server, not the CDN, so offline caching works and tests can stand in for the feed. 60-second cache. |
+| First-load JS after plan 5 (30 Nov 2026) | Trail page 197.7 kB (+6.0 kB, because the safety block sits above the fold and loads at once) and Explore 190.0 kB (+4.3 kB), both under 200 kB. Headroom left: 2.3 kB on trail pages, 10.0 kB on Explore. alerts.json is about 220 KB (44 KB gzipped) and is fetched after first paint, not part of first-load JS. See docs/perf/2026-11-28-m2-baseline.md. |
 | Steepest-stretch wording (30 Nov 2026) | The sentence says the trail "is up to" that grade, not "climbs", because the steepest stretch can be a descent. |
 
 **Still open (sensible defaults so building isn't blocked)**
