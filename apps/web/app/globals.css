@@ -96,6 +96,6 @@ html[data-seen-home] .newhere { display: none; }
 /* Photo carousel in the trail header: one slide per photo, count bottom right, credit bottom left. */
 .carousel .slides > .slide { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; }
 .carousel .slide > img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.carousel .step:disabled { opacity: 0.4; cursor: default; }
+.carousel .step[aria-disabled="true"] { opacity: 0.4; cursor: default; }
 .trail-cover.carousel .credit { z-index: 2; }
 .trail-cover .photo-count { left: auto; right: var(--space-3); bottom: var(--space-3); }

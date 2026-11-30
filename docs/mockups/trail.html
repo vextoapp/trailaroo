@@ -158,7 +158,7 @@
       <a class="btn" href="#getting-there"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pin"/></svg>Directions</a>
       <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-export"/></svg>Export GPX</button>
       <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-export"/></svg>Export KML</button>
-      <a class="btn" href="https://www.openstreetmap.org/relation/7654321"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-edit"/></svg>Suggest an edit</a>
+      <a class="btn" href="https://www.openstreetmap.org/edit?relation=7654321"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-edit"/></svg>Suggest an edit</a>
     </p>
 
     <details class="estimate">
@@ -357,7 +357,7 @@
     <section class="section prose" aria-labelledby="about-h">
       <h2 id="about-h">About this trail</h2>
       <p>A one-way walk of 8.2 km in Tidbinbilla Nature Reserve, climbing 520 m. Mostly dirt. The steepest stretch climbs at up to 14%, around 2.5 km along. It passes Mountain Creek, the granite tors and the summit lookout. The nearest town is Tharwa, 16 km away.</p>
-      <p class="byline">Written from map data. <a href="https://www.openstreetmap.org/relation/7654321">Suggest an edit on OpenStreetMap</a></p>
+      <p class="byline">Written from map data. <a href="https://www.openstreetmap.org/edit?relation=7654321">Suggest an edit on OpenStreetMap</a></p>
       <h3 id="getting-there">Getting there</h3>
       <p class="actions">
         <a class="btn" href="#"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-car"/></svg>Drive</a>
@@ -502,18 +502,12 @@
 
     <section class="section" aria-labelledby="near-h">
       <h2 id="near-h">Nearby trails</h2>
-      <ul class="rows">
-        <li><a class="row" href="trail.html"><span class="grow"><strong>Camel Back Fire Trail</strong><span class="meta">2 km away · 9.6 km</span></span><span class="difficulty" data-level="moderate"><svg aria-hidden="true"><use href="icons.svg#d-moderate"/></svg>Moderate</span></a></li>
-        <li><a class="row" href="trail.html"><span class="grow"><strong>Lyrebird trail</strong><span class="meta">3 km away · 2.2 km</span></span><span class="difficulty" data-level="easy"><svg aria-hidden="true"><use href="icons.svg#d-easy"/></svg>Easy</span></a></li>
-      </ul>
+      <div class="hscroll" id="near-cards"></div>
     </section>
 
     <section class="section" aria-labelledby="similar-h">
       <h2 id="similar-h">Similar trails</h2>
-      <ul class="rows">
-        <li><a class="row" href="trail.html"><span class="grow"><strong>Booroomba Rocks</strong><span class="meta">Similar length and climb · 7.4 km, 410 m climb</span></span><span class="difficulty" data-level="moderate"><svg aria-hidden="true"><use href="icons.svg#d-moderate"/></svg>Moderate</span></a></li>
-        <li><a class="row" href="trail.html"><span class="grow"><strong>Square Rock Lookout</strong><span class="meta">Similar length and climb · 8.6 km, 390 m climb</span></span><span class="difficulty" data-level="moderate"><svg aria-hidden="true"><use href="icons.svg#d-moderate"/></svg>Moderate</span></a></li>
-      </ul>
+      <div class="hscroll" id="similar-cards"></div>
     </section>
 
     <section class="section" aria-labelledby="src-h">
@@ -547,6 +541,10 @@
 </dialog>
 
 <script>
+  // Nearby and similar trails: the app's trail cards (drawn route or first photo), with the app's meta lines.
+  const relCard = (name, meta) => { const t = window.Dir.byName(name); return `<article class="pcard"><div class="cover drawn">${window.Dir.route(t)}</div><div><h3><a class="title-link" href="trail.html">${t.name}</a></h3><p class="meta num">${meta(t)}</p></div></article>`; };
+  document.getElementById("near-cards").innerHTML = [["Devils Gap Loop", "2 km"], ["Smokers Flat Loop", "6 km"]].map(([n, away]) => relCard(n, (t) => `${away} away · ${window.Dir.km(t)}`)).join("");
+  document.getElementById("similar-cards").innerHTML = ["Square Rock Lookout", "Bradleys Creek Walk"].map((n) => relCard(n, (t) => `${window.Dir.km(t)} · ${t.up} m climb`)).join("");
   window.Dir.fillPhotos();
   const hero = document.getElementById("hero"), heroCredit = document.getElementById("hero-credit");
   const showCredit = (i) => { heroCredit.innerHTML = window.Dir.credit(hero.querySelectorAll(".slides > img")[i].dataset.credit); };

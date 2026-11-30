@@ -29,9 +29,13 @@ export function PhotoCarousel({ photos, label, priority = false }: { photos: Pho
 
   const total = photos.length;
   const current = photos[index] ?? first;
+  const atStart = index === 0;
+  const atEnd = index === total - 1;
+  // aria-disabled, not disabled, at the ends: a disabled button would drop keyboard focus to the page.
   const go = (dir: -1 | 1) => {
     const el = slides.current;
-    if (el) el.scrollTo({ left: Math.min(total - 1, Math.max(0, index + dir)) * el.clientWidth });
+    if (!el || (dir < 0 && atStart) || (dir > 0 && atEnd)) return;
+    el.scrollTo({ left: (index + dir) * el.clientWidth });
   };
   // Swipes, buttons and keyboard scrolling all end up here, so the count and credit follow whatever moved the slides.
   const onScroll = () => {
@@ -43,7 +47,8 @@ export function PhotoCarousel({ photos, label, priority = false }: { photos: Pho
     <section className="trail-cover carousel" aria-roledescription="carousel" aria-label={t("photo.carousel", { trail: label })}>
       {/* Focusable so the arrow keys scroll the photos too. */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region needs keyboard access (WCAG 2.1.1) */}
-      <div className="slides" ref={slides} onScroll={onScroll} tabIndex={0}>
+      {/* biome-ignore lint/a11y/useSemanticElements: a named group so the focused scroller says what it holds; a fieldset is for form controls */}
+      <div className="slides" role="group" ref={slides} onScroll={onScroll} tabIndex={0} aria-label={t("photo.carousel", { trail: label })}>
         {photos.map((photo, i) => (
           // biome-ignore lint/a11y/useSemanticElements: the WAI-ARIA carousel pattern labels each slide as a group; a fieldset is for form controls
           <div key={photo.src} className="slide" role="group" aria-roledescription="slide" aria-label={t("photo.slide", { n: i + 1, total })}>
@@ -51,10 +56,10 @@ export function PhotoCarousel({ photos, label, priority = false }: { photos: Pho
           </div>
         ))}
       </div>
-      <button type="button" className="step" data-dir="-1" aria-label={t("photo.previous", { trail: label })} disabled={index === 0} onClick={() => go(-1)}>
+      <button type="button" className="step" data-dir="-1" aria-label={t("photo.previous", { trail: label })} aria-disabled={atStart} onClick={() => go(-1)}>
         <Icon id="i-chevron" small />
       </button>
-      <button type="button" className="step" data-dir="1" aria-label={t("photo.next", { trail: label })} disabled={index === total - 1} onClick={() => go(1)}>
+      <button type="button" className="step" data-dir="1" aria-label={t("photo.next", { trail: label })} aria-disabled={atEnd} onClick={() => go(1)}>
         <Icon id="i-chevron" small />
       </button>
       <PhotoCredit photo={current} />

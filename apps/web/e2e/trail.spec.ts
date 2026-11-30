@@ -75,6 +75,19 @@ test("share copies the link when Web Share is missing", async ({ page, context }
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`/trails/${FIXTURE_SLUG}`);
 });
 
+test("share says so when the link can't be copied", async ({ page }) => {
+  await page.addInitScript(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: removing a built-in for the test
+    delete (Navigator.prototype as any).share;
+    navigator.clipboard.writeText = () => Promise.reject(new Error("denied"));
+  });
+  await page.goto(fixtureUrl);
+  await expect(async () => {
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(page.getByText("Couldn't copy the link.")).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+});
+
 test("nearby and similar", async ({ page }) => {
   await page.goto(fixtureUrl);
   await expect(section(page, "Nearby trails")).toBeVisible();
@@ -99,7 +112,9 @@ test("a trail with little data still renders", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.locator("main")).not.toContainText("undefined");
   await expect(section(page, "Top sights")).toHaveCount(0);
-  await expect(section(page, "What it's like")).toHaveCount(0);
+  // No tags is "we don't know", so the section stays with just the untagged note.
+  await expect(section(page, "What it's like")).toContainText("Dogs, kid-friendly and wheelchair access aren't tagged for this trail, so we don't say either way.");
+  await expect(section(page, "What it's like").getByRole("listitem")).toHaveCount(0);
   if (!sparse?.stats) await expect(page.locator(".trail-stats")).toHaveCount(0);
 });
 
@@ -110,13 +125,27 @@ test("photo carousel", async ({ page }) => {
   const carousel = page.getByRole("region", { name: /^Photos of / });
   const count = carousel.locator(".photo-count");
   await expect(count).toHaveText(/^1 of \d+$/);
-  await expect(carousel.getByRole("button", { name: /^Previous photo of / })).toBeDisabled();
+  const previous = carousel.getByRole("button", { name: /^Previous photo of / });
+  await expect(previous).toHaveAttribute("aria-disabled", "true");
   const credit = await carousel.locator(".credit").textContent();
   await expect(async () => {
     await carousel.getByRole("button", { name: /^Next photo of / }).click();
     await expect(count).toHaveText(/^2 of \d+$/, { timeout: 1000 });
   }).toPass({ timeout: 10_000 });
   await expect(carousel.locator(".credit")).not.toHaveText(credit ?? "");
+  await expect(previous).toHaveAttribute("aria-disabled", "false");
+  // At the end, Next stays focused but does nothing.
+  const next = carousel.getByRole("button", { name: /^Next photo of / });
+  const total = Number((await count.textContent())?.match(/of (\d+)/)?.[1]);
+  for (let n = 3; n <= total; n++) {
+    await next.click();
+    await expect(count).toHaveText(`${n} of ${total}`);
+  }
+  await expect(next).toHaveAttribute("aria-disabled", "true");
+  await next.focus();
+  await next.press("Enter");
+  await expect(next).toBeFocused();
+  await expect(count).toHaveText(`${total} of ${total}`);
 });
 
 test("the trail page has no serious accessibility violations", async ({ page }) => {

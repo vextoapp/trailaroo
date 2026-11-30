@@ -73,7 +73,7 @@ export default async function TrailPage({ params }: Params) {
     name: trail.name,
     description: metaDescription(trail),
     url,
-    image: photos[0] ? [`${url}/cover.png`, photos[0].src] : `${url}/cover.png`,
+    image: [`${url}/cover.png`, ...photos.slice(0, 1).map((p) => p.src)],
     geo: { "@type": "GeoCoordinates", latitude: lat, longitude: lon },
     ...(trail.park && { containedInPlace: { "@type": "Park", name: trail.park } }),
   };
@@ -146,7 +146,7 @@ export default async function TrailPage({ params }: Params) {
             <p className="meta" style={{ marginTop: "var(--space-3)" }}>{t("trail.estimates")}</p>
           </section>
           {trail.sights && <Sights sights={trail.sights} />}
-          {trail.tags && <Tags tags={trail.tags} lengthM={trail.lengthM} />}
+          <Tags tags={trail.tags ?? []} lengthM={trail.lengthM} />
           {/* Weather at the trailhead (Task 10) goes here, between "What it's like" and "Nearby trails". */}
           <RelatedTrails trail={trail} />
           <section aria-labelledby="about-h" style={{ marginTop: "var(--space-7)" }}>

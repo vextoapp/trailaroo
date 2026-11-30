@@ -22,8 +22,8 @@ export function Sights({ sights }: { sights: Sight[] }) {
               <h3><a href={osmFeatureUrl(s.osm)}>{s.name}</a></h3>
               {s.description && <p>{s.description}</p>}
               <p className="meta num">{tt("trail.sightAt", { kind: tt(`trail.kind.${s.kind}`), at: formatDistance(s.atM) })}</p>
-              {s.description && s.wikidata && (
-                <p className="meta">{creditBefore}<a href={`https://www.wikidata.org/wiki/${s.wikidata}`}>Wikidata</a>{creditAfter}</p>
+              {s.description && (
+                <p className="meta">{creditBefore}{s.wikidata ? <a href={`https://www.wikidata.org/wiki/${s.wikidata}`}>Wikidata</a> : "Wikidata"}{creditAfter}</p>
               )}
             </div>
           </article>

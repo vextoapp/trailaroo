@@ -19,12 +19,18 @@ test("Trail pages are server-rendered with a title, link previews and JSON-LD", 
     expect(json).toBeDefined();
     const ld = JSON.parse(json ?? "{}");
     expect(ld["@type"]).toBe("TouristAttraction");
-    expect(ld).toMatchObject({ name: expect.any(String), description: expect.any(String), url: expect.stringContaining(`/trails/${slug}`), image: expect.stringContaining(`/trails/${slug}/cover.png`) });
+    expect(ld).toMatchObject({ name: expect.any(String), description: expect.any(String), url: expect.stringContaining(`/trails/${slug}`) });
+    // The cover image first, then the trail's first photo when it has one.
+    expect(Array.isArray(ld.image)).toBe(true);
+    expect(ld.image.length).toBeGreaterThanOrEqual(1);
+    expect(ld.image.length).toBeLessThanOrEqual(2);
+    const [cover] = ld.image;
+    expect(cover).toContain(`/trails/${slug}/cover.png`);
     if (park) expect(ld.containedInPlace).toEqual({ "@type": "Park", name: park });
     else expect(ld.containedInPlace).toBeUndefined();
 
-    expect(html).toContain(`property="og:image" content="${ld.image}"`); // one image URL for previews and JSON-LD
-    const img = await request.get(new URL(ld.image).pathname);
+    expect(html).toContain(`property="og:image" content="${cover}"`); // the same cover for previews and JSON-LD
+    const img = await request.get(new URL(cover).pathname);
     expect(img.status()).toBe(200);
     expect(img.headers()["content-type"]).toBe("image/png");
   }
