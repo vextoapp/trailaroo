@@ -41,8 +41,11 @@ test("The offline page reloads into the real page once the connection is back", 
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   const unvisited = await page.locator(".pcard .title-link").last().getAttribute("href");
   await context.setOffline(true);
-  await page.evaluate((href) => location.assign(href), unvisited ?? "/");
-  await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
+  // Right after going offline Chrome sometimes cancels the navigation itself, so tap again until it lands.
+  await expect(async () => {
+    await page.evaluate((href) => location.assign(href), unvisited ?? "/").catch(() => {});
+    await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
   await context.setOffline(false);
   await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("You're offline");
 });
