@@ -165,7 +165,7 @@ Plan 1 drew the main states. This task adds what the real feeds need.
 
 **Files:**
 - Create: `apps/worker/src/main.ts`, `apps/worker/src/conditions.ts`, `apps/worker/src/publish.ts`, `apps/worker/src/monitor.ts`, `apps/worker/test/conditions.test.ts`, `apps/worker/Dockerfile`, `apps/worker/railway.json`, `apps/worker/README.md`
-- Modify: `.env.example`, `turbo.json` (worker `dist/**` output), root `package.json` (`worker:conditions` script: `pnpm --filter @trailaroo/worker build && node apps/worker/dist/main.js`)
+- Modify: `.env.example`, `turbo.json` (worker `dist/**` output), root `package.json` (`worker:conditions` script: `pnpm --filter @trailaroo/worker build && WORKER_ROLES=conditions node apps/worker/dist/main.js`)
 
 **Interfaces:**
 - Consumes: Task 3 parsers, `alertsFileSchema`.
@@ -177,7 +177,7 @@ Plan 1 drew the main states. This task adds what the real feeds need.
   - `main.ts`: reads `WORKER_ROLES` (comma list; runs `conditions` when listed, exits 0 with a log when not); wraps the run in a Sentry cron check-in (`monitorSlug: "conditions"`, `monitorConfig: { schedule: { type: "crontab", value: "*/30 * * * *" }, checkinMargin: 10, maxRuntime: 5, timezone: "Australia/Sydney" }`), status `error` when any feed failed or the write failed; exits non-zero only when the write failed.
 - [ ] **Step 1: Failing tests** with a fake `fetchFeed` and `filePublisher` in a temp dir: first run, all good → three feeds `ok`, `lastGoodAt` = now. Second run with RFS throwing → `carries over the last good feed on failure` (RFS districts unchanged, `ok: false`, `lastGoodAt` from run one, `error: "HTTP 503"`), `report` called once with `rfs`. First-ever run with NPWS failing → `npws` has no `lastGoodAt` and `parkAlerts: []`. A previous file that fails the schema is ignored (treated as no previous file).
 - [ ] **Step 2:** Run. Expected: FAIL. **Step 3:** Implement.
-- [ ] **Step 4:** Tests pass. Then a live local run: `WORKER_ROLES=conditions pnpm worker:conditions`, with `/usr/bin/time -l` on macOS. Expected: `.data/conditions/alerts.json` written, valid, under 150 KB; maximum resident set size under 300 MB (record the figure in the README and PR).
+- [ ] **Step 4:** Tests pass. Then a live local run: `pnpm worker:conditions`, with `/usr/bin/time -l` on macOS. Expected: `.data/conditions/alerts.json` written, valid, under 150 KB; maximum resident set size under 300 MB (record the figure in the README and PR).
 - [ ] **Step 5: Container.** `Dockerfile`: `node:24-alpine`, pnpm deploy of the worker only, `CMD ["node","dist/main.js"]`, `ENV WORKER_ROLES=conditions`. `railway.json`: Dockerfile build, `cronSchedule: "*/30 * * * *"`, `restartPolicyType: "NEVER"`. Check: `docker build --platform linux/arm64 -f apps/worker/Dockerfile .` and `--platform linux/amd64` both succeed (skip with a note if Docker isn't installed).
 - [ ] **Step 6:** `.env.example`: `WORKER_ROLES`, the four `R2_*`, `SENTRY_DSN`, each with a one-line comment; `ALERTS_URL` for the web (Task 5). README: what it does, how to run locally, variables, memory figure, how the M3 `apiPublisher` will slot in.
 - [ ] **Step 7:** Commit: `feat(worker): conditions run with last-good carry-over, R2 publisher and Sentry cron check-in`.

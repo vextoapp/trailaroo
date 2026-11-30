@@ -13,7 +13,7 @@ The three feeds are fetched in parallel. If one fails, the file keeps that feed'
 ## Run it locally
 
 ```sh
-WORKER_ROLES=conditions pnpm worker:conditions
+pnpm worker:conditions
 ```
 
 With no R2 variables set this calls the three real public feeds (3 requests) and writes `.data/conditions/alerts.json`.

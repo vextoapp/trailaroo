@@ -155,6 +155,14 @@ describe("parseNpws", () => {
     const venue = { Locations: [{ Type: "EventVenue", PrimaryIdentity: "", Name: null }] };
     expect(parseNpws({ Alerts: [venue, structuredClone(npws.Alerts[1])] })).toHaveLength(1);
   });
+  it("rejects an impossible calendar date rather than rolling it over", () => {
+    for (const when of ["2026-02-30T00:00:00", "2026-04-31T10:00:00Z", "2026-11-30T24:30:00", "2026-11-30T10:60:00"]) {
+      const bad = { ...(structuredClone(npws.Alerts[1]) as object), AlertDateTimes: [{ StartDateTimeUtc: when }] };
+      expect(() => parseNpws({ Alerts: [bad] })).toThrow(when);
+    }
+    const leap = { ...(structuredClone(npws.Alerts[1]) as object), AlertDateTimes: [{ StartDateTimeUtc: "2028-02-29T00:00:00.1234567" }] };
+    expect(parseNpws({ Alerts: [leap] })[0]?.windows).toEqual([{ from: "2028-02-29T00:00:00.123Z" }]);
+  });
   it("rejects an unreadable date", () => {
     const bad = { ...(structuredClone(npws.Alerts[1]) as object), AlertDateTimes: [{ StartDateTimeUtc: "soon" }] };
     expect(() => parseNpws({ Alerts: [bad] })).toThrow(/soon/);
@@ -178,8 +186,8 @@ describe("fetchFeed", () => {
     stub(new Response("no", { status: 503 }));
     await expect(fetchFeed("https://example.test/f", { timeoutMs: 1000 })).rejects.toThrow("HTTP 503");
   });
-  it("rejects an html page", async () => {
-    stub(new Response(HTML, { headers: { "content-type": "text/html; charset=utf-8" } }));
-    await expect(fetchFeed("https://example.test/f", { timeoutMs: 1000 })).rejects.toThrow(/HTML/);
+  it("passes any body on, whatever its Content-Type: the parsers reject an HTML page", async () => {
+    stub(new Response("<x/>", { headers: { "content-type": "text/html; charset=utf-8" } }));
+    await expect(fetchFeed("https://example.test/f", { timeoutMs: 1000 })).resolves.toEqual({ text: "<x/>", lastModified: null });
   });
 });

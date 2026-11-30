@@ -22,7 +22,7 @@
     "data:tiles": "tsx infra/pipelines/tiles.ts",
     "data:check": "tsx infra/pipelines/reference-check.ts",
     "data:photos": "tsx infra/pipelines/trail-photos.ts",
-    "worker:conditions": "pnpm --filter @trailaroo/worker build && node apps/worker/dist/main.js"
+    "worker:conditions": "pnpm --filter @trailaroo/worker build && WORKER_ROLES=conditions node apps/worker/dist/main.js"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
