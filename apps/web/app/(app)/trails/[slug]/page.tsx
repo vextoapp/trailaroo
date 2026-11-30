@@ -4,6 +4,7 @@ import { placeFileSchema } from "@trailaroo/core/places";
 import { tt } from "@trailaroo/core/trail-i18n";
 import { describeTrail, nearestTown, routeInWords } from "@trailaroo/core/trail-text";
 import { getTrail, getTrailPhotos, importedAt, trailFacts, trails } from "@trailaroo/core/trails";
+import { cellOf } from "@trailaroo/core/weather";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -16,6 +17,7 @@ import { PhotoCarousel } from "@/components/photo-carousel";
 import { PreviewBanner } from "@/components/preview-banner";
 import { RememberViewed } from "@/components/remember-viewed";
 import { ShareButton } from "@/components/share-button";
+import { LazyWeather } from "@/components/trail/lazy-weather";
 import { RelatedTrails } from "@/components/trail/related";
 import { Sights } from "@/components/trail/sights";
 import { SurfaceBreakdown } from "@/components/trail/surface-breakdown";
@@ -70,6 +72,8 @@ export default async function TrailPage({ params }: Params) {
   const routeUrl = `/trails/${trail.slug}/route`;
   const place = trail.park ?? trail.operator ?? trail.network;
   const facts = trailFacts(trail);
+  /** Open to the wind: tagged for views, or passing a peak or viewpoint (lowers the wind threshold). */
+  const exposed = !!(trail.tags?.some((tag) => tag.tag === "views") || trail.sights?.some((s) => s.kind === "peak" || s.kind === "viewpoint"));
   const length = formatDistance(trail.lengthM);
   const photos = getTrailPhotos(trail.osmId).map(asPhoto);
   const hasWikidata = trail.sights?.some((s) => s.description);
@@ -182,7 +186,10 @@ export default async function TrailPage({ params }: Params) {
           </section>
           {trail.sights && <Sights sights={trail.sights} />}
           <Tags tags={trail.tags ?? []} lengthM={trail.lengthM} />
-          {/* Weather at the trailhead (Task 10) goes here, between "What it's like" and "Nearby trails". */}
+          <section className="section" aria-labelledby="wx-h">
+            <h2 id="wx-h">{tt("weather.heading")}</h2>
+            <LazyWeather cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} />
+          </section>
           <RelatedTrails trail={trail} />
           <section aria-labelledby="about-h" style={{ marginTop: "var(--space-7)" }}>
             <h2 id="about-h">{t("trail.aboutData")}</h2>

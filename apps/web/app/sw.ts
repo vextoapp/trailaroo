@@ -2,7 +2,7 @@
 /// <reference lib="webworker" />
 import { defaultCache } from "@serwist/turbopack/worker";
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
-import { NetworkOnly, Serwist } from "serwist";
+import { ExpirationPlugin, NetworkFirst, NetworkOnly, Serwist } from "serwist";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -19,6 +19,15 @@ const serwist = new Serwist({
   runtimeCaching: [
     // Map tiles are read with range requests, which don't cache cleanly. Offline maps arrive in M5.
     { matcher: ({ url }) => url.pathname.endsWith(".pmtiles"), handler: new NetworkOnly() },
+    // The trailhead forecast: fresh when online, the last copy offline (the panel shows its age and hides old hints).
+    {
+      matcher: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/weather/"),
+      handler: new NetworkFirst({
+        cacheName: "weather",
+        networkTimeoutSeconds: 5,
+        plugins: [new ExpirationPlugin({ maxEntries: 50, maxAgeSeconds: 7 * 24 * 60 * 60 })],
+      }),
+    },
     ...defaultCache,
   ],
   fallbacks: {

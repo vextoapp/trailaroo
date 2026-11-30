@@ -13,6 +13,7 @@
     "./exports": "./src/exports.ts",
     "./weather": "./src/weather.ts",
     "./weather-cache": "./src/weather-cache.ts",
+    "./conditions": "./src/conditions.ts",
     "./data/places.json": "./data/places.json"
   },
   "scripts": {

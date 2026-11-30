@@ -119,3 +119,19 @@ html[data-seen-home] .newhere { display: none; }
 .route-words .steps { margin: 0 0 var(--space-3); padding-left: 1.4em; font-size: var(--step--1); display: grid; gap: var(--space-2); }
 .surface-card { padding: var(--space-4); }
 .trail .surface-card h3 { font-size: var(--step-0); margin-bottom: var(--space-2); }
+/* Weather at the trailhead and its computed conditions (mirror trail.html). The slot reserves about the panel's
+   height before it loads, so the sections below don't move when it arrives. */
+.trail { --weather-height: 21rem; }
+@media (min-width: 720px) { .trail { --weather-height: 17.5rem; } }
+.trail .weather { display: grid; gap: var(--space-3); }
+.days { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); text-align: center; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+.days > li { display: grid; gap: 2px; justify-items: center; padding: var(--space-2) 0; border-radius: var(--radius-s); }
+.days > li:first-child { background: var(--surface-2); }
+.days .icon { width: 22px; height: 22px; color: var(--text-muted); }
+.wx-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font-size: var(--step--1); }
+.wx-facts > span { display: inline-flex; gap: 6px; align-items: center; }
+.hours { overflow-x: auto; }
+.hours table { border-collapse: collapse; width: 100%; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+.hours th, .hours td { text-align: left; padding: 6px var(--space-2); border-bottom: 1px solid var(--divider); white-space: nowrap; }
+.wx-conditions { display: grid; gap: var(--space-2); }
+.trail .wx-conditions h3 { font-size: var(--step-0); }

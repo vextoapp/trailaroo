@@ -220,3 +220,75 @@ test("the trail page has no serious accessibility violations", async ({ page }) 
   await page.goto(fixtureUrl);
   expect(await seriousViolations(page)).toEqual([]);
 });
+
+const weather = (page: Page) => section(page, "Weather at the trailhead");
+/** The panel loads when it nears the viewport, so scroll to its heading. */
+const scrollToWeather = (page: Page) => page.getByRole("heading", { name: "Weather at the trailhead", exact: true }).scrollIntoViewIfNeeded();
+
+test("weather loads when scrolled to", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.startsWith("/weather/")) asked.push(r.url());
+  });
+  await page.goto(fixtureUrl);
+  await page.waitForLoadState("load");
+  await page.waitForTimeout(500);
+  expect(asked).toEqual([]);
+
+  await scrollToWeather(page);
+  const w = weather(page);
+  await expect(w.getByRole("list", { name: "Forecast for the next 7 days" }).getByRole("listitem")).toHaveCount(7);
+  for (const text of [/^UV \d+, [a-z ]+$/, /^Wind \d+ km\/h (N|NE|E|SE|S|SW|W|NW)$/, /^Rain chance \d+%$/, /^Rain in the last 72 hours: \d+(\.\d)? mm$/, /^Sunrise \d+:\d\d am, sunset \d+:\d\d pm$/]) {
+    await expect(w.getByText(text)).toBeVisible();
+  }
+  await expect(w).toContainText(/Open-Meteo, CC BY 4\.0, updated \d+:\d\d [ap]m/);
+  await w.getByText("Hour by hour", { exact: true }).click();
+  await expect(w.getByRole("table", { name: "Weather hour by hour for the next 24 hours" })).toBeVisible();
+  expect(asked).toHaveLength(1);
+});
+
+test("computed conditions say why", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  await scrollToWeather(page);
+  const wet = weather(page).getByRole("note").filter({ hasText: "Likely wet underfoot." });
+  await expect(wet).toContainText("Computed");
+  await expect(wet).toContainText(/Because \d+(\.\d)? mm of rain fell in the last 72 hours\. Open-Meteo, \d+:\d\d [ap]m/);
+});
+
+test.describe(() => {
+  // page.route can't see requests the service worker answers, so the simulated failure only works without it.
+  test.use({ serviceWorkers: "block" });
+  test("weather failure", async ({ page }) => {
+    await page.route("**/weather/**", (r) => r.fulfill({ status: 502, contentType: "application/json", body: '{"error":"unavailable"}' }));
+    await page.goto(fixtureUrl);
+    await scrollToWeather(page);
+    await expect(weather(page)).toContainText("Weather isn't available right now. Try again later.");
+    await expect(weather(page)).not.toContainText("Rain in the last 72 hours");
+    await expect(section(page, "About this trail")).toContainText("A one-way walk of 1.7 km");
+    await expect(section(page, "Nearby trails")).toBeVisible();
+    await expect(section(page, "About this data")).toBeVisible();
+  });
+});
+
+test("no third-party calls", async ({ page }) => {
+  const external: string[] = [];
+  page.on("request", (r) => {
+    const url = new URL(r.url());
+    // Our app, and our CDN for map tiles and photos.
+    const ours = url.hostname === "localhost" || url.hostname === "tiles.trailaroo.com";
+    if (url.protocol.startsWith("http") && !ours) external.push(r.url());
+  });
+  await page.goto(fixtureUrl);
+  await scrollToWeather(page);
+  await expect(weather(page)).toContainText("Rain in the last 72 hours");
+  await page.getByRole("heading", { name: "About this data", exact: true }).scrollIntoViewIfNeeded();
+  expect(external).toEqual([]);
+});
+
+test("the weather panel has no serious accessibility violations", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  await scrollToWeather(page);
+  await weather(page).getByText("Hour by hour", { exact: true }).click();
+  await expect(weather(page).getByRole("table")).toBeVisible();
+  expect(await seriousViolations(page)).toEqual([]);
+});

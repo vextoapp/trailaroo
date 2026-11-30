@@ -1,0 +1,145 @@
+"use client";
+/**
+ * LAZY ONLY: load this with next/dynamic (see lazy-weather.tsx), never a static import. It brings the trail-page
+ * catalogue and full Zod, which must stay out of first-load JS; the client import guard test allows it for that reason.
+ */
+import { forecastView, formatAgo, formatFetched, formatHour, formatMm, formatTime, type Hint, hints, uvText, weekday, windFrom } from "@trailaroo/core/conditions";
+import { tt } from "@trailaroo/core/trail-i18n";
+import { type Forecast, forecastSchema, type Sky } from "@trailaroo/core/weather";
+import { useCallback, useEffect, useState } from "react";
+import { Icon } from "../icon";
+
+export type WeatherPanelProps = { cell: string; exposed: boolean; timeS?: number };
+
+type State = { status: "loading" } | { status: "error" } | { status: "ok"; forecast: Forecast; now: number };
+
+const SKY_ICON: Record<Sky, string> = { clear: "i-sun", partly: "i-cloud", cloudy: "i-cloud", fog: "i-cloud", drizzle: "i-rain", rain: "i-rain", storm: "i-rain", snow: "i-cloud" };
+const HINT_ICON: Record<Hint["kind"], string> = { wet: "i-rain", heat: "i-sun", wind: "i-wind", daylight: "i-sunset" };
+const deg = (c: number) => `${Math.round(c)}°`;
+const wind = (speed: number, dir: number) => tt("weather.windSpeed", { speed: Math.round(speed), dir: windFrom(dir) });
+
+function SkyIcon({ sky, small = false }: { sky: Sky; small?: boolean }) {
+  return <><Icon id={SKY_ICON[sky]} small={small} /><span className="visually-hidden">{tt(`weather.sky.${sky}`)}</span></>;
+}
+
+function Note({ icon, children }: { icon: string; children: string }) {
+  return <div className="notice" data-severity="warning" role="note"><Icon id={icon} /><div>{children}</div></div>;
+}
+
+/** The trailhead forecast from our /weather/<cell> route (kept by the service worker for offline), and its computed conditions. */
+export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps) {
+  const [state, setState] = useState<State>({ status: "loading" });
+  const [online, setOnline] = useState(true);
+
+  const load = useCallback((signal?: AbortSignal) => {
+    fetch(`/weather/${cell}`, { signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`weather ${r.status}`))))
+      .then((body: unknown) => setState({ status: "ok", forecast: forecastSchema.parse(body), now: Date.now() / 1000 }))
+      .catch(() => {
+        if (!signal?.aborted) setState((s) => (s.status === "ok" ? s : { status: "error" }));
+      });
+  }, [cell]);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    load(ctrl.signal);
+    // A tab left open comes back to a fresh forecast, so past hours and old hints don't linger.
+    const onShow = () => document.visibilityState === "visible" && load(ctrl.signal);
+    document.addEventListener("visibilitychange", onShow);
+    return () => {
+      ctrl.abort();
+      document.removeEventListener("visibilitychange", onShow);
+    };
+  }, [load]);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+
+  if (state.status === "loading") return <p className="meta" role="status">{tt("weather.loading")}</p>;
+  if (state.status === "error") {
+    return <div className="weather"><p className="meta">{tt("weather.source")}</p><Note icon="i-cloud">{tt("weather.error")}</Note></div>;
+  }
+
+  const { forecast: f, now } = state;
+  const tz = f.timezone;
+  const view = forecastView(f, now);
+  const today = view.days[0];
+  const computed = hints(f, { exposed, timeS }, now);
+  const fetched = formatFetched(f.fetchedAt, now, tz);
+  const source = tt("conditions.source", { time: formatTime(f.fetchedAt, tz) });
+
+  return (
+    <div className="weather">
+      <p className="meta">{tt("weather.source")}{tt("weather.updated", { when: fetched })}</p>
+      {!online && <Note icon="i-cloud-off">{tt("weather.offline", { ago: formatAgo(view.ageS) })}</Note>}
+      {view.old && <Note icon="i-cloud">{tt("weather.old", { when: fetched })}</Note>}
+      <div className="card card-pad weather">
+        <ul className="days" aria-label={tt("weather.days")}>
+          {view.days.map((d, i) => (
+            <li key={d.date}>
+              <strong>{i === 0 ? tt("weather.today") : weekday(d.date, true)}</strong>
+              <SkyIcon sky={d.sky} />
+              <span><span className="visually-hidden">{tt("weather.high")} </span>{deg(d.maxC)}</span>
+              <span className="meta"><span className="visually-hidden">{tt("weather.low")} </span>{deg(d.minC)}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="wx-facts">
+          {today && <span><Icon id="i-sun" small />{uvText(today.uv)}</span>}
+          {today && <span><Icon id="i-wind" small />{tt("weather.wind", { wind: wind(today.windKmh, today.windDir) })}</span>}
+          {today && <span><Icon id="i-rain" small />{tt("weather.rainChance", { percent: Math.round(today.rainChance) })}</span>}
+          <span><Icon id="i-rain" small />{f.rain72hMm === null ? tt("weather.rain72hUnknown") : tt("weather.rain72h", { mm: formatMm(f.rain72hMm) })}</span>
+          {today && <span><Icon id="i-sunset" small />{tt("weather.sun", { sunrise: formatTime(today.sunrise, tz), sunset: formatTime(today.sunset, tz) })}</span>}
+        </p>
+        <details className="text-version">
+          <summary>{tt("weather.hourByHour")}</summary>
+          <div className="hours">
+            <table>
+              <caption className="visually-hidden">{tt("weather.hours.caption")}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">{tt("weather.hours.time")}</th>
+                  <th scope="col"><span className="visually-hidden">{tt("weather.hours.sky")}</span></th>
+                  <th scope="col">{tt("weather.hours.temp")}</th>
+                  <th scope="col">{tt("weather.hours.rain")}</th>
+                  <th scope="col">{tt("weather.hours.wind")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {view.hours.slice(0, 24).map((h) => (
+                  <tr key={h.t}>
+                    <td>{formatHour(h.t, tz)}</td>
+                    <td><SkyIcon sky={h.sky} small /></td>
+                    <td>{deg(h.tempC)}</td>
+                    <td>{Math.round(h.rainChance)}%</td>
+                    <td>{wind(h.windKmh, h.windDir)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+      {computed.length > 0 && (
+        <div className="wx-conditions">
+          <h3>{tt("conditions.heading")}</h3>
+          {computed.map((h) => (
+            <div key={h.kind} className="notice" data-severity="warning" role="note">
+              <Icon id={HINT_ICON[h.kind]} />
+              <div><span className="computed">{tt("conditions.computed")}</span><strong>{h.text}</strong></div>
+              <p className="src">{h.because} {source}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

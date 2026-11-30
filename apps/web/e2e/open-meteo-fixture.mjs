@@ -1,5 +1,5 @@
-// Stand-in for api.open-meteo.com in e2e: serves the core test fixture with its times shifted so the fixture's
-// "today" (30 Nov 2026) is the real today in Australia/Sydney, and counts the forecast requests it answers:
+// Stand-in for api.open-meteo.com in e2e: serves the core test fixture, plus rain yesterday, with its times shifted so
+// the fixture's "today" (30 Nov 2026) is the real today in Australia/Sydney, and counts the forecast requests it answers:
 // GET /count for all of them, GET /count?cell=<id> for one weather cell.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -8,6 +8,12 @@ const PORT = 3199;
 const ZONE = "Australia/Sydney";
 const body = JSON.parse(readFileSync(new URL("../../../packages/core/test/fixtures/open-meteo.json", import.meta.url), "utf8"));
 const FIXTURE_TODAY = body.daily.time[3]; // epoch seconds of 30 Nov 2026 00:00 in Sydney
+// A wet day yesterday, 1 mm an hour from 6 am to 5 pm, so the app's "Likely wet underfoot." (10 mm or more in the
+// 72 hours before the fetch) shows at any time of day. Yesterday always lies wholly inside that window.
+body.hourly.precipitation = body.hourly.precipitation.map((mm, i) => {
+  const hour = (body.hourly.time[i] - FIXTURE_TODAY) / 3600;
+  return hour >= -24 + 6 && hour <= -24 + 17 ? 1 : mm;
+});
 
 /** Epoch seconds of today's local midnight in `ZONE`. */
 function todayMidnight() {

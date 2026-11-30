@@ -10,12 +10,19 @@ import { describe, expect, it } from "vitest";
  */
 const WEB = join(import.meta.dirname, "../../../apps/web");
 const CORE_SRC = join(import.meta.dirname, "../src");
-const SERVER_ONLY = ["@trailaroo/core", "@trailaroo/core/trail-i18n", "@trailaroo/core/trail-text", "@trailaroo/core/related", "@trailaroo/core/exports", "@trailaroo/core/weather", "@trailaroo/core/weather-cache"];
+const SERVER_ONLY = ["@trailaroo/core", "@trailaroo/core/trail-i18n", "@trailaroo/core/trail-text", "@trailaroo/core/related", "@trailaroo/core/exports", "@trailaroo/core/weather", "@trailaroo/core/weather-cache", "@trailaroo/core/conditions"];
 /** Full Zod and every subpath of it; only zod/mini is cheap enough for client code. */
 const isFullZod = (spec: string) => spec === "zod" || (spec.startsWith("zod/") && spec !== "zod/mini");
 const isBanned = (spec: string) => SERVER_ONLY.includes(spec) || isFullZod(spec);
 /** Non-code files that relative imports may point at, which the walk does not read. */
 const ASSETS = /\.(json|css|png|jpe?g|svg|webp|ico)$/;
+
+/**
+ * Client components that are only ever loaded lazily (next/dynamic or `import()`), so they never reach first-load JS
+ * and may use server-only modules. The weather panel needs the trail-page catalogue and the forecast schema.
+ * The "client code" tests check that nothing imports these statically.
+ */
+const LAZY_ONLY = ["components/trail/weather-panel.tsx"];
 
 type Files = Map<string, string>;
 
@@ -103,9 +110,18 @@ describe("client code", () => {
   const web = load(WEB);
   const clients = [...web].filter(([, code]) => /^\s*["']use client["']/.test(code)).map(([f]) => f);
   it("finds the client components", () => expect(clients.length).toBeGreaterThan(10));
-  for (const file of clients) {
+  const lazyOnly = LAZY_ONLY.map((f) => join(WEB, f));
+  for (const file of clients.filter((f) => !lazyOnly.includes(f))) {
     it(`${file.slice(WEB.length + 1)} reaches no full Zod or server-only core module`, () => {
       expect(problems([file], web, isBanned, WEB)).toEqual([]);
+    });
+  }
+  for (const lazy of lazyOnly) {
+    const name = lazy.slice(WEB.length + 1);
+    it(`${name} is a client component`, () => expect(clients).toContain(lazy));
+    it(`${name} is never imported statically, only with import() or next/dynamic`, () => {
+      const importers = [...web.keys()].filter((f) => staticImports(web.get(f) ?? "").some((s) => resolveSpecifier(f, s, web, WEB) === lazy));
+      expect(importers).toEqual([]);
     });
   }
   it("reaches the helper modules the components import", () => {
