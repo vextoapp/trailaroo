@@ -10,7 +10,12 @@ import { describe, expect, it } from "vitest";
  */
 const WEB = join(import.meta.dirname, "../../../apps/web");
 const CORE_SRC = join(import.meta.dirname, "../src");
-const BANNED = ["@trailaroo/core", "@trailaroo/core/trail-i18n", "@trailaroo/core/trail-text", "@trailaroo/core/related", "@trailaroo/core/exports", "zod"];
+const SERVER_ONLY = ["@trailaroo/core", "@trailaroo/core/trail-i18n", "@trailaroo/core/trail-text", "@trailaroo/core/related", "@trailaroo/core/exports"];
+/** Full Zod and every subpath of it; only zod/mini is cheap enough for client code. */
+const isFullZod = (spec: string) => spec === "zod" || (spec.startsWith("zod/") && spec !== "zod/mini");
+const isBanned = (spec: string) => SERVER_ONLY.includes(spec) || isFullZod(spec);
+/** Non-code files that relative imports may point at, which the walk does not read. */
+const ASSETS = /\.(json|css|png|jpe?g|svg|webp|ico)$/;
 
 type Files = Map<string, string>;
 
@@ -28,17 +33,22 @@ function resolveSpecifier(from: string, spec: string, files: Files, alias?: stri
   return [base, ...[".ts", ".tsx"].map((e) => base + e), ...[".ts", ".tsx"].map((e) => join(base, `index${e}`))].find((p) => files.has(p));
 }
 
-/** Every banned import found in the files reachable from `entries`, as "file: specifier". */
-function bannedReached(entries: string[], files: Files, banned: string[], alias?: string): string[] {
+/**
+ * Every banned import found in the files reachable from `entries`, as "file: specifier", plus every relative or "@/"
+ * import that could not be resolved ("unresolved file: specifier"), so a typo cannot hide a subtree from the check.
+ */
+function problems(entries: string[], files: Files, banned: (spec: string) => boolean, alias?: string): string[] {
   const seen = new Set<string>();
   const found: string[] = [];
   const visit = (file: string) => {
     if (seen.has(file)) return;
     seen.add(file);
     for (const spec of staticImports(files.get(file) ?? "")) {
-      if (banned.includes(spec)) found.push(`${file}: ${spec}`);
+      if (banned(spec)) found.push(`${file}: ${spec}`);
+      const local = spec.startsWith(".") || spec.startsWith("@/");
       const next = resolveSpecifier(file, spec, files, alias);
       if (next) visit(next);
+      else if (local && !ASSETS.test(spec)) found.push(`unresolved ${file}: ${spec}`);
     }
   };
   for (const e of entries) visit(e);
@@ -62,14 +72,30 @@ describe("the import check itself", () => {
     ["/w/lib/c.ts", 'export * from "@trailaroo/core";\nimport * as m from "zod/mini";'],
   ]);
   it("follows relative imports and re-exports into files without the directive", () => {
-    expect(bannedReached(["/w/a.tsx"], files, BANNED)).toEqual(["/w/lib/b.ts: zod", "/w/lib/c.ts: @trailaroo/core"]);
+    expect(problems(["/w/a.tsx"], files, isBanned)).toEqual(["/w/lib/b.ts: zod", "/w/lib/c.ts: @trailaroo/core"]);
   });
   it("follows the @/ alias", () => {
     const aliased: Files = new Map([["/w/a.tsx", 'import "@/lib/b";'], ["/w/lib/b.ts", 'import { z } from "zod";']]);
-    expect(bannedReached(["/w/a.tsx"], aliased, BANNED, "/w")).toEqual(["/w/lib/b.ts: zod"]);
+    expect(problems(["/w/a.tsx"], aliased, isBanned, "/w")).toEqual(["/w/lib/b.ts: zod"]);
+  });
+  it("fails on an import it cannot resolve, but not on assets", () => {
+    const dangling: Files = new Map([["/w/a.tsx", 'import "./lib/typo";\nimport d from "./data.json";\nimport "./x.css";']]);
+    expect(problems(["/w/a.tsx"], dangling, isBanned)).toEqual(["unresolved /w/a.tsx: ./lib/typo"]);
+  });
+  it("bans every full-Zod subpath but not zod/mini", () => {
+    for (const spec of ["zod", "zod/v4", "zod/v4/core", "zod/locales"]) expect(isBanned(spec)).toBe(true);
+    expect(isBanned("zod/mini")).toBe(false);
+  });
+  it("finds full Zod planted in a client.ts-style re-export chain", () => {
+    const chain: Files = new Map([
+      ["/c/client.ts", 'export * from "./a";'],
+      ["/c/a.ts", 'export * from "./b";'],
+      ["/c/b.ts", 'import { z } from "zod";'],
+    ]);
+    expect(problems(["/c/client.ts"], chain, isFullZod)).toEqual(["/c/b.ts: zod"]);
   });
   it("ignores type imports, dynamic imports and zod/mini", () => {
-    expect(bannedReached(["/w/lib/b.ts"], new Map([["/w/lib/b.ts", files.get("/w/lib/b.ts")?.replace('import { z } from "zod";\n', "") ?? ""]]), BANNED)).toEqual([]);
+    expect(problems(["/w/lib/b.ts"], new Map([["/w/lib/b.ts", files.get("/w/lib/b.ts")?.replace('import { z } from "zod";\n', "") ?? ""]]), isBanned)).toEqual([]);
   });
 });
 
@@ -79,7 +105,7 @@ describe("client code", () => {
   it("finds the client components", () => expect(clients.length).toBeGreaterThan(10));
   for (const file of clients) {
     it(`${file.slice(WEB.length + 1)} reaches no full Zod or server-only core module`, () => {
-      expect(bannedReached([file], web, BANNED, WEB)).toEqual([]);
+      expect(problems([file], web, isBanned, WEB)).toEqual([]);
     });
   }
   it("reaches the helper modules the components import", () => {
@@ -101,6 +127,6 @@ describe("@trailaroo/core/client", () => {
   it("and every module it re-exports never import full Zod", () => {
     const core = load(CORE_SRC);
     expect(existsSync(join(CORE_SRC, "client.ts"))).toBe(true);
-    expect(bannedReached([join(CORE_SRC, "client.ts")], core, ["zod"])).toEqual([]);
+    expect(problems([join(CORE_SRC, "client.ts")], core, isFullZod)).toEqual([]);
   });
 });
