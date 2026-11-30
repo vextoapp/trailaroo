@@ -1,0 +1,795 @@
+{
+ "Alerts": [
+  {
+   "AlertId": "5ca1fee6-74a7-4e09-a7b8-00283c31fa84",
+   "AlertDataId": "2dcd1fb5-ecc1-4af7-b15a-14bd94d69afa",
+   "VersionId": 1,
+   "Type": "Closure",
+   "AlertStatus": "Upcoming",
+   "Title": "Upcoming closure today due to roadworks",
+   "Description": "",
+   "Points": "MULTIPOINT ((153.37239014 -28.47268519), (153.37669335 -28.47391413))",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-11-30T02:18:34.686",
+   "LastModifiedDate": "2026-11-30T02:18:34.683396",
+   "LastReviewedDate": null,
+   "IsEmergency": false,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-11-30T05:31:00",
+     "EndDateTimeUtc": "2026-12-18T04:30:00",
+     "EndDateTimeStatusId": "eb218444-5aac-482d-98ed-575078b361a6",
+     "UnpublishDateTimeUtc": "2026-12-18T04:30:00",
+     "DateTimeStatus": 0,
+     "Status": "Pending"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "6a749d7b-1c8f-4183-91dc-c65a1912e0dc",
+     "SpatialType": "Route",
+     "ContentDataFeedItemId": "b3f1a2e4-a00a-4115-b9a6-2de20028f1d0",
+     "Name": "Whiskey Creek walk",
+     "Type": "TouristAttraction",
+     "LocationImpact": "**Impact on Whiskey Creek walk:** All parts will be closed.",
+     "PrimaryIdentity": "Walking tracks",
+     "Url": "/things-to-do/walking-tracks/whiskey-creek-walk",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -28.472685194567,
+      "Lng": 153.372390144704
+     }
+    },
+    {
+     "SpatialId": "f8b2655d-babd-47b0-9105-db68b85d98f9",
+     "SpatialType": "Route",
+     "ContentDataFeedItemId": "a35553b9-3041-4013-abf7-328dd95890ba",
+     "Name": "Unicorn Falls walking track",
+     "Type": "TouristAttraction",
+     "LocationImpact": "**Impact on Unicorn Falls walking track:** All parts will be closed.",
+     "PrimaryIdentity": "Walking tracks",
+     "Url": "/things-to-do/walking-tracks/unicorn-falls-walking-track",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -28.4739141307205,
+      "Lng": 153.376693351042
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  },
+  {
+   "AlertId": "166789f9-9873-4664-b86f-09890cbba2c1",
+   "AlertDataId": "c52a1766-8235-41db-9480-28a76529ff33",
+   "VersionId": 1,
+   "Type": "Closure",
+   "AlertStatus": "Active",
+   "Title": "Permanent closure due to landslide or rockfall risk",
+   "Description": "",
+   "Points": "POINT (152.68994 -31.094508)",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-10-09T00:52:58.424",
+   "LastModifiedDate": "2026-10-09T00:52:58.4198887",
+   "LastReviewedDate": null,
+   "IsEmergency": false,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-10-09T00:52:57.422",
+     "EndDateTimeUtc": null,
+     "EndDateTimeStatusId": null,
+     "DateTimeStatus": 1,
+     "Status": "Active"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "ae56bbb2-dac0-40a3-93fb-3f9987f9989a",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "a3d6f35b-72bb-40dd-8d3a-6b5c225a6705",
+     "Name": "Yessabah Nature Reserve",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Yessabah Nature Reserve:** All parts are closed.",
+     "PrimaryIdentity": "Tier 3",
+     "Url": "/visit-a-park/parks/yessabah-nature-reserve",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -31.094508,
+      "Lng": 152.68994
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  },
+  {
+   "AlertId": "4a34c714-7ad9-488f-a255-008b7050fbed",
+   "AlertDataId": "4bff89c5-0c5b-48cc-a063-6fbfd9b9c71f",
+   "VersionId": 2,
+   "Type": "Notice",
+   "AlertStatus": "Active",
+   "Title": "Notice - vandalism",
+   "Description": "",
+   "Points": "POINT (151.05695271597864 -34.072437295010708)",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-11-04T00:03:28.952",
+   "LastModifiedDate": "2026-11-25T02:02:44.3976243",
+   "LastReviewedDate": "2026-11-25T02:02:55.456",
+   "IsEmergency": false,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-11-03T23:57:48.221",
+     "EndDateTimeUtc": "2026-12-11T06:00:48.222",
+     "EndDateTimeStatusId": "eb218444-5aac-482d-98ed-575078b361a6",
+     "UnpublishDateTimeUtc": "2026-12-11T06:00:48.222",
+     "DateTimeStatus": 1,
+     "Status": "Active"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "0b1ef92b-6e3b-483e-9c7a-07ac69e0deab",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "ce59746c-6586-4d50-b3bb-4add1b1cd313",
+     "Name": "Royal National Park",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Royal National Park:** Some parts are included in this notice.",
+     "PrimaryIdentity": "Tier 1",
+     "Url": "/visit-a-park/parks/royal-national-park",
+     "Area": 0.0,
+     "EntireArea": false,
+     "PointData": {
+      "Lat": -34.07243729501071,
+      "Lng": 151.05695271597864
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  },
+  {
+   "AlertId": "3aac3862-bde9-4612-a21a-0db20a7512c3",
+   "AlertDataId": "761f6012-75c9-4785-a6fa-84a4099b19f5",
+   "VersionId": 2,
+   "Type": "Safety warning",
+   "AlertStatus": "Active",
+   "Title": "Permanent safety warning - dangerous road conditions",
+   "Description": "",
+   "Points": "MULTIPOINT ((149.91620447 -36.45594405), (150.025717 -36.453227))",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-10-08T05:23:32.456",
+   "LastModifiedDate": "2026-11-16T03:39:17.7961992",
+   "LastReviewedDate": "2026-11-05T22:12:38.339",
+   "IsEmergency": false,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-11-16T03:39:16.042",
+     "EndDateTimeUtc": null,
+     "EndDateTimeStatusId": null,
+     "DateTimeStatus": 1,
+     "Status": "Active"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "a862421e-6fe7-4048-898b-1320b4a022bb",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "7ddeb6b6-e6d7-4bff-bb9b-28de13940f91",
+     "Name": "Biamanga Cultural area",
+     "Type": "TouristAttraction",
+     "LocationImpact": "**Impact on Biamanga Cultural area:** All parts are included in this safety warning.",
+     "PrimaryIdentity": "Picnic areas",
+     "Url": "/things-to-do/picnic-areas/biamanga-cultural-area",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -36.5741876666665,
+      "Lng": 149.895551833334
+     }
+    },
+    {
+     "SpatialId": "c1cd70b1-ca35-4626-b096-7899e38c9a5c",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "aea16322-2514-4999-b43e-5692110fcb8f",
+     "Name": "Biamanga National Park",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Biamanga National Park:** All parts are included in this safety warning.",
+     "PrimaryIdentity": "Tier 2",
+     "Url": "/visit-a-park/parks/biamanga-national-park",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -36.4559440459999,
+      "Lng": 149.916204466
+     }
+    },
+    {
+     "SpatialId": "d2e8ea29-03a2-4528-8768-7a531edde9e9",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "adca4af7-e022-4cce-b047-b438b0ba96ea",
+     "Name": "Bermaguee Nature Reserve",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Bermaguee Nature Reserve:** All parts are included in this safety warning.",
+     "PrimaryIdentity": "Tier 3",
+     "Url": "/visit-a-park/parks/bermaguee-nature-reserve",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -36.453227,
+      "Lng": 150.025717
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  },
+  {
+   "AlertId": "dca8ba9e-796f-4fc7-a35e-452a005f5940",
+   "AlertDataId": "a2acefd7-9090-4606-8e54-386773b5db69",
+   "VersionId": 3,
+   "Type": "NPWS fire ban",
+   "AlertStatus": "Active",
+   "Title": "NPWS fire ban",
+   "Description": "",
+   "Points": "MULTIPOINT ((144.74472333 -32.19794717), (145.36469703 -31.36573742), (145.312781 -31.303728), (145.3375433 -31.29002222))",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-10-15T00:56:41.227",
+   "LastModifiedDate": "2026-11-23T05:32:27.5899548",
+   "LastReviewedDate": "2026-11-15T20:38:45.243",
+   "IsEmergency": false,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-10-15T00:55:05.038",
+     "EndDateTimeUtc": "2027-03-31T12:27:05.039",
+     "EndDateTimeStatusId": "9fac380b-f101-432f-8306-d5b3e52bd807",
+     "UnpublishDateTimeUtc": "2027-03-31T12:27:05.039",
+     "DateTimeStatus": 1,
+     "Status": "Active"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "a16c47bc-18ab-4d65-93a9-515627d8e5b1",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "ce03aca9-0804-4844-b00e-172571bea1e0",
+     "Name": "Koonaburra National Park",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Koonaburra National Park:** All parts are included in this NPWS fire ban.",
+     "PrimaryIdentity": "Tier 2",
+     "Url": "/visit-a-park/parks/koonaburra-national-park",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.1979471715686,
+      "Lng": 144.744723326801
+     }
+    },
+    {
+     "SpatialId": "7d0c9fe9-97ef-4f51-82a7-4281d889eb05",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "bf725505-9526-4cf8-a952-1cf1ac47caa8",
+     "Name": "Mount Grenfell Historic Site",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Mount Grenfell Historic Site:** All parts are included in this NPWS fire ban.",
+     "PrimaryIdentity": "Tier 2",
+     "Url": "/visit-a-park/parks/mount-grenfell-historic-site",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -31.303728,
+      "Lng": 145.312781
+     }
+    },
+    {
+     "SpatialId": "de1daf7d-87d9-410b-b0f4-6d44d904131c",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "ee6d785b-6e67-4c17-a4ea-3d7c44128d2a",
+     "Name": "Mount Grenfell art site walk",
+     "Type": "TouristAttraction",
+     "LocationImpact": "**Impact on Mount Grenfell art site walk:** All parts are included in this NPWS fire ban.",
+     "PrimaryIdentity": "Walking tracks",
+     "Url": "/things-to-do/walking-tracks/mount-grenfell-art-site-walk",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -31.3021416666665,
+      "Lng": 145.306243333335
+     }
+    },
+    {
+     "SpatialId": "2de8c14a-6e20-4724-a707-a1140b022f09",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "c599eeaf-bf23-4a74-a1de-3fb0c3407e6f",
+     "Name": "Mount Grenfell National Park",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Mount Grenfell National Park:** All parts are included in this NPWS fire ban.",
+     "PrimaryIdentity": "Tier 3",
+     "Url": "/visit-a-park/parks/mount-grenfell-national-park",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -31.2900222229152,
+      "Lng": 145.337543301159
+     }
+    },
+    {
+     "SpatialId": "0386c5eb-19c3-4bb5-a904-9aafed1e1bde",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "223f77a3-3c89-4634-a27c-7fdab4e9a0f1",
+     "Name": "Mount Grenfell State Conservation Area",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Mount Grenfell State Conservation Area:** All parts are included in this NPWS fire ban.",
+     "PrimaryIdentity": "Tier 3",
+     "Url": "/visit-a-park/parks/mount-grenfell-state-conservation-area",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -31.3657374214855,
+      "Lng": 145.364697034684
+     }
+    },
+    {
+     "SpatialId": "83c7fd1b-03ac-46c5-b883-cf2358ec8b18",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "e9ac6464-0a4c-4506-8e1f-b42e50fa720e",
+     "Name": "Whispering Oaks campground and picnic area",
+     "Type": "Campground",
+     "LocationImpact": "**Impact on Whispering Oaks campground and picnic area:** All parts are included in this NPWS fire ban.",
+     "PrimaryIdentity": "Camping",
+     "Url": "/camping-and-accommodation/campgrounds/whispering-oaks-campground-and-picnic-area",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.2588897395023,
+      "Lng": 144.794241675093
+     }
+    },
+    {
+     "SpatialId": "2e242047-6e6a-4bcb-a381-bfb074531aa0",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "dff1746b-d473-40e7-a19f-f0c3e6311b57",
+     "Name": "Ngiyampaa walking track",
+     "Type": "TouristAttraction",
+     "LocationImpact": "**Impact on Ngiyampaa walking track:** All parts are included in this NPWS fire ban.",
+     "PrimaryIdentity": "Walking tracks",
+     "Url": "/things-to-do/walking-tracks/ngiyampaa-walking-track",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -31.2972504103009,
+      "Lng": 145.321815522526
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  },
+  {
+   "AlertId": "1f873e88-3e45-4e70-95ba-f83b7b1be22f",
+   "AlertDataId": "8e8c935e-f059-4485-b8f1-a3b4924e3ec2",
+   "VersionId": 38,
+   "Type": "Bushfire",
+   "AlertStatus": "Active",
+   "Title": "Bushfire - Red Point Rd, Wollumboola - Advice",
+   "Description": "",
+   "Points": "POINT (150.76216220900005 -34.984721843999978)",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-11-17T07:00:45.534",
+   "LastModifiedDate": "2026-11-30T03:21:19.5755726",
+   "LastReviewedDate": null,
+   "IsEmergency": false,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-11-30T02:58:00",
+     "EndDateTimeUtc": null,
+     "EndDateTimeStatusId": null,
+     "DateTimeStatus": 1,
+     "Status": "Active"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "dc98d1f2-7871-4981-8ea5-c763da16d463",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "240db8ee-2a76-47e2-ba84-3c446f46052c",
+     "Name": "Jervis Bay National Park",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Jervis Bay National Park:** All parts are included in this bushfire.",
+     "PrimaryIdentity": "Tier 1",
+     "Url": "/visit-a-park/parks/jervis-bay-national-park",
+     "Area": 3.497872,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -34.968020065,
+      "Lng": 150.733138552
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  },
+  {
+   "AlertId": "77545d1c-1819-49e1-8d10-95ee435bd667",
+   "AlertDataId": "f93017e2-d10a-4710-a828-3ff5f0080637",
+   "VersionId": 3,
+   "Type": "Closure",
+   "AlertStatus": "Active",
+   "Title": "Closure due to track maintenance",
+   "Description": "",
+   "Points": "POINT (153.32917616 -29.25926381)",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-10-19T06:09:09.904",
+   "LastModifiedDate": "2026-11-30T02:39:13.6501281",
+   "LastReviewedDate": "2026-11-24T04:35:10.036",
+   "IsEmergency": false,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-11-30T02:38:43.252",
+     "EndDateTimeUtc": "2026-12-21T02:38:43.253",
+     "EndDateTimeStatusId": "9fac380b-f101-432f-8306-d5b3e52bd807",
+     "UnpublishDateTimeUtc": "2026-12-21T02:38:43.253",
+     "DateTimeStatus": 1,
+     "Status": "Active"
+    },
+    {
+     "StartDateTimeUtc": "2026-10-19T06:06:31.435",
+     "EndDateTimeUtc": "2026-11-30T05:00:31.436",
+     "EndDateTimeStatusId": "9fac380b-f101-432f-8306-d5b3e52bd807",
+     "UnpublishDateTimeUtc": "2026-11-30T05:00:31.436",
+     "DateTimeStatus": 1,
+     "Status": "Active"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "f3a3df4d-e1eb-4cf0-b8b9-143440e924f4",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "c3b6c5f4-c09b-461f-b16c-b1c757768724",
+     "Name": "Bundjalung National Park",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Bundjalung National Park:** Some parts are closed.",
+     "PrimaryIdentity": "Tier 1",
+     "Url": "/visit-a-park/parks/bundjalung-national-park",
+     "Area": 0.0,
+     "EntireArea": false,
+     "PointData": {
+      "Lat": -29.259263808,
+      "Lng": 153.329176163
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  },
+  {
+   "AlertId": "cff5f792-096d-41cc-b825-28ce297cf147",
+   "AlertDataId": "21d36a11-ed4a-4ce4-a32d-f9437bc11df8",
+   "VersionId": 1,
+   "Type": "Closure",
+   "AlertStatus": "Upcoming",
+   "Title": "Upcoming closure in 2 days due to aerial shooting",
+   "Description": "",
+   "Points": "POINT (142.27917167 -32.54177969)",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-10-14T23:43:29.616",
+   "LastModifiedDate": "2026-11-29T13:30:02.8404977",
+   "LastReviewedDate": null,
+   "IsEmergency": false,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-12-01T19:00:00",
+     "EndDateTimeUtc": "2026-12-04T09:00:00",
+     "EndDateTimeStatusId": "9fac380b-f101-432f-8306-d5b3e52bd807",
+     "UnpublishDateTimeUtc": "2026-12-04T09:00:00",
+     "DateTimeStatus": 0,
+     "Status": "Pending"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "daf42946-7c75-4c7a-9df6-668645dc6522",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "21e32d59-ac39-4b4a-80e8-3aadfba13259",
+     "Name": "Emu Lake campground",
+     "Type": "Campground",
+     "LocationImpact": "**Impact on Emu Lake campground:** All parts will be closed.",
+     "PrimaryIdentity": "Camping",
+     "Url": "/camping-and-accommodation/campgrounds/emu-lake-campground",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.4703089333339,
+      "Lng": 142.34655168
+     }
+    },
+    {
+     "SpatialId": "759fc19f-5feb-46c4-99ec-469c605d9abf",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "4aa5c807-2692-4d42-8a1e-71b154512d16",
+     "Name": "Kinchega National Park",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Kinchega National Park:** All parts will be closed.",
+     "PrimaryIdentity": "Tier 1",
+     "Url": "/visit-a-park/parks/kinchega-national-park",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.5417796909999,
+      "Lng": 142.279171673
+     }
+    },
+    {
+     "SpatialId": "c713fc8c-31ac-47e6-bb1c-d2ab2b0b02d9",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "e02bcaa4-115b-4212-b0ec-790d29b1542f",
+     "Name": "Kinchega Woolshed",
+     "Type": "LandmarksOrHistoricalBuildings",
+     "LocationImpact": "**Impact on Kinchega Woolshed:** All parts will be closed.",
+     "PrimaryIdentity": "Historic buildings/places",
+     "Url": "/things-to-do/historic-buildings-places/kinchega-woolshed",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.4743833333337,
+      "Lng": 142.343247220001
+     }
+    },
+    {
+     "SpatialId": "60bf13b4-ece5-4fd8-a371-209d57cd8317",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "c9a24cdc-78af-4aa5-969a-b85a37de1144",
+     "Name": "Old Kinchega Homestead",
+     "Type": "LandmarksOrHistoricalBuildings",
+     "LocationImpact": "**Impact on Old Kinchega Homestead:** All parts will be closed.",
+     "PrimaryIdentity": "Historic buildings/places",
+     "Url": "/things-to-do/historic-buildings-places/old-kinchega-homestead",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.454661666667,
+      "Lng": 142.370973333334
+     }
+    },
+    {
+     "SpatialId": "95e35f73-a5b6-40e1-bcd9-406e9ab775cb",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "c2606797-ac29-4b98-8ab6-bbd7c169a646",
+     "Name": "Kinchega Shearers' Quarters",
+     "Type": "Accommodation",
+     "LocationImpact": "**Impact on Kinchega Shearers' Quarters:** All parts will be closed.",
+     "PrimaryIdentity": "Accommodation",
+     "Url": "/camping-and-accommodation/accommodation/kinchega-shearers-quarters",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.4737502353883,
+      "Lng": 142.343442293285
+     }
+    },
+    {
+     "SpatialId": "01f8d213-5c3d-4844-9c7d-31a80bbec6d7",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "b5597c75-8fd8-4cd8-adac-c8b5e9552529",
+     "Name": "Kinchega Visitor Centre",
+     "Type": "TouristInformationCenter",
+     "LocationImpact": "**Impact on Kinchega Visitor Centre:** All parts will be closed.",
+     "PrimaryIdentity": "Visitor centres",
+     "Url": "/things-to-do/visitor-centres/kinchega-visitor-centre",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.4736855533337,
+      "Lng": 142.343427780001
+     }
+    },
+    {
+     "SpatialId": "97af6a4d-6e05-450e-a1ab-5ef3701c7884",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "2b5a16ac-5deb-40ec-b20a-f0d2c5953452",
+     "Name": "Kinchega Homestead billabong walk",
+     "Type": "TouristAttraction",
+     "LocationImpact": "**Impact on Kinchega Homestead billabong walk:** All parts will be closed.",
+     "PrimaryIdentity": "Walking tracks",
+     "Url": "/things-to-do/walking-tracks/kinchega-homestead-billabong-walk",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.4571283333335,
+      "Lng": 142.375276666667
+     }
+    },
+    {
+     "SpatialId": "19382850-455d-4420-bbf0-dd08cf4a5e54",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "b20a3e42-c980-4d65-81d7-f7f6fb04490b",
+     "Name": "PS Providence historic site",
+     "Type": "LandmarksOrHistoricalBuildings",
+     "LocationImpact": "**Impact on PS Providence historic site:** All parts will be closed.",
+     "PrimaryIdentity": "Historic buildings/places",
+     "Url": "/things-to-do/historic-buildings-places/ps-providence-historic-site",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.4690788866671,
+      "Lng": 142.386127220001
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  },
+  {
+   "AlertId": "9ae70b96-7cde-4ad3-b885-05c1f0ae3bb9",
+   "AlertDataId": "569146a3-2936-44a0-9a60-e395268a46b9",
+   "VersionId": 2,
+   "Type": "Closure",
+   "AlertStatus": "Active",
+   "Title": "Closure due to conservation and heritage works",
+   "Description": "",
+   "Points": "POINT (151.22533995 -33.85497939)",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-10-14T02:34:05.505",
+   "LastModifiedDate": "2026-10-18T05:31:50.7765503",
+   "LastReviewedDate": null,
+   "IsEmergency": false,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-10-14T02:34:04.169",
+     "EndDateTimeUtc": null,
+     "EndDateTimeStatusId": "ce8318e9-8844-4cfd-863e-3906721ec9d9",
+     "DateTimeStatus": 1,
+     "Status": "Active"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "e8050759-456a-4f98-887c-f3558b1e449d",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "606b7543-601c-46b6-8a19-ab183111dc95",
+     "Name": "Fort Denison \u2013 Muddawahnyuh",
+     "Type": "LandmarksOrHistoricalBuildings",
+     "LocationImpact": "**Impact on Fort Denison \u2013 Muddawahnyuh:** All parts are closed.",
+     "PrimaryIdentity": "Historic buildings/places",
+     "Url": "/things-to-do/historic-buildings-places/fort-denison-muddawahnyuh",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -33.8549793866665,
+      "Lng": 151.225339946667
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  },
+  {
+   "AlertId": "6ca56679-a250-47fe-bc67-0f6a20fce90f",
+   "AlertDataId": "84f8ef65-5395-46d8-82b2-100d6c66ca38",
+   "VersionId": 4,
+   "Type": "Closure",
+   "AlertStatus": "Active",
+   "Title": "Emergency closure due to flood damage",
+   "Description": "",
+   "Points": "MULTIPOINT ((152.52244192 -32.00352091), (152.52948123 -31.97475624))",
+   "LocationDetail": "",
+   "ImpactedLocations": "",
+   "SpatialSummary": "",
+   "SpatialDescription": "",
+   "FirstPublishDate": "2026-10-15T02:28:17.361",
+   "LastModifiedDate": "2026-11-09T23:45:13.3517295",
+   "LastReviewedDate": "2026-11-09T23:45:13.352",
+   "IsEmergency": true,
+   "DelayedSignageText": "",
+   "ContactInformation": "",
+   "AlertTimeText": "",
+   "AlertDateTimes": [
+    {
+     "StartDateTimeUtc": "2026-10-15T02:21:45.89",
+     "EndDateTimeUtc": null,
+     "EndDateTimeStatusId": "ce8318e9-8844-4cfd-863e-3906721ec9d9",
+     "DateTimeStatus": 1,
+     "Status": "Active"
+    }
+   ],
+   "Locations": [
+    {
+     "SpatialId": "d851c83f-5123-4af4-a840-14b8c6f99b8c",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "8520e670-7b90-4d2a-9716-09123ed8a3b3",
+     "Name": "Khappinghat National Park",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Khappinghat National Park:** Some parts are closed.",
+     "PrimaryIdentity": "Tier 3",
+     "Url": "/visit-a-park/parks/khappinghat-national-park",
+     "Area": 0.0,
+     "EntireArea": false,
+     "PointData": {
+      "Lat": -31.9747562389648,
+      "Lng": 152.529481231354
+     }
+    },
+    {
+     "SpatialId": "6f5e1aea-107f-48df-adeb-dccb7da0f5e3",
+     "SpatialType": "Point",
+     "ContentDataFeedItemId": "8a6aaafd-623f-432d-8616-2972f0bbcb7d",
+     "Name": "Khappinghat Creek",
+     "Type": "TouristAttraction",
+     "LocationImpact": "**Impact on Khappinghat Creek:** All parts are closed.",
+     "PrimaryIdentity": "Canoeing/paddling experiences",
+     "Url": "/things-to-do/canoeing-paddling-experiences/khappinghat-creek",
+     "Area": 0.0,
+     "EntireArea": true,
+     "PointData": {
+      "Lat": -32.0092403333331,
+      "Lng": 152.561750553334
+     }
+    },
+    {
+     "SpatialId": "3f0fe077-f4ca-4cb4-8c26-82bc5debe79c",
+     "SpatialType": "Polygon",
+     "ContentDataFeedItemId": "49cb5b3b-089c-417f-af86-8766aedbb297",
+     "Name": "Khappinghat Nature Reserve",
+     "Type": "Park",
+     "LocationImpact": "**Impact on Khappinghat Nature Reserve:** Some parts are closed.",
+     "PrimaryIdentity": "Tier 3",
+     "Url": "/visit-a-park/parks/khappinghat-nature-reserve",
+     "Area": 0.0,
+     "EntireArea": false,
+     "PointData": {
+      "Lat": -32.0035209129999,
+      "Lng": 152.522441922
+     }
+    }
+   ],
+   "LocationsExcluded": []
+  }
+ ]
+}
