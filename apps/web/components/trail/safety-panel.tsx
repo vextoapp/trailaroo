@@ -223,7 +223,13 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
         src={fill(m(fire.sources.some((id) => s.stale.includes(id)) ? "safety.updatedStale" : "safety.updated"), { source: from(fireFrom), time: when(fire.issuedAt ?? oldest(fire.sources)) })}
       >
         <span className="afdrs" data-rating={fire.rating}>{m(`safety.rating.${fire.rating}`)}</span> <strong>{m("safety.fireToday")}</strong>{" "}
-        {fire.totalFireBan ? <strong className="ban"><Icon id="i-fire" small />{m("safety.ban")}</strong> : m("safety.noBan")}
+        {fire.totalFireBan ? (
+          <strong className="ban">
+            <Icon id="i-fire" small />
+            {/* On a border trail the ban may come from one feed only: say which. */}
+            {fire.sources.length > 1 ? m("safety.banFrom", { source: f.list.format(fire.banSources.map((id) => m(`safety.name.${id}`))) }) : m("safety.ban")}
+          </strong>
+        ) : m("safety.noBan")}
         {tomorrow && <span className="fire-next">{m("safety.tomorrow", { rating: tomorrow })}</span>}
       </Note>,
     );

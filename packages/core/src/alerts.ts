@@ -123,7 +123,8 @@ export type TrailSafety = {
    * `sources`: every feed the line comes from (a border trail reads both the RFS and the ESA). `issuedAt`: the oldest of
    * their issue times, absent when any of them has none.
    */
-  fire?: (Fire & { tomorrow?: Fire; sources: FireSource[]; issuedAt?: string }) | "missing";
+  /** `banSources`: the feeds that reported today's ban (on a border trail, possibly only one of `sources`). */
+  fire?: (Fire & { tomorrow?: Fire; sources: FireSource[]; banSources: FireSource[]; issuedAt?: string }) | "missing";
   status: "closed" | "part-closed" | "alert" | "clear" | "unknown" | "not-covered" | "act-untracked" | "untracked";
   /** `closes` marks the alert that makes the status "closed" ("whole") or "part-closed" ("part"). */
   alerts: { alert: ParkAlert; match: "park" | "track"; upcoming: boolean; closes?: "whole" | "part" }[];
@@ -152,20 +153,21 @@ function distanceToBboxM([lon, lat]: Position, [w, s, e, n]: SafetyTrail["bbox"]
  * district only from the RFS (the RFS feed carries its own ACT copy, which we ignore). Undefined when any one district
  * lacks the date: reporting the other district's rating alone could understate the danger.
  */
-function worstDay(file: AlertsFile, districts: readonly FireDistrict[], date: string): (Fire & { sources: FireSource[] }) | undefined {
+function worstDay(file: AlertsFile, districts: readonly FireDistrict[], date: string): (Fire & { sources: FireSource[]; banSources: FireSource[] }) | undefined {
   let worst: FireRating | undefined;
-  let ban = false;
   const sources = new Set<FireSource>();
+  const banSources = new Set<FireSource>();
   for (const district of districts) {
     const source: FireSource = district === "ACT" ? "esa" : "rfs";
     const day = file.fire.find((d) => d.district === district && d.source === source)?.days.find((x) => x.date === date);
     if (!day) return undefined;
     // Every district read decides the line (its rating could have been the worst, its ban counts), so its feed is named.
     sources.add(source);
-    ban ||= day.totalFireBan;
+    if (day.totalFireBan) banSources.add(source);
     if (worst === undefined || rank(day.rating) > rank(worst)) worst = day.rating;
   }
-  return worst && { rating: worst, totalFireBan: ban, sources: (["rfs", "esa"] as const).filter((x) => sources.has(x)) };
+  const both = ["rfs", "esa"] as const;
+  return worst && { rating: worst, totalFireBan: banSources.size > 0, sources: both.filter((x) => sources.has(x)), banSources: both.filter((x) => banSources.has(x)) };
 }
 
 /** Everything a trail page or card says about official alerts and fire danger, from the file's last good data. */
@@ -195,6 +197,7 @@ export function trailSafety(file: AlertsFile, trail: SafetyTrail, now: Date): Tr
         totalFireBan: w.totalFireBan,
         ...(tm && { tomorrow: { rating: tm.rating, totalFireBan: tm.totalFireBan } }),
         sources: w.sources,
+        banSources: w.banSources,
         ...(issuedAt && { issuedAt }),
       };
     }

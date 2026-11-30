@@ -38,16 +38,16 @@ const MIN_KEPT_SHARE = 0.25;
  * dropping a closure. So does an impossible calendar date ("2026-02-30"), which Date would roll over into March.
  */
 function utc(s: string): string {
-  const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(s);
-  if (parts) {
-    const [y, mo, d, h, mi, se] = parts.slice(1).map((p) => Number(p ?? 0)) as [number, number, number, number, number, number];
-    const t = new Date(Date.UTC(y, mo - 1, d, h, mi, se));
-    const same = t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d && t.getUTCHours() === h && t.getUTCMinutes() === mi && t.getUTCSeconds() === se;
-    if (!same) throw new Error(`impossible date "${s}"`);
-  }
-  const d = new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(s) ? s : `${s}Z`);
-  if (Number.isNaN(d.getTime())) throw new Error(`unreadable date "${s}"`);
-  return d.toISOString();
+  // One shape only (what NPWS sends): anything else, like a space instead of "T", would skip the calendar check below.
+  const parts = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(s);
+  if (!parts) throw new Error(`unreadable date "${s}"`);
+  const [y, mo, d, h, mi, se] = parts.slice(1).map((p) => Number(p ?? 0)) as [number, number, number, number, number, number];
+  const t = new Date(Date.UTC(y, mo - 1, d, h, mi, se));
+  const same = t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d && t.getUTCHours() === h && t.getUTCMinutes() === mi && t.getUTCSeconds() === se;
+  if (!same) throw new Error(`impossible date "${s}"`);
+  const at = new Date(/(Z|[+-]\d{2}:?\d{2})$/.test(s) ? s : `${s}Z`);
+  if (Number.isNaN(at.getTime())) throw new Error(`unreadable date "${s}"`);
+  return at.toISOString();
 }
 
 /**

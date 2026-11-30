@@ -156,7 +156,7 @@ describe("parseNpws", () => {
     expect(parseNpws({ Alerts: [venue, structuredClone(npws.Alerts[1])] })).toHaveLength(1);
   });
   it("rejects an impossible calendar date rather than rolling it over", () => {
-    for (const when of ["2026-02-30T00:00:00", "2026-04-31T10:00:00Z", "2026-11-30T24:30:00", "2026-11-30T10:60:00"]) {
+    for (const when of ["2026-02-30T00:00:00", "2026-02-30 00:00:00Z", "2026-02-30Z", "2026-04-31T10:00:00Z", "2026-11-30T24:30:00", "2026-11-30T10:60:00"]) {
       const bad = { ...(structuredClone(npws.Alerts[1]) as object), AlertDateTimes: [{ StartDateTimeUtc: when }] };
       expect(() => parseNpws({ Alerts: [bad] })).toThrow(when);
     }

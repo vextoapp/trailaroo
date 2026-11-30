@@ -195,6 +195,7 @@
   "safety.fireToday": "fire danger today.",
   "safety.noBan": "No total fire ban.",
   "safety.ban": "Total fire ban today.",
+  "safety.banFrom": "Total fire ban today, declared by {source}.",
   "safety.tomorrow": "Tomorrow: {rating}",
   "safety.tomorrowBan": "{rating}, total fire ban",
   "safety.tomorrowNoBan": "{rating}, no total fire ban",

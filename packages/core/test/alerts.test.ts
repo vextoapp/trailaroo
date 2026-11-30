@@ -217,6 +217,7 @@ describe("fire", () => {
       totalFireBan: false,
       tomorrow: { rating: "high", totalFireBan: true },
       sources: ["rfs"],
+      banSources: [],
       issuedAt: "2026-11-29T19:13:22.000Z",
     });
   });
@@ -323,8 +324,8 @@ describe("stale feeds", () => {
         { district: "Southern Ranges", source: "rfs", days: [{ date: "2026-11-30", rating: "high", totalFireBan: false }] },
       ],
     });
-    // The rating is the RFS's, the ban the ESA's: both feeds made the line.
-    expect(trailSafety(f, border, NOW).fire).toEqual({ rating: "high", totalFireBan: true, sources: ["rfs", "esa"], issuedAt: "2026-11-29T19:13:22.000Z" });
+    // The rating is the RFS's, the ban the ESA's: both feeds made the line, and the ban is credited to the ESA alone.
+    expect(trailSafety(f, border, NOW).fire).toEqual({ rating: "high", totalFireBan: true, sources: ["rfs", "esa"], banSources: ["esa"], issuedAt: "2026-11-29T19:13:22.000Z" });
     const later = file([], { ...f, feeds: { ...f.feeds, esa: { ...f.feeds.esa, issuedAt: "2026-11-29T18:00:00.000Z" } } });
     expect(trailSafety(later, border, NOW).fire).toMatchObject({ issuedAt: "2026-11-29T18:00:00.000Z" });
     // A feed with no issue time of its own: no issue time for the line (the page falls back to when we checked).
