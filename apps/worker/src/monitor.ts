@@ -30,9 +30,18 @@ const off: Monitor = {
   async flush() {},
 };
 
-export async function startMonitor(dsn: string | undefined): Promise<Monitor> {
+/** Monitoring never stops a run: if Sentry can't be loaded or started, say so and carry on without it. `load` is injectable for tests. */
+export async function startMonitor(dsn: string | undefined, load: () => Promise<typeof import("@sentry/node")> = () => import("@sentry/node")): Promise<Monitor> {
   if (!dsn) return off;
-  const Sentry = await import("@sentry/node");
+  try {
+    return await sentryMonitor(dsn, await load());
+  } catch (err) {
+    console.warn(`monitoring is off: ${err instanceof Error ? err.message : String(err)}`);
+    return off;
+  }
+}
+
+function sentryMonitor(dsn: string, Sentry: typeof import("@sentry/node")): Monitor {
   Sentry.init({ dsn, tracesSampleRate: 0 });
   return {
     enabled: true,

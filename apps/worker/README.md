@@ -28,6 +28,10 @@ With no R2 variables set this calls the three real public feeds (3 requests) and
 
 Exit code is non-zero only when the R2 variables are incomplete or the file could not be read or written. A failed feed alone exits 0 but sends an `error` check-in. A feed fails (and keeps its last good copy) on a bad response, on output that doesn't fit the file's schema, on an RFS response without a readable `Last-Modified` or an ESA feed without a readable `lastBuildDate`, and when fewer than a quarter of NPWS alerts name a park or walking track (a sign NPWS renamed its location labels).
 
+## Changing the file's shape
+
+The browser rejects the whole file on a value it doesn't know (the schema uses strict enums and `version: 1`), so a visitor with the old web app would see no alerts at all. When the worker starts writing a new kind or field, deploy the web app first, then the worker.
+
 ## Deploy
 
 A Railway cron service in the VextoApps workspace: set the service's config file path to `/apps/worker/railway.json` (Dockerfile build, cron `*/30 * * * *`, no restarts), then add the variables above. The image is `node:24-alpine` with no native modules, so `docker build --platform linux/arm64 -f apps/worker/Dockerfile .` also works for a Raspberry Pi 3 B+.

@@ -1,4 +1,6 @@
-export const USER_AGENT = "TrailarooConditions/0.1 (+https://github.com/vextoapp/trailaroo)";
+import { APP_NAME } from "@trailaroo/core";
+
+export const USER_AGENT = `${APP_NAME}Conditions/0.1 (+https://github.com/vextoapp/trailaroo)`;
 
 /** One GET of an official feed. Throws on a non-2xx (`HTTP 503`), on an HTML page, and on a timeout. */
 export async function fetchFeed(url: string, opts: { timeoutMs: number }): Promise<{ text: string; lastModified: string | null }> {
