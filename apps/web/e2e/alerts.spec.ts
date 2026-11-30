@@ -136,16 +136,16 @@ test.describe(() => {
     const s = safety(page);
     await expect(s.getByRole("note").first()).toContainText("Park alert: check before you go.");
     await expect(s.getByRole("note").first()).toContainText("Notice");
-    await expect(s.getByText("2 more alerts for this park")).toBeVisible();
+    await expect(s.getByText("2 more alerts")).toBeVisible();
     await expect(s.getByText("Campfire ban in this park")).toBeHidden();
     // The fold's summary is a 44 px target with a visible focus ring.
-    const summary = s.locator("summary", { hasText: "2 more alerts for this park" });
+    const summary = s.locator("summary", { hasText: "2 more alerts" });
     expect((await summary.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     await summary.focus();
     await page.keyboard.press("Shift+Tab");
     await page.keyboard.press("Tab");
     expect(await summary.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none")).toBe(true);
-    await s.getByText("2 more alerts for this park").click();
+    await s.getByText("2 more alerts").click();
     const ban = s.getByRole("note").filter({ hasText: "Campfire ban in this park" });
     await expect(ban).toContainText("Fire ban");
     await expect(ban).toContainText(/NSW NPWS, posted .+, checked/);
@@ -228,6 +228,29 @@ test.describe(() => {
     await expect(error.getByRole("link", { name: /NSW NPWS alerts/ })).toHaveAttribute("href", "https://www.nationalparks.nsw.gov.au/alerts");
     await expect(error.getByRole("link", { name: /NSW RFS fire danger/ })).toBeVisible();
     await expect(safety(page)).not.toContainText("Checking alerts");
+  });
+
+  test("a trail outside any park says no alerts are near it only when NPWS is up to date", async ({ page }) => {
+    // A trail with NSW fire districts and no park (from trails.json).
+    const parkless = trails.find((x) => !x.park && x.fireDistricts?.length && !x.fireDistricts.includes("ACT"));
+    if (!parkless) throw new Error("no NSW trail outside a park");
+    const notCovered = "This trail isn't in a national park. NSW NPWS lists no alerts for tracks near it.";
+    await serve(page, alertsFile());
+    await page.goto(`/trails/${parkless.slug}`);
+    await expect(safety(page).getByRole("note").filter({ hasText: notCovered })).toContainText(TIME);
+    await expectAccessible(page);
+
+    await page.unrouteAll();
+    await serve(page, alertsFile({ npwsGoodMin: -120 }));
+    await page.reload();
+    await expect(safety(page)).toContainText("Alerts may be out of date");
+    await expect(safety(page)).not.toContainText("isn't in a national park");
+
+    await page.unrouteAll();
+    await serve(page, alertsFile({ npwsGoodMin: null }));
+    await page.reload();
+    await expect(safety(page)).toContainText("We couldn't check NSW NPWS yet.");
+    await expect(safety(page)).not.toContainText("isn't in a national park");
   });
 
   test("an ACT trail shows ESA fire danger and says park closures aren't tracked", async ({ page }) => {

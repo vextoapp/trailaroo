@@ -228,10 +228,11 @@ export function trailSafety(file: AlertsFile, trail: SafetyTrail, now: Date): Tr
       ? "part-closed"
       : alerts.length
         ? "alert"
-        : trailPark === undefined
-          ? "not-covered"
-          : stale.includes("npws")
-            ? "unknown"
+        : // Nothing applies only if NPWS is up to date: a park-less trail can still have alerts on tracks near it.
+          stale.includes("npws")
+          ? "unknown"
+          : trailPark === undefined
+            ? "not-covered"
             : "clear";
   return { ...base, status, alerts };
 }

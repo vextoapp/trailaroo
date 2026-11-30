@@ -209,10 +209,10 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
     );
   }
 
-  // Offline, the copy is unconfirmed: never say "no alerts" from it (the offline line already says how old it is).
+  // Offline, the copy is unconfirmed: never say "no alerts" (or "none near it") from it; the offline line says how old it is.
   if (s.status === "clear" && online) {
     notes.push(<Note key="status" severity="ok" icon="i-check" src={fill(m("safety.checked"), { source: from(m("safety.from.npws")), time: npwsChecked })}>{m("safety.clear")}</Note>);
-  } else if (s.status === "not-covered") {
+  } else if (s.status === "not-covered" && online) {
     notes.push(<Note key="status" severity="unknown" icon="i-info" src={fill(m("safety.checked"), { source: from(m("safety.from.npws")), time: npwsChecked })}>{m("safety.notCovered")}</Note>);
   } else if (s.status === "act-untracked") {
     notes.push(<Note key="status" severity="unknown" icon="i-info"><strong>{m("safety.actUntracked")}</strong> {link(OFFICIAL.actParks, m("safety.checkActParks"))}</Note>);

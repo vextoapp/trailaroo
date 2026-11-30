@@ -335,8 +335,12 @@ describe("coverage", () => {
     expect(s.status).toBe("untracked");
     expect(s.fire).toBeUndefined();
   });
-  it("an NSW trail with no park: not-covered", () => {
+  it("an NSW trail with no park, NPWS fresh and nothing near: not-covered", () => {
     expect(trailSafety(file([alert()]), trail({ park: undefined }), NOW).status).toBe("not-covered");
+  });
+  it("an NSW trail with no park and NPWS stale or never read: unknown, never not-covered", () => {
+    expect(trailSafety(file([alert()], { feeds: feeds(61) }), trail({ park: undefined }), NOW).status).toBe("unknown");
+    expect(trailSafety(file([alert()], { feeds: feeds(null) }), trail({ park: undefined }), NOW).status).toBe("unknown");
   });
 });
 
