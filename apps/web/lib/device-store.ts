@@ -1,14 +1,16 @@
+import type { ZodMiniType } from "zod/mini";
+
 /**
  * Small JSON values kept in localStorage on this device only. Storage can be blocked or full
  * (private browsing, site data turned off): then nothing is remembered, and nothing breaks.
- * What's read back is checked with a small hand-written guard, not Zod, to keep Zod out of first-load JS.
+ * What's read back is checked with a zod/mini schema (the full Zod stays out of first-load JS).
  */
-export function readStored<T>(key: string, isValid: (v: unknown) => v is T): T | undefined {
+export function readStored<T>(key: string, schema: ZodMiniType<T>): T | undefined {
   try {
     const raw = localStorage.getItem(key);
     if (raw === null) return undefined;
-    const value: unknown = JSON.parse(raw);
-    return isValid(value) ? value : undefined;
+    const parsed = schema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
   }

@@ -2,6 +2,7 @@
  * Explore's filters and sorts. Honest by design: a trail without the data a filter needs never matches it.
  * Thresholds are recorded in SPEC > Models in use.
  */
+import * as z from "zod/mini";
 import type { Difficulty } from "./difficulty";
 import { distanceM, type Position } from "./geo";
 import type { TagKind } from "./suitability";
@@ -93,27 +94,33 @@ export function sortTrails<T extends ExploreTrail>(list: readonly T[], sort: Sor
 }
 
 /** One allowed value, or undefined for anything else. */
-const one = <T extends string>(allowed: readonly T[], v: string | null): T | undefined => allowed.find((a) => a === v);
+const one = <const T extends readonly [string, ...string[]]>(allowed: T) => z.catch(z.optional(z.enum(allowed)), undefined);
 /** A comma-separated list, keeping only allowed values, each once. */
-const list = <T extends string>(allowed: readonly T[], v: string | null): T[] => [...new Set((v ?? "").split(","))].filter((x): x is T => allowed.includes(x as T));
+const list = <T extends string>(allowed: readonly T[]) =>
+  z.pipe(
+    z.transform((v) => [...new Set(String(v ?? "").split(","))].filter((x) => allowed.includes(x as T))),
+    z.array(z.enum(allowed as readonly [T, ...T[]])),
+  );
+const linkSchema = z.object({
+  fam: one(FAMILIES),
+  diff: one(DIFFICULTIES),
+  len: one(["short", "mid", "long"]),
+  climb: one(["low", "mid", "high"]),
+  time: one(["under1", "1to3", "over3"]),
+  route: one(ROUTES),
+  feat: list(FEATURE_CHIPS),
+  suit: list(SUIT_CHIPS),
+  surf: list(SURFACE_CHIPS),
+  within: z.catch(z.optional(z.pipe(z.coerce.number(), z.literal(WITHIN_KM))), undefined),
+  sort: one(SORTS),
+});
 
 /** Filters and sort from a shareable Explore link. Unknown values are ignored, never an error. */
 export function parseFilters(p: URLSearchParams): { filters: Filters; sort?: Sort } {
-  const within = Number(p.get("within") ?? Number.NaN);
-  const filters: Filters = {
-    fam: one(FAMILIES, p.get("fam")),
-    diff: one(DIFFICULTIES, p.get("diff")),
-    len: one(["short", "mid", "long"], p.get("len")),
-    climb: one(["low", "mid", "high"], p.get("climb")),
-    time: one(["under1", "1to3", "over3"], p.get("time")),
-    route: one(ROUTES, p.get("route")),
-    feat: list(FEATURE_CHIPS, p.get("feat")),
-    suit: list(SUIT_CHIPS, p.get("suit")),
-    surf: list(SURFACE_CHIPS, p.get("surf")),
-    within: WITHIN_KM.find((k) => k === within),
-  };
+  const raw = Object.fromEntries(Object.keys(linkSchema.shape).map((k) => [k, p.get(k) ?? undefined]));
+  const { sort, ...filters } = z.parse(linkSchema, raw);
   for (const k of Object.keys(filters) as (keyof Filters)[]) if (filters[k] === undefined) delete filters[k];
-  return { filters, sort: one(SORTS, p.get("sort")) };
+  return { filters, sort };
 }
 
 export function filterParams(f: Filters, sort: Sort): URLSearchParams {

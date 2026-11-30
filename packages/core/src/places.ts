@@ -5,8 +5,9 @@
  */
 import { z } from "zod";
 import { distanceM } from "./geo";
+import { PLACE_KINDS } from "./place-kinds";
 
-export const placeKindSchema = z.enum(["place", "park", "peak", "lake", "waterfall", "lookout"]);
+export const placeKindSchema = z.enum(PLACE_KINDS);
 export type PlaceKind = z.infer<typeof placeKindSchema>;
 
 const lon = z.number().min(-180).max(180);
