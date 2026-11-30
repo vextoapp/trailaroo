@@ -64,7 +64,8 @@ describe("rank", () => {
     rank("lokout", items, from, 3); // warm up (builds the word cache)
     const t0 = performance.now();
     const out = rank("lokout", items, from, 3);
-    expect(performance.now() - t0).toBeLessThan(50);
+    // About 15 ms on a laptop. The limit leaves room for slow shared CI machines and still catches a 10x slowdown.
+    expect(performance.now() - t0).toBeLessThan(150);
     expect(out).toHaveLength(3);
   });
 });
