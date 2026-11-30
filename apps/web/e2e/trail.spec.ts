@@ -255,6 +255,18 @@ test("computed conditions say why", async ({ page }) => {
   await expect(wet).toContainText(/Because \d+(\.\d)? mm of rain fell in the last 72 hours\. Open-Meteo, \d+:\d\d [ap]m/);
 });
 
+test("a page left open stops computing conditions once the forecast is 6 hours old", async ({ page }) => {
+  await page.clock.install();
+  await page.goto(fixtureUrl);
+  await scrollToWeather(page);
+  const w = weather(page);
+  await expect(w.getByRole("note").filter({ hasText: "Likely wet underfoot." })).toBeVisible();
+  // Time passes with the page open and no new fetch; the panel re-cuts the same forecast every minute.
+  await page.clock.fastForward("06:10:00");
+  await expect(w).toContainText(/This forecast is from .+\. Conditions aren't worked out from an old forecast\./);
+  await expect(w.getByText("Likely wet underfoot.")).toHaveCount(0);
+});
+
 test.describe(() => {
   // page.route can't see requests the service worker answers, so the simulated failure only works without it.
   test.use({ serviceWorkers: "block" });

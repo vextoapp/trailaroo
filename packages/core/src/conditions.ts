@@ -90,7 +90,8 @@ export type Hint = { kind: "wet" | "heat" | "wind" | "daylight"; text: string; b
 
 /**
  * Conditions worked out from the forecast, for today and the next 2 days, naming the earliest day: wet underfoot,
- * heat, wind (lower threshold on an exposed trail) and, today only, daylight for the usual time. None from an old forecast.
+ * heat, wind (lower threshold on an exposed trail) and, today until sunset, daylight for the usual time. None from an old
+ * forecast.
  */
 export function hints(f: Forecast, trail: { exposed: boolean; timeS?: number }, now: number): Hint[] {
   const view = forecastView(f, now);
@@ -131,7 +132,8 @@ export function hints(f: Forecast, trail: { exposed: boolean; timeS?: number }, 
   }
 
   const todayDay = view.days[0]?.date === today ? view.days[0] : undefined;
-  if (trail.timeS && todayDay) {
+  // Nothing about daylight once today's sun has set.
+  if (trail.timeS && todayDay && now < todayDay.sunset) {
     const sunset = formatTime(todayDay.sunset, tz);
     // Rounded down to 5 minutes, so "start by" never leaves less time than the estimate.
     const startBy = Math.floor((todayDay.sunset - trail.timeS) / 300) * 300;

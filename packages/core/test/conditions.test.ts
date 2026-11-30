@@ -84,6 +84,10 @@ describe("daylight", () => {
     const now = at(0, 17);
     expect(hint(hints(forecast(now), usual, now), "daylight")?.text).toBe("Starting now, you'd finish after sunset at 8:02 pm.");
   });
+  it("says nothing after sunset", () => {
+    const now = at(0, 21);
+    expect(kinds(hints(forecast(now), usual, now))).not.toContain("daylight");
+  });
   it("needs the usual time", () => {
     const now = at(0, 13);
     expect(kinds(hints(forecast(now), calm, now))).not.toContain("daylight");

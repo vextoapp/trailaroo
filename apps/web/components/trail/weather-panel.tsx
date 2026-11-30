@@ -6,12 +6,16 @@
 import { forecastView, formatAgo, formatFetched, formatHour, formatMm, formatTime, type Hint, hints, uvText, weekday, windFrom } from "@trailaroo/core/conditions";
 import { tt } from "@trailaroo/core/trail-i18n";
 import { type Forecast, forecastSchema, type Sky } from "@trailaroo/core/weather";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../icon";
 
 export type WeatherPanelProps = { cell: string; exposed: boolean; timeS?: number };
 
-type State = { status: "loading" } | { status: "error" } | { status: "ok"; forecast: Forecast; now: number };
+type State = { status: "loading" } | { status: "error" } | { status: "ok"; forecast: Forecast };
+
+/** A tab coming back to the front refetches only if the last good forecast is older than this. */
+const REFETCH_AFTER_MS = 10 * 60 * 1000;
+const nowS = () => Date.now() / 1000;
 
 const SKY_ICON: Record<Sky, string> = { clear: "i-sun", partly: "i-cloud", cloudy: "i-cloud", fog: "i-cloud", drizzle: "i-rain", rain: "i-rain", storm: "i-rain", snow: "i-cloud" };
 const HINT_ICON: Record<Hint["kind"], string> = { wet: "i-rain", heat: "i-sun", wind: "i-wind", daylight: "i-sunset" };
@@ -22,29 +26,50 @@ function SkyIcon({ sky, small = false }: { sky: Sky; small?: boolean }) {
   return <><Icon id={SKY_ICON[sky]} small={small} /><span className="visually-hidden">{tt(`weather.sky.${sky}`)}</span></>;
 }
 
-function Note({ icon, children }: { icon: string; children: string }) {
-  return <div className="notice" data-severity="warning" role="note"><Icon id={icon} /><div>{children}</div></div>;
+function Note({ icon, children, role = "note" }: { icon: string; children: string; role?: "note" | "status" }) {
+  return <div className="notice" data-severity="warning" role={role}><Icon id={icon} /><div>{children}</div></div>;
 }
 
 /** The trailhead forecast from our /weather/<cell> route (kept by the service worker for offline), and its computed conditions. */
 export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps) {
   const [state, setState] = useState<State>({ status: "loading" });
+  // The view, hints and "last checked" are worked out against `now`, which keeps moving without a fetch,
+  // so a kept forecast turns old (and its hints go) on time.
+  const [now, setNow] = useState(nowS);
   const [online, setOnline] = useState(true);
+  const latest = useRef(0);
+  const lastOk = useRef(0);
 
   const load = useCallback((signal?: AbortSignal) => {
+    const id = ++latest.current;
     fetch(`/weather/${cell}`, { signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`weather ${r.status}`))))
-      .then((body: unknown) => setState({ status: "ok", forecast: forecastSchema.parse(body), now: Date.now() / 1000 }))
-      .catch(() => {
-        if (!signal?.aborted) setState((s) => (s.status === "ok" ? s : { status: "error" }));
+      .then((body: unknown) => {
+        const forecast = forecastSchema.parse(body);
+        if (id !== latest.current) return; // a newer request has answered or will
+        lastOk.current = Date.now();
+        setState({ status: "ok", forecast });
+        setNow(nowS());
+      })
+      .catch((e: unknown) => {
+        if (signal?.aborted) return;
+        console.warn("Weather didn't load:", e instanceof Error ? e.message : String(e));
+        if (id !== latest.current) return;
+        setState((s) => (s.status === "ok" ? s : { status: "error" })); // keep the last forecast; it ages on its own
+        setNow(nowS());
       });
   }, [cell]);
+
+  useEffect(() => {
+    const tick = setInterval(() => setNow(nowS()), 60_000);
+    return () => clearInterval(tick);
+  }, []);
 
   useEffect(() => {
     const ctrl = new AbortController();
     load(ctrl.signal);
     // A tab left open comes back to a fresh forecast, so past hours and old hints don't linger.
-    const onShow = () => document.visibilityState === "visible" && load(ctrl.signal);
+    const onShow = () => document.visibilityState === "visible" && Date.now() - lastOk.current >= REFETCH_AFTER_MS && load(ctrl.signal);
     document.addEventListener("visibilitychange", onShow);
     return () => {
       ctrl.abort();
@@ -65,10 +90,10 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
 
   if (state.status === "loading") return <p className="meta" role="status">{tt("weather.loading")}</p>;
   if (state.status === "error") {
-    return <div className="weather"><p className="meta">{tt("weather.source")}</p><Note icon="i-cloud">{tt("weather.error")}</Note></div>;
+    return <div className="weather"><p className="meta">{tt("weather.source")}</p><Note icon="i-cloud" role="status">{tt("weather.error")}</Note></div>;
   }
 
-  const { forecast: f, now } = state;
+  const { forecast: f } = state;
   const tz = f.timezone;
   const view = forecastView(f, now);
   const today = view.days[0];
@@ -116,7 +141,7 @@ export default function WeatherPanel({ cell, exposed, timeS }: WeatherPanelProps
               <tbody>
                 {view.hours.slice(0, 24).map((h) => (
                   <tr key={h.t}>
-                    <td>{formatHour(h.t, tz)}</td>
+                    <th scope="row">{formatHour(h.t, tz)}</th>
                     <td><SkyIcon sky={h.sky} small /></td>
                     <td>{deg(h.tempC)}</td>
                     <td>{Math.round(h.rainChance)}%</td>
