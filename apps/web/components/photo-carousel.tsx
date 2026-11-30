@@ -8,15 +8,17 @@ import { PhotoCredit } from "./photo-credit";
 /**
  * Photos of a trail, one at a time: swipe or the Previous and Next buttons, never autoplay. The visible
  * photo's credit shows with it. One photo is a plain cover; the caller shows the drawn route for none.
+ * The "card" variant is for Explore cards: every image lazy, smaller steps and no credit (the trail page credits the photos).
  */
-export function PhotoCarousel({ photos, label, priority = false }: { photos: Photo[]; label: string; priority?: boolean }) {
+export function PhotoCarousel({ photos, label, priority = false, variant = "hero" }: { photos: Photo[]; label: string; priority?: boolean; variant?: "hero" | "card" }) {
   const slides = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   const first = photos[0];
   if (!first) return null;
+  const card = variant === "card";
   const img = (photo: Photo, i: number) => (
     // biome-ignore lint/performance/noImgElement: photos are pre-sized on our CDN; no image optimiser on the server keeps it small and cheap
-    <img src={photo.src} alt={photo.alt} width={1000} height={667} {...(i === 0 ? (priority ? { fetchPriority: "high" as const } : {}) : { loading: "lazy" as const })} />
+    <img src={photo.src} alt={photo.alt} width={1000} height={667} {...(i === 0 && !card ? (priority ? { fetchPriority: "high" as const } : {}) : { loading: "lazy" as const })} />
   );
   if (photos.length === 1) {
     return (
@@ -44,7 +46,7 @@ export function PhotoCarousel({ photos, label, priority = false }: { photos: Pho
   };
 
   return (
-    <section className="trail-cover carousel" aria-roledescription="carousel" aria-label={t("photo.carousel", { trail: label })}>
+    <section className={card ? "cover carousel" : "trail-cover carousel"} aria-roledescription="carousel" aria-label={t("photo.carousel", { trail: label })}>
       {/* Focusable so the arrow keys scroll the photos too. */}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region needs keyboard access (WCAG 2.1.1) */}
       {/* biome-ignore lint/a11y/useSemanticElements: a named group so the focused scroller says what it holds; a fieldset is for form controls */}
@@ -62,7 +64,7 @@ export function PhotoCarousel({ photos, label, priority = false }: { photos: Pho
       <button type="button" className="step" data-dir="1" aria-label={t("photo.next", { trail: label })} aria-disabled={atEnd} onClick={() => go(1)}>
         <Icon id="i-chevron" small />
       </button>
-      <PhotoCredit photo={current} />
+      {!card && <PhotoCredit photo={current} />}
       <span className="photo-count num" aria-live="polite">{t("photo.slide", { n: index + 1, total })}</span>
     </section>
   );

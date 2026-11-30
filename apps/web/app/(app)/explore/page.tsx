@@ -1,8 +1,9 @@
 import { exploreTrail, formatClimb, formatDistance, formatDuration, t } from "@trailaroo/core";
 import { getTrailPhotos, trailFacts, trails } from "@trailaroo/core/trails";
 import type { Metadata } from "next";
+import { PhotoCarousel } from "@/components/photo-carousel";
 import { SeenHome } from "@/components/seen-home";
-import { TrailCover } from "@/components/trail-cover";
+import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { type ExploreCard, ExploreView } from "../explore-view";
 
 export const metadata: Metadata = { title: t("explore.title") };
@@ -10,11 +11,12 @@ export const metadata: Metadata = { title: t("explore.title") };
 export default function ExplorePage() {
   const cards: ExploreCard[] = trails.map((trail) => {
     const facts = trailFacts(trail);
+    const photos = getTrailPhotos(trail.osmId).slice(0, 3);
     return {
       ...exploreTrail(trail, facts),
       facts: [formatDistance(trail.lengthM), trail.stats && t("explore.climb", { climb: formatClimb(trail.stats.gainM) }), facts && formatDuration(facts.timeS)].filter(Boolean).join(" · "),
       metaBase: [t(`family.${trail.family}`), trail.park].filter(Boolean).join(" · "),
-      cover: <TrailCover trail={trail} photo={getTrailPhotos(trail.osmId)[0]} points={28} />,
+      cover: photos.length >= 2 ? <PhotoCarousel photos={photos.map(asPhoto)} label={trail.name} variant="card" /> : <TrailCover trail={trail} photo={photos[0]} points={28} />,
     };
   });
   return (
