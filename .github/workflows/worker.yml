@@ -1,0 +1,46 @@
+name: Worker image
+# The conditions worker must build for Railway (linux/amd64) and a Raspberry Pi 3 B+ (linux/arm64).
+# Build only: no push, no secrets, a free GitHub-hosted runner (arm64 through QEMU).
+on:
+  pull_request:
+    paths:
+      - apps/worker/**
+      - packages/core/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .dockerignore
+      - .github/workflows/worker.yml
+  push:
+    branches: [main]
+    paths:
+      - apps/worker/**
+      - packages/core/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .dockerignore
+      - .github/workflows/worker.yml
+  workflow_dispatch:
+
+concurrency:
+  group: worker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/worker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: false

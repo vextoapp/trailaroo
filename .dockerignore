@@ -8,3 +8,7 @@ docs/superpowers
 **/test-results
 .claude
 .superpowers
+# Never bake secrets into an image layer.
+**/.env
+**/.env.*
+!**/.env.example
