@@ -77,7 +77,7 @@ function Safety({ trail }: { trail: Trail }) {
     <>
       <section className="safety" aria-labelledby="safety-h">
         <h2 id="safety-h" className="visually-hidden">{tt("safety.heading")}</h2>
-        <LazySafety trail={{ name: trail.name, park: trail.park, bbox: trail.bbox, fireDistricts: trail.fireDistricts }} messages={safetyMessages()}>
+        <LazySafety trail={{ name: trail.name, park: trail.park, bbox: trail.bbox, fireDistricts: trail.fireDistricts }} messages={safetyMessages()} locale={DEFAULT_LOCALE}>
           <p className="meta" role="status">
             {tt("safety.checking")} <a href={OFFICIAL.rfs}>{tt("safety.name.rfs")}</a>, <a href={OFFICIAL.esa}>{tt("safety.name.esa")}</a>, <a href={OFFICIAL.npws}>{tt("safety.name.npws")}</a>
           </p>

@@ -29,12 +29,3 @@ export function formatDuration(seconds: number): string {
 export function formatClimb(metres: number, { locale = DEFAULT_LOCALE } = {}): string {
   return new Intl.NumberFormat(locale, { style: "unit", unit: "meter", maximumFractionDigits: 0 }).format(Math.round(metres));
 }
-
-/** "5 minutes ago", "2 hours ago", "3 days ago". */
-export function formatAgo(seconds: number): string {
-  const rtf = new Intl.RelativeTimeFormat(DEFAULT_LOCALE);
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  if (minutes < 60) return rtf.format(-minutes, "minute");
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? rtf.format(-hours, "hour") : rtf.format(-Math.round(hours / 24), "day");
-}

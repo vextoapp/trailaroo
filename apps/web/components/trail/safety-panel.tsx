@@ -5,28 +5,46 @@
  * lays it out (docs/mockups/trail.html, "Safety today").
  */
 import { type AlertsFile, type FeedId, nextWindow, type SafetyTrail, type TrailSafety, trailSafety } from "@trailaroo/core/alerts";
-import { DEFAULT_LOCALE, formatAgo, translator } from "@trailaroo/core/client";
 import type { SafetyKey, SafetyMessages } from "@trailaroo/core/trail-i18n";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { loadAlerts, OFFICIAL } from "@/lib/alerts";
 import { Icon } from "../icon";
 
-export type SafetyPanelProps = { trail: SafetyTrail; messages: SafetyMessages; placeholder: ReactNode };
+export type SafetyPanelProps = { trail: SafetyTrail; messages: SafetyMessages; locale: string; placeholder: ReactNode };
 
 type State = { status: "loading" } | { status: "error"; triedAt: number } | { status: "ok"; file: AlertsFile };
 type Msg = (key: SafetyKey, vars?: Record<string, string | number>) => string;
 
+// This chunk imports nothing from "@trailaroo/core/client": sharing its i18n and format modules with first-load code
+// made Turbopack split first-load chunks and duplicate about 3 kB of Next.js code. So the translator and "ago" are
+// local (the same as core's translator and conditions' formatAgo), and the locale comes from the server.
+const translator = <C extends Record<string, string>>(c: C) => (key: keyof C & string, vars: Record<string, string | number> = {}): string =>
+  (c[key] as string).replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
+function formatAgo(seconds: number, locale: string): string {
+  const rtf = new Intl.RelativeTimeFormat(locale);
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return rtf.format(-minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? rtf.format(-hours, "hour") : rtf.format(-Math.round(hours / 24), "day");
+}
 /** ACT and NSW are both on Sydney time; the fire data is dated there too. */
 const TZ = "Australia/Sydney";
 /** Park alerts shown before the rest fold into "N more". */
 const SHOWN = 3;
 const DAY_MS = 86_400_000;
-const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(DEFAULT_LOCALE, { timeZone: TZ, ...o });
-const timeFmt = fmt({ hour: "numeric", minute: "2-digit" });
-const dateFmt = fmt({ day: "numeric", month: "short" });
-const dayFmt = fmt({ weekday: "short", day: "numeric", month: "short" });
-const ymd = fmt({ year: "numeric", month: "2-digit", day: "2-digit" });
-const list = new Intl.ListFormat(DEFAULT_LOCALE, { type: "conjunction" });
+/** Formatters for the visitor's locale, in Sydney time. */
+function formats(locale: string) {
+  const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: TZ, ...o });
+  return {
+    time: fmt({ hour: "numeric", minute: "2-digit" }),
+    date: fmt({ day: "numeric", month: "short" }),
+    day: fmt({ weekday: "short", day: "numeric", month: "short" }),
+    ymd: fmt({ year: "numeric", month: "2-digit", day: "2-digit" }),
+    list: new Intl.ListFormat(locale, { type: "conjunction" }),
+    ago: (seconds: number) => formatAgo(seconds, locale),
+  };
+}
+type Formats = ReturnType<typeof formats>;
 
 /** Fill a template's {placeholders} with elements. */
 function fill(template: string, parts: Record<string, ReactNode>): ReactNode {
@@ -48,8 +66,9 @@ function Note({ severity, icon, kind, rating, src, children }: { severity?: stri
 }
 
 /** The panel for a trail: official fire danger, total fire bans and NSW NPWS park alerts, from our alerts file. */
-export default function SafetyPanel({ trail, messages, placeholder }: SafetyPanelProps) {
+export default function SafetyPanel({ trail, messages, locale, placeholder }: SafetyPanelProps) {
   const m: Msg = useMemo(() => translator(messages), [messages]);
+  const f = useMemo(() => formats(locale), [locale]);
   const [state, setState] = useState<State>({ status: "loading" });
   // End times and staleness are checked against `now`, which keeps moving without a fetch.
   const [now, setNow] = useState(Date.now);
@@ -93,9 +112,9 @@ export default function SafetyPanel({ trail, messages, placeholder }: SafetyPane
   /** "9:30 am" today, "9:30 am yesterday", else "9:30 am on Fri, 27 Nov", in a <time>. */
   const when = (t: string | number) => {
     const at = new Date(t);
-    const time = timeFmt.format(at);
-    const day = ymd.format(at);
-    const text = day === ymd.format(now) ? time : day === ymd.format(now - DAY_MS) ? m("safety.whenYesterday", { time }) : m("safety.whenDate", { time, date: dayFmt.format(at) });
+    const time = f.time.format(at);
+    const day = f.ymd.format(at);
+    const text = day === f.ymd.format(now) ? time : day === f.ymd.format(now - DAY_MS) ? m("safety.whenYesterday", { time }) : m("safety.whenDate", { time, date: f.day.format(at) });
     return <time dateTime={at.toISOString()}>{text}</time>;
   };
   const from = (text: string) => <span className="from">{text}</span>;
@@ -122,7 +141,7 @@ export default function SafetyPanel({ trail, messages, placeholder }: SafetyPane
   const s = trailSafety(file, trail, new Date(now));
   const districts = trail.fireDistricts;
   const feeds: FeedId[] = s.tracked === "act" ? ["esa"] : ["npws", "rfs", ...(districts.includes("ACT") ? (["esa"] as const) : [])];
-  const names = (ids: FeedId[]) => list.format(ids.map((id) => m(`safety.name.${id}`)));
+  const names = (ids: FeedId[]) => f.list.format(ids.map((id) => m(`safety.name.${id}`)));
   const officialLinks = (ids: FeedId[]) => ids.map((id, i) => <Fragment key={id}>{i > 0 && ", "}{link(OFFICIAL[id], m(`safety.link.${id}`))}</Fragment>);
   /** A feed's last good check, else its last attempt: every line carries a time. */
   const goodAt = (id: FeedId) => file.feeds[id].lastGoodAt ?? file.feeds[id].checkedAt;
@@ -134,19 +153,19 @@ export default function SafetyPanel({ trail, messages, placeholder }: SafetyPane
     const at = s.lastGoodAt ?? oldest(feeds);
     notes.push(
       <Note key="offline" severity="unknown" icon="i-cloud-off" src={fill(m("safety.lastGood"), { source: from(names(feeds)), time: when(at) })}>
-        <strong>{m("safety.offline", { ago: formatAgo((now - Date.parse(at)) / 1000) })}</strong> {m("safety.offlineNote")}
+        <strong>{m("safety.offline", { ago: f.ago((now - Date.parse(at)) / 1000) })}</strong> {m("safety.offlineNote")}
       </Note>,
     );
   } else if (s.stale.length) {
     const at = oldest(s.stale);
     notes.push(
       <Note key="stale" severity="warning" icon="i-clock" src={fill(m("safety.lastGood"), { source: from(names(s.stale)), time: when(at) })}>
-        <strong>{m("safety.stale", { ago: formatAgo((now - Date.parse(at)) / 1000) })}</strong> {officialLinks(s.stale)}
+        <strong>{m("safety.stale", { ago: f.ago((now - Date.parse(at)) / 1000) })}</strong> {officialLinks(s.stale)}
       </Note>,
     );
   }
 
-  const alertNotes = s.alerts.map((a, i) => <AlertNote key={a.alert.id} {...a} lead={i === 0 && !a.upcoming ? s.status : undefined} now={now} m={m} link={link} checked={npwsChecked} />);
+  const alertNotes = s.alerts.map((a, i) => <AlertNote key={a.alert.id} {...a} lead={i === 0 && !a.upcoming ? s.status : undefined} now={now} m={m} f={f} link={link} checked={npwsChecked} />);
   notes.push(...alertNotes.slice(0, SHOWN));
   if (alertNotes.length > SHOWN) {
     notes.push(
@@ -198,23 +217,24 @@ type AlertNoteProps = TrailSafety["alerts"][number] & {
   lead?: TrailSafety["status"];
   now: number;
   m: Msg;
+  f: Formats;
   link: (href: string, label: string) => ReactNode;
   checked: ReactNode;
 };
 
 /** One NPWS alert: its kind, their headline, its times and a link. Never the body text (Decision: titles only until NPWS agrees). */
-function AlertNote({ alert: a, upcoming, lead: status, now, m, link, checked }: AlertNoteProps) {
+function AlertNote({ alert: a, upcoming, lead: status, now, m, f, link, checked }: AlertNoteProps) {
   const next = upcoming ? nextWindow(a, new Date(now)) : undefined;
   const current = a.windows.find((w) => Date.parse(w.from) <= now && (w.to === undefined || now < Date.parse(w.to)));
   const source = <span className="from">{m("safety.from.npws")}</span>;
-  const posted = dateFmt.format(new Date(a.updatedAt));
+  const posted = f.date.format(new Date(a.updatedAt));
   const src = next
-    ? fill(m(next.to ? "safety.postedFromTo" : "safety.postedFrom"), { source, posted, from: dateFmt.format(new Date(next.from)), to: next.to ? dateFmt.format(new Date(next.to)) : "", time: checked })
+    ? fill(m(next.to ? "safety.postedFromTo" : "safety.postedFrom"), { source, posted, from: f.date.format(new Date(next.from)), to: next.to ? f.date.format(new Date(next.to)) : "", time: checked })
     : current?.to
-      ? fill(m("safety.postedUntil"), { source, posted, until: dateFmt.format(new Date(current.to)), time: checked })
+      ? fill(m("safety.postedUntil"), { source, posted, until: f.date.format(new Date(current.to)), time: checked })
       : fill(m("safety.posted"), { source, posted, time: checked });
   const key = status && HEADLINE[status];
-  const lead = next ? m("safety.comingUp", { kind: m(`safety.upcoming.${a.kind}`), date: dayFmt.format(new Date(next.from)) }) : key && m(key);
+  const lead = next ? m("safety.comingUp", { kind: m(`safety.upcoming.${a.kind}`), date: f.day.format(new Date(next.from)) }) : key && m(key);
   const ban = a.kind === "fire-ban";
   const severity = next ? "info" : ban ? "unknown" : status === "closed" || a.kind === "bushfire" ? "danger" : "warning";
   // Feed links are NPWS pages; anything else (or not https) goes to their alerts list instead.

@@ -53,8 +53,14 @@ export function formatFetched(fetchedAt: number, now: number, timezone: string):
   return tt("weather.whenDate", { time, date: fmt(timezone, { weekday: "short", day: "numeric", month: "short" }).format(fetchedAt * 1000) });
 }
 
-// Client-safe, so it lives in format.ts; re-exported for the weather panel.
-export { formatAgo } from "./format";
+/** "5 minutes ago", "2 hours ago", "3 days ago". */
+export function formatAgo(seconds: number): string {
+  const rtf = new Intl.RelativeTimeFormat(DEFAULT_LOCALE);
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return rtf.format(-minutes, "minute");
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? rtf.format(-hours, "hour") : rtf.format(-Math.round(hours / 24), "day");
+}
 
 const DIRECTIONS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"] as const;
 /** Compass point the wind blows from, e.g. "NW" for 315°. */
