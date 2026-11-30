@@ -101,7 +101,9 @@
   .tags-src li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
   .hours { overflow-x: auto; }
   .fact-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .wx-note { display: none; }
+  .wx-note, .wx-time-old { display: none; }
+  body[data-weather="old"] .wx-time-old { display: inline; }
+  body[data-weather="old"] .wx-time-ok, body[data-weather="error"] .wx-time-ok { display: none; }
   body[data-weather="old"] .wx-old-note, body[data-weather="error"] .wx-error-note { display: grid; }
   body[data-weather="old"] .wx-computed, body[data-weather="error"] .wx-computed, body[data-weather="error"] .wx-card { display: none; }
 </style>
@@ -129,7 +131,7 @@
         </span>
       </div>
       <span class="credit" id="hero-credit"></span>
-      <span class="photo-count">1 of 3</span>
+      <span class="photo-count" aria-live="polite">1 of 3</span>
     </div>
 
     <div class="newhere" role="note"><span>New here? <span data-app-name translate="no"></span> is a free, open trail app for Canberra.</span><a href="home.html">See what it does</a></div>
@@ -386,7 +388,7 @@
     </section>
 
     <section class="section weather" aria-labelledby="wx-h">
-      <div class="section-head"><h2 id="wx-h">Weather at the trailhead</h2><span class="meta">Open-Meteo, CC BY 4.0, updated 10:00 am</span></div>
+      <div class="section-head"><h2 id="wx-h">Weather at the trailhead</h2><span class="meta">Open-Meteo, CC BY 4.0<span class="wx-time wx-time-ok">, updated 10:00 am</span><span class="wx-time wx-time-old">, updated 6:00 am yesterday</span></span></div>
       <div class="mock-switch">
         <p class="meta" id="wx-switch-h">Mock-up only. Shows the weather states.</p>
         <div class="segmented" role="group" aria-labelledby="wx-switch-h">

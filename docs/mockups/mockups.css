@@ -392,6 +392,7 @@ dialog.sheet::backdrop { background: rgb(0 0 0 / 0.55); }
 .carousel .step[data-dir="-1"] svg { transform: scaleX(-1); }
 .carousel .photo-count { z-index: 2; }
 .cover.carousel .step { width: 32px; height: 32px; }
+.cover.carousel .step::before { content: ""; position: absolute; inset: -6px; } /* 44 px hit area around the 32 px circle */
 
 /* Unified search panel under the Explore finder */
 .search-panel { display: none; position: absolute; z-index: 14; left: 0; right: 0; top: calc(100% + 8px); max-width: 760px; margin: 0 auto; max-height: min(70dvh, 640px); overflow: auto; padding: var(--space-4); border-radius: var(--radius-l); background: var(--bg); border: 1px solid var(--divider); box-shadow: 0 16px 48px rgb(0 0 0 / 0.18); }
