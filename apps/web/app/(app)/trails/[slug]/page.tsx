@@ -77,8 +77,20 @@ function Safety({ trail }: { trail: Trail }) {
     <>
       <section className="safety" aria-labelledby="safety-h">
         <h2 id="safety-h" className="visually-hidden">{tt("safety.heading")}</h2>
-        <LazySafety trail={{ name: trail.name, park: trail.park, bbox: trail.bbox, fireDistricts: trail.fireDistricts }} messages={safetyMessages()} locale={DEFAULT_LOCALE}>
-          <p className="meta" role="status">
+        <LazySafety
+          trail={{ name: trail.name, park: trail.park, bbox: trail.bbox, fireDistricts: trail.fireDistricts }}
+          messages={safetyMessages()}
+          locale={DEFAULT_LOCALE}
+          failed={
+            <div className="notice" data-severity="warning" role="note">
+              <Icon id="i-alert" />
+              <div>
+                <strong>{tt("safety.error")}</strong> <a href={OFFICIAL.rfs}>{tt("safety.link.rfs")}</a>, <a href={OFFICIAL.esa}>{tt("safety.link.esa")}</a>, <a href={OFFICIAL.npws}>{tt("safety.link.npws")}</a>
+              </div>
+            </div>
+          }
+        >
+          <p className="meta">
             {tt("safety.checking")} <a href={OFFICIAL.rfs}>{tt("safety.name.rfs")}</a>, <a href={OFFICIAL.esa}>{tt("safety.name.esa")}</a>, <a href={OFFICIAL.npws}>{tt("safety.name.npws")}</a>
           </p>
         </LazySafety>

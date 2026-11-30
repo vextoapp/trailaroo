@@ -2,7 +2,7 @@
 import type { chipsWithData } from "@trailaroo/core/client";
 import { type Filters, type MessageKey, NO_FILTERS, TIMES, t, WITHIN_KM } from "@trailaroo/core/client";
 import type { ClosuresMessages } from "@trailaroo/core/trail-i18n";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Sheet } from "./sheet";
 
 type Props = {
@@ -22,19 +22,19 @@ type Props = {
   canHideClosed: boolean;
 };
 
-function Group({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
+function Group({ title, children, note, noteId }: { title: string; children: ReactNode; note?: string; noteId?: string }) {
   return (
     <div className="filter-group">
       <h3>{title}</h3>
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would need a legend; the chips are labelled */}
       <div className="chips wrap" role="group" aria-label={title}>{children}</div>
-      {note && <p className="meta">{note}</p>}
+      {note && <p className="meta" id={noteId}>{note}</p>}
     </div>
   );
 }
 
-const Chip = ({ on, label, toggle, disabled }: { on: boolean; label: string; toggle: () => void; disabled?: boolean }) => (
-  <button type="button" className="chip" aria-pressed={on} onClick={toggle} disabled={disabled}>{label}</button>
+const Chip = ({ on, label, toggle, disabled, describedBy }: { on: boolean; label: string; toggle: () => void; disabled?: boolean; describedBy?: string }) => (
+  <button type="button" className="chip" aria-pressed={on} onClick={toggle} disabled={disabled} aria-describedby={describedBy}>{label}</button>
 );
 
 const flip = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -42,6 +42,7 @@ const flip = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) =
 /** Every filter beyond the inline rows (docs/mockups/explore.html #filters-sheet). Loaded on first open. */
 export default function FiltersSheet({ open, onClose, filters: f, setFilters, chips, count, place, closures, canHideClosed }: Props) {
   const set = (patch: Partial<Filters>) => setFilters({ ...f, ...patch });
+  const closuresNote = useId();
   return (
     <Sheet
       open={open}
@@ -83,8 +84,9 @@ export default function FiltersSheet({ open, onClose, filters: f, setFilters, ch
           {chips.surf.map((k) => <Chip key={k} on={f.surf.includes(k)} label={t(`surf.${k}`)} toggle={() => set({ surf: flip(f.surf, k) })} />)}
         </Group>
       )}
-      <Group title={closures["closures.group"]} note={closures[canHideClosed ? "closures.note" : "closures.needs"]}>
-        <Chip on={f.hideClosed} label={closures["closures.hide"]} toggle={() => set({ hideClosed: !f.hideClosed })} disabled={!canHideClosed && !f.hideClosed} />
+      {/* The note says why the chip may be disabled, so the chip points to it. */}
+      <Group title={closures["closures.group"]} note={closures[canHideClosed ? "closures.note" : "closures.needs"]} noteId={closuresNote}>
+        <Chip on={f.hideClosed} label={closures["closures.hide"]} toggle={() => set({ hideClosed: !f.hideClosed })} disabled={!canHideClosed && !f.hideClosed} describedBy={closuresNote} />
       </Group>
       <Group title={t("filters.within", { place })}>
         {WITHIN_KM.map((k) => (

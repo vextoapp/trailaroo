@@ -301,12 +301,13 @@ export function ExploreView({ cards, closuresMessages, locale }: { cards: Explor
                   onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && highlight(null)}
                 >
                   {c.cover}
-                  {closures?.badges.get(c.slug)}
                   <div>
                     <h3><Link className="title-link" href={`/trails/${c.slug}`}>{c.name}</Link></h3>
                     <p className="facts num">{c.difficulty && <DifficultyBadge level={c.difficulty} />}<span>{c.facts}</span></p>
                     <p className="meta num">{[c.metaBase, t("explore.away", { distance: formatDistance(distanceM(from, c.start)) })].join(" · ")}</p>
                   </div>
+                  {/* Over the cover (CSS), but after the title in the DOM, so the trail's name is read first. */}
+                  {closures?.badges.get(c.slug)}
                 </article>
               ))}
             </div>

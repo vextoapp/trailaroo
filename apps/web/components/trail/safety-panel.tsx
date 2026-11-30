@@ -5,7 +5,7 @@
  * lays it out (docs/mockups/trail.html, "Safety today").
  */
 import { formatAgo } from "@trailaroo/core/ago";
-import { type AlertsFile, type FeedId, nextWindow, type SafetyTrail, type TrailSafety, trailSafety } from "@trailaroo/core/alerts";
+import { type AlertsFile, type FeedId, nextWindow, type SafetyTrail, SYDNEY_TZ, type TrailSafety, trailSafety } from "@trailaroo/core/alerts";
 import type { SafetyKey, SafetyMessages } from "@trailaroo/core/trail-i18n";
 import { Fragment, type ReactNode, useEffect, useMemo, useState } from "react";
 import { loadAlerts, OFFICIAL } from "@/lib/alerts";
@@ -21,14 +21,12 @@ type Msg = (key: SafetyKey, vars?: Record<string, string | number>) => string;
 // is local (one line, the same as core's), formatAgo comes from its own subpath, and the locale comes from the server.
 const translator = <C extends Record<string, string>>(c: C) => (key: keyof C & string, vars: Record<string, string | number> = {}): string =>
   (c[key] as string).replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
-/** ACT and NSW are both on Sydney time; the fire data is dated there too. */
-const TZ = "Australia/Sydney";
 /** Park alerts shown before the rest fold into "N more". */
 const SHOWN = 3;
 const DAY_MS = 86_400_000;
 /** Formatters for the visitor's locale, in Sydney time. */
 function formats(locale: string) {
-  const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: TZ, ...o });
+  const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: SYDNEY_TZ, ...o });
   return {
     time: fmt({ hour: "numeric", minute: "2-digit" }),
     date: fmt({ day: "numeric", month: "short" }),
@@ -100,8 +98,9 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
     };
   }, []);
 
-  const link = (href: string, label: string) => (
-    <a href={href} rel="noopener" target="_blank">{label}<span className="visually-hidden"> {m("safety.newTab")}</span></a>
+  /** `named` replaces the accessible name (an alert's link names its alert, so the links aren't all alike); it starts with the visible label. */
+  const link = (href: string, label: string, named?: string) => (
+    <a href={href} rel="noopener" target="_blank" aria-label={named && `${named} ${m("safety.newTab")}`}>{label}<span className="visually-hidden"> {m("safety.newTab")}</span></a>
   );
   /** "9:30 am" today, "9:30 am yesterday", else "9:30 am on Fri, 27 Nov", in a <time>. */
   const when = (t: string | number) => {
@@ -142,24 +141,40 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
   const oldest = (ids: FeedId[]) => ids.map(goodAt).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? file.generatedAt;
   const npwsChecked = when(goodAt("npws"));
 
+  // A feed never read has no last good check: say when we tried, never "last good check".
+  const never = s.stale.filter((id) => file.feeds[id].lastGoodAt === undefined);
+  const old = s.stale.filter((id) => !never.includes(id));
   const notes: ReactNode[] = [];
-  if (!online) {
-    const at = s.lastGoodAt ?? oldest(feeds);
+  if (never.length) {
+    const tried = never.map((id) => file.feeds[id].checkedAt).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? file.generatedAt;
+    notes.push(
+      <Note key="never" severity="warning" icon="i-clock" src={fill(m("safety.tried"), { source: from(names(never)), time: when(tried) })}>
+        <strong>{m("safety.notChecked", { sources: names(never) })}</strong> {officialLinks(never)}
+      </Note>,
+    );
+  }
+  if (!online && s.lastGoodAt) {
+    const at = s.lastGoodAt;
     notes.push(
       <Note key="offline" severity="unknown" icon="i-cloud-off" src={fill(m("safety.lastGood"), { source: from(names(feeds)), time: when(at) })}>
         <strong>{m("safety.offline", { ago: f.ago((now - Date.parse(at)) / 1000) })}</strong> {m("safety.offlineNote")}
       </Note>,
     );
-  } else if (s.stale.length) {
-    const at = oldest(s.stale);
+  } else if (online && old.length) {
+    const at = oldest(old);
     notes.push(
-      <Note key="stale" severity="warning" icon="i-clock" src={fill(m("safety.lastGood"), { source: from(names(s.stale)), time: when(at) })}>
-        <strong>{m("safety.stale", { ago: f.ago((now - Date.parse(at)) / 1000) })}</strong> {officialLinks(s.stale)}
+      <Note key="stale" severity="warning" icon="i-clock" src={fill(m("safety.lastGood"), { source: from(names(old)), time: when(at) })}>
+        <strong>{m("safety.stale", { ago: f.ago((now - Date.parse(at)) / 1000) })}</strong> {officialLinks(old)}
       </Note>,
     );
   }
 
-  const alertNotes = s.alerts.map((a, i) => <AlertNote key={a.alert.id} {...a} lead={i === 0 && !a.upcoming ? s.status : undefined} now={now} m={m} f={f} link={link} checked={npwsChecked} />);
+  // The headline goes on the alert that causes it: the closing one for Closed or Part closed, else the first current one.
+  const leadId =
+    s.status === "closed" || s.status === "part-closed"
+      ? s.alerts.find((a) => a.closes === (s.status === "closed" ? "whole" : "part"))?.alert.id
+      : s.alerts.find((a) => !a.upcoming)?.alert.id;
+  const alertNotes = s.alerts.map((a) => <AlertNote key={a.alert.id} {...a} lead={a.alert.id === leadId ? s.status : undefined} now={now} m={m} f={f} link={link} checked={npwsChecked} />);
   notes.push(...alertNotes.slice(0, SHOWN));
   if (alertNotes.length > SHOWN) {
     notes.push(
@@ -213,7 +228,7 @@ type AlertNoteProps = TrailSafety["alerts"][number] & {
   now: number;
   m: Msg;
   f: Formats;
-  link: (href: string, label: string) => ReactNode;
+  link: (href: string, label: string, named?: string) => ReactNode;
   checked: ReactNode;
 };
 
@@ -238,7 +253,7 @@ function AlertNote({ alert: a, upcoming, lead: status, now, m, f, link, checked 
     <Note severity={severity} icon={next ? "i-info" : ban ? "i-fire" : "i-alert"} kind={ban ? "ban" : undefined} src={src}>
       {lead && <><strong>{lead}</strong>{" "}</>}
       <span className="computed">{m(`safety.kind.${a.kind}`)}</span>{" "}
-      {lead || ban ? a.title : <strong>{a.title}</strong>} {link(href, m("safety.readNpws"))}
+      {lead || ban ? a.title : <strong>{a.title}</strong>} {link(href, m("safety.readNpws"), m("safety.readNpwsNamed", { title: a.title }))}
     </Note>
   );
 }
