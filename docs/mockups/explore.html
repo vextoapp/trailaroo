@@ -40,11 +40,12 @@
   body:not([data-loc="denied"]) .loc-denied, body:not([data-loc="outside"]) .loc-outside { display: none; }
   body:not([data-area="on"]) .area-chip { display: none; }
   body:not([data-results="none"]) .results-none, body[data-results="none"] #ex-cards, body[data-results="none"] .ex-more { display: none; }
+  body:not([data-closures="stale"]) [data-closures-line="stale"], body:not([data-closures="error"]) [data-closures-line="error"] { display: none; }
   .results-none { display: grid; gap: var(--space-3); justify-items: start; padding: var(--space-6) 0; }
   .pcard[data-hl] .cover { outline: 3px solid var(--accent); outline-offset: 3px; }
 </style>
 </head>
-<body data-screen="explore" data-view="list" data-search="closed" data-q="empty" data-loc="ok" data-area="off" data-results="some">
+<body data-screen="explore" data-view="list" data-search="closed" data-q="empty" data-loc="ok" data-area="off" data-results="some" data-closures="ok">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="page">
@@ -154,6 +155,17 @@
         <p class="actions"><button type="button" class="chip area-chip" aria-pressed="true" data-set="area=off" aria-label="In this map area: show all trails again">In this map area<svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button>
           <button type="button" class="chip" data-open-sheet="filters-sheet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-filter"/></svg>Filters (2)</button>
         <label class="sort">Sort <select name="sort"><option>Closest</option><option>Most relevant</option><option>Newest</option><option>Shortest</option><option>Longest</option><option>Least climbing</option><option>Most climbing</option></select></label></p></div>
+      <!-- Only when closures can't be used: no badges then, and one line says why, with its source and a time. -->
+      <div class="notice results-note" data-closures-line="stale" data-severity="warning" role="note">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+        <div><strong>Closures may be out of date, last checked 2 hours ago.</strong> <a href="https://www.nationalparks.nsw.gov.au/alerts">NSW NPWS alerts</a></div>
+        <p class="src"><span class="from">NSW NPWS</span>, last good check <time>7:30 am</time></p>
+      </div>
+      <div class="notice results-note" data-closures-line="error" data-severity="warning" role="note">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+        <div><strong>Closures couldn't be loaded.</strong> <a href="https://www.nationalparks.nsw.gov.au/alerts">NSW NPWS alerts</a></div>
+        <p class="src"><span class="from">NSW NPWS</span>, tried <time>9:41 am</time></p>
+      </div>
       <div class="cards" id="ex-cards"></div>
       <div class="results-none"><p>No trails match these filters.</p><button type="button" class="btn" data-set="results=some">Clear filters</button></div>
       <div class="mock-switch">
@@ -161,6 +173,12 @@
         <div class="segmented" role="group" aria-labelledby="res-switch-h">
           <button type="button" data-set="results=some" aria-pressed="true">Trails found</button>
           <button type="button" data-set="results=none" aria-pressed="false">No matches</button>
+        </div>
+        <p class="meta" id="clos-switch-h">Mock-up only: closures state.</p>
+        <div class="segmented" role="group" aria-labelledby="clos-switch-h">
+          <button type="button" data-set="closures=ok" aria-pressed="true">Up to date</button>
+          <button type="button" data-set="closures=stale" aria-pressed="false">Out of date</button>
+          <button type="button" data-set="closures=error" aria-pressed="false">Couldn't load</button>
         </div>
       </div>
       <p class="ex-more" style="margin-top: var(--space-6); text-align: center"><button type="button" class="btn">Show 24 more</button></p>

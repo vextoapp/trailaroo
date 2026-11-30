@@ -93,10 +93,11 @@
     return `<div class="cover carousel"><div class="slides">${t.photos.map((p) => `<img data-photo="${p}" alt="" loading="lazy">`).join("")}</div>
       ${step(-1, t.name)}${step(1, t.name)}<span class="photo-count" aria-live="polite">1 of ${t.photos.length}</span></div>`;
   };
+  // The badge sits over the cover (CSS), but comes after the title in the DOM, so the trail's name is read first.
   window.cardHtml = (t) => `<article class="pcard">
-      ${cover(t)}${badge(t.badge)}
+      ${cover(t)}
       <button type="button" class="heart" data-save aria-pressed="false" aria-label="Save ${t.name}"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-saved"/></svg></button>
-      <div><h3><a class="title-link" href="trail.html">${t.name}</a></h3><p class="meta num">${t.place} · ${t.away} km away · ${km(t)} · ${t.time} · ${label[t.diff]}</p></div></article>`;
+      <div><h3><a class="title-link" href="trail.html">${t.name}</a></h3><p class="meta num">${t.place} · ${t.away} km away · ${km(t)} · ${t.time} · ${label[t.diff]}</p></div>${badge(t.badge)}</article>`;
 
   window.Dir = { fillPhotos, trailMap, T, byName, photo, profile, profilePath, route, credit, km, wireScrub };
 })();
