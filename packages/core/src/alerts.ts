@@ -14,9 +14,14 @@ export type FeedId = "rfs" | "esa" | "npws";
 export const PARK_ALERT_KINDS = ["closure", "bushfire", "safety", "notice", "fire-ban"] as const;
 export type ParkAlertKind = (typeof PARK_ALERT_KINDS)[number];
 
+/** ACT and NSW are both on Sydney time; fire data is dated there and alert times are shown there. */
+export const SYDNEY_TZ = "Australia/Sydney";
 /** A feed whose last good fetch is older than this is stale. */
 export const STALE_AFTER_S = 3600;
-/** A listed track with the trail's name counts as the trail's own when its point is within this of the trail's bounding box. */
+/**
+ * A listed track with the trail's name counts as the trail's own when its point is within this of the trail's bounding
+ * box. A listed track with another name this close makes the alert a park alert for the trail (never "Closed").
+ */
 export const TRACK_NEAR_M = 5000;
 
 const real = (s: string) => !Number.isNaN(Date.parse(s));
@@ -88,7 +93,7 @@ export function nextWindow(a: ParkAlert, now: Date): Window | undefined {
 }
 
 /** The calendar date (YYYY-MM-DD) in a time zone; fire data is dated in Sydney. */
-export function todayIn(now: Date, tz = "Australia/Sydney"): string {
+export function todayIn(now: Date, tz = SYDNEY_TZ): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   return `${get("year")}-${get("month")}-${get("day")}`;
@@ -115,13 +120,21 @@ export type TrailSafety = {
   tracked: "nsw" | "act" | "none";
   fire?: (Fire & { tomorrow?: Fire; source: "rfs" | "esa"; issuedAt?: string }) | "missing";
   status: "closed" | "part-closed" | "alert" | "clear" | "unknown" | "not-covered" | "act-untracked" | "untracked";
-  alerts: { alert: ParkAlert; match: "park" | "track"; upcoming: boolean }[];
+  /** `closes` marks the alert that makes the status "closed" ("whole") or "part-closed" ("part"). */
+  alerts: { alert: ParkAlert; match: "park" | "track"; upcoming: boolean; closes?: "whole" | "part" }[];
   stale: FeedId[];
   lastGoodAt?: string;
 };
 
 const rank = (r: FireRating) => FIRE_RATINGS.indexOf(r);
+/**
+ * Display order: current closures and bushfires, then upcoming ones, then current safety warnings, notices and park
+ * fire bans, then upcoming ones of those. So a closure never folds into "N more" behind a notice or a fire ban.
+ */
 const KIND_ORDER: Record<ParkAlertKind, number> = { closure: 0, bushfire: 1, safety: 2, notice: 3, "fire-ban": 4 };
+const URGENT: ReadonlySet<ParkAlertKind> = new Set(["closure", "bushfire"]);
+const order = ({ alert, upcoming, closes }: TrailSafety["alerts"][number]) =>
+  (URGENT.has(alert.kind) ? 0 : 20) + (upcoming ? 10 : 0) + KIND_ORDER[alert.kind] * 2 + (closes ? 0 : 1);
 
 /** Metres from a point to a bounding box: 0 inside, else to the nearest point of its edge. */
 function distanceToBboxM([lon, lat]: Position, [w, s, e, n]: SafetyTrail["bbox"]): number {
@@ -129,16 +142,20 @@ function distanceToBboxM([lon, lat]: Position, [w, s, e, n]: SafetyTrail["bbox"]
   return nearest[0] === lon && nearest[1] === lat ? 0 : distanceM([lon, lat], nearest);
 }
 
-/** The ACT entry comes only from the ESA, every NSW district only from the RFS (the RFS feed carries its own ACT copy, which we ignore). */
+/**
+ * The worst rating and any ban across the trail's districts on a date. The ACT entry comes only from the ESA, every NSW
+ * district only from the RFS (the RFS feed carries its own ACT copy, which we ignore). Undefined when any one district
+ * lacks the date: reporting the other district's rating alone could understate the danger.
+ */
 function worstDay(file: AlertsFile, districts: readonly FireDistrict[], date: string): (Fire & { source: "rfs" | "esa" }) | undefined {
   let worst: (Fire & { source: "rfs" | "esa" }) | undefined;
   let ban = false;
-  for (const d of file.fire) {
-    if (!districts.includes(d.district) || d.source !== (d.district === "ACT" ? "esa" : "rfs")) continue;
-    const day = d.days.find((x) => x.date === date);
-    if (!day) continue;
+  for (const district of districts) {
+    const source: "rfs" | "esa" = district === "ACT" ? "esa" : "rfs";
+    const day = file.fire.find((d) => d.district === district && d.source === source)?.days.find((x) => x.date === date);
+    if (!day) return undefined;
     ban ||= day.totalFireBan;
-    if (!worst || rank(day.rating) > rank(worst.rating)) worst = { rating: day.rating, totalFireBan: false, source: d.source };
+    if (!worst || rank(day.rating) > rank(worst.rating)) worst = { rating: day.rating, totalFireBan: false, source };
   }
   return worst && { ...worst, totalFireBan: ban };
 }
@@ -188,17 +205,22 @@ export function trailSafety(file: AlertsFile, trail: SafetyTrail, now: Date): Tr
     const upcoming = !current && nextWindow(alert, now) !== undefined;
     if (!current && !upcoming) continue;
     const park = trailPark === undefined ? undefined : alert.parks.find((p) => normaliseName(p.name) === trailPark);
-    const tracks = alert.tracks.filter(
-      (t) => normaliseName(t.name) === trailName && (park !== undefined || distanceToBboxM(t.at, trail.bbox) <= TRACK_NEAR_M),
-    );
-    if (!park && !tracks.length) continue;
-    alerts.push({ alert, match: tracks.length ? "track" : "park", upcoming });
+    const near = (t: ParkAlert["tracks"][number]) => distanceToBboxM(t.at, trail.bbox) <= TRACK_NEAR_M;
+    const tracks = alert.tracks.filter((t) => normaliseName(t.name) === trailName && (park !== undefined || near(t)));
+    // NPWS often names only a walking track. Another track this close is in the same bush: a park alert, never "Closed".
+    if (!park && !tracks.length && !alert.tracks.some(near)) continue;
+    let closes: "whole" | "part" | undefined;
     if (current && alert.kind === "closure") {
-      if (park?.whole || tracks.some((t) => t.whole)) closed = true;
-      else if (tracks.length) partClosed = true;
+      if (park?.whole || tracks.some((t) => t.whole)) closes = "whole";
+      else if (tracks.length) closes = "part";
     }
+    closed ||= closes === "whole";
+    partClosed ||= closes === "part";
+    alerts.push({ alert, match: tracks.length ? "track" : "park", upcoming, ...(closes && { closes }) });
   }
-  alerts.sort((a, b) => Number(a.upcoming) - Number(b.upcoming) || KIND_ORDER[a.alert.kind] - KIND_ORDER[b.alert.kind]);
+  // Only the alerts that cause the status shown keep their `closes` mark.
+  for (const a of alerts) if (closed && a.closes === "part") delete a.closes;
+  alerts.sort((a, b) => order(a) - order(b));
 
   const status: TrailSafety["status"] = closed
     ? "closed"

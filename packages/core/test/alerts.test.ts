@@ -10,6 +10,7 @@ import {
   type ParkAlert,
   type SafetyTrail,
   STALE_AFTER_S,
+  SYDNEY_TZ,
   TRACK_NEAR_M,
   todayIn,
   trailSafety,
@@ -146,6 +147,28 @@ describe("tracks", () => {
     expect(trailSafety(g, trail({ name: "Wonga Walk" }), NOW).alerts[0]?.match).toBe("park");
     expect(TRACK_NEAR_M).toBe(5000);
   });
+  it("a differently named track within TRACK_NEAR_M is a park alert, never Closed (Piles Creek loop, Brisbane Water NP, 30 Nov 2026)", () => {
+    // NPWS alert 66c07aa5: names only the walking track, part closed, no park. Woy Woy Road Firetrail's start is about 3 km away.
+    const piles = alert({
+      id: "66c07aa5",
+      title: "Closure due to landslide or rockfall risk",
+      windows: [{ from: "2026-10-07T05:21:02.556Z" }],
+      parks: [],
+      tracks: [track("Piles Creek loop", true, [151.270005, -33.43578])],
+    });
+    const woyWoy = trail({ name: "Woy Woy Road Firetrail", park: "Brisbane Water National Park", bbox: [151.278318, -33.472909, 151.287716, -33.45936] });
+    const s = trailSafety(file([piles]), woyWoy, NOW);
+    expect(s.status).toBe("alert");
+    expect(s.alerts).toEqual([{ alert: piles, match: "park", upcoming: false }]);
+  });
+  it("a differently named track further than TRACK_NEAR_M is not attached", () => {
+    const far = alert({ parks: [], tracks: [track("Some Other Walk", true, [bbox[2] + 0.1, -34.15])] });
+    expect(trailSafety(file([far]), trail(), NOW)).toMatchObject({ status: "clear", alerts: [] });
+  });
+  it("a nearby track alert also reaches a trail with no park", () => {
+    const near = alert({ kind: "notice", parks: [], tracks: [track("Some Other Walk", false)] });
+    expect(trailSafety(file([near]), trail({ park: undefined }), NOW)).toMatchObject({ status: "alert", alerts: [{ match: "park" }] });
+  });
   it("a track closure never closes anything before its window", () => {
     const g = file([alert({ windows: [{ from: "2026-12-03T00:00:00Z" }], parks: [], tracks: [track("Wonga Walk", true)] })]);
     const s = trailSafety(g, trail(), NOW);
@@ -214,6 +237,20 @@ describe("fire", () => {
     const f = file([], { fire: [{ district: "Greater Sydney Region", source: "rfs", days: [{ date: "2026-11-29", rating: "high", totalFireBan: false }] }] });
     expect(trailSafety(f, trail(), NOW).fire).toBe("missing");
   });
+  it("missing when any one of the trail's districts lacks today, never the other district's rating", () => {
+    const f = file();
+    const g = { ...f, fire: f.fire.filter((d) => d.district !== "Illawarra/Shoalhaven") };
+    expect(trailSafety(g, trail({ fireDistricts: ["Greater Sydney Region", "Illawarra/Shoalhaven"] }), NOW).fire).toBe("missing");
+    const h = { ...f, fire: f.fire.map((d) => (d.district === "Illawarra/Shoalhaven" ? { ...d, days: [{ date: "2026-12-01", rating: "high" as const, totalFireBan: false }] } : d)) };
+    expect(trailSafety(h, trail({ fireDistricts: ["Greater Sydney Region", "Illawarra/Shoalhaven"] }), NOW).fire).toBe("missing");
+  });
+  it("no tomorrow when any one of the trail's districts lacks it", () => {
+    const f = file();
+    const g = { ...f, fire: f.fire.map((d) => (d.district === "Illawarra/Shoalhaven" ? { ...d, days: d.days.slice(0, 1) } : d)) };
+    const s = trailSafety(g, trail({ fireDistricts: ["Greater Sydney Region", "Illawarra/Shoalhaven"] }), NOW);
+    expect(s.fire).toMatchObject({ rating: "high" });
+    expect(s.fire !== "missing" && s.fire?.tomorrow).toBeUndefined();
+  });
   it("a trail with no fire data for its district is missing", () => {
     expect(trailSafety(file([], { fire: [] }), trail(), NOW).fire).toBe("missing");
   });
@@ -221,6 +258,7 @@ describe("fire", () => {
     expect(todayIn(new Date("2026-11-29T14:30:00Z"))).toBe("2026-11-30");
     expect(todayIn(new Date("2026-11-29T12:30:00Z"))).toBe("2026-11-29");
     expect(todayIn(new Date("2026-11-29T14:30:00Z"), "UTC")).toBe("2026-11-29");
+    expect(SYDNEY_TZ).toBe("Australia/Sydney");
   });
 });
 
@@ -309,7 +347,38 @@ describe("sorting", () => {
     const safety = alert({ id: "safety", kind: "safety" });
     const closure = alert({ id: "closure" });
     const s = trailSafety(file([ban, soon, safety, closure]), trail(), NOW);
-    expect(s.alerts.map((a) => a.alert.id)).toEqual(["closure", "safety", "ban", "soon"]);
+    expect(s.alerts.map((a) => a.alert.id)).toEqual(["closure", "soon", "safety", "ban"]);
+  });
+  it("closures and bushfires, current or upcoming, come before every notice and fire ban, so they never fold away", () => {
+    const later = [{ from: "2026-12-03T00:00:00Z" }];
+    const all = [
+      alert({ id: "up-ban", kind: "fire-ban", windows: later }),
+      alert({ id: "up-notice", kind: "notice", windows: later }),
+      alert({ id: "up-safety", kind: "safety", windows: later }),
+      alert({ id: "ban", kind: "fire-ban" }),
+      alert({ id: "notice", kind: "notice" }),
+      alert({ id: "safety", kind: "safety" }),
+      alert({ id: "up-bushfire", kind: "bushfire", windows: later }),
+      alert({ id: "up-closure", kind: "closure", windows: later }),
+      alert({ id: "bushfire", kind: "bushfire" }),
+      alert({ id: "closure", kind: "closure", parks: [{ name: "Royal National Park", whole: false }] }),
+    ];
+    const s = trailSafety(file(all), trail(), NOW);
+    expect(s.alerts.map((a) => a.alert.id)).toEqual(["closure", "bushfire", "up-closure", "up-bushfire", "safety", "notice", "ban", "up-safety", "up-notice", "up-ban"]);
+  });
+  it("names the alert that closes the trail, and puts it before other closures", () => {
+    const partPark = alert({ id: "part-park", parks: [{ name: "Royal National Park", whole: false }] });
+    const wholeTrack = alert({ id: "whole-track", parks: [{ name: "Royal National Park", whole: false }], tracks: [track("Wonga Walk", true)] });
+    const s = trailSafety(file([partPark, wholeTrack]), trail(), NOW);
+    expect(s.status).toBe("closed");
+    expect(s.alerts.map((a) => [a.alert.id, a.closes])).toEqual([["whole-track", "whole"], ["part-park", undefined]]);
+  });
+  it("names the alert that part-closes the trail", () => {
+    const notice = alert({ id: "notice", kind: "notice" });
+    const partTrack = alert({ id: "part-track", parks: [{ name: "Royal National Park", whole: false }], tracks: [track("Wonga Walk", false)] });
+    const s = trailSafety(file([notice, partTrack]), trail(), NOW);
+    expect(s.status).toBe("part-closed");
+    expect(s.alerts.map((a) => [a.alert.id, a.closes])).toEqual([["part-track", "part"], ["notice", undefined]]);
   });
 });
 
