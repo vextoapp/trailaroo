@@ -11,6 +11,8 @@
     "./trail-text": "./src/trail-text.ts",
     "./related": "./src/related.ts",
     "./exports": "./src/exports.ts",
+    "./weather": "./src/weather.ts",
+    "./weather-cache": "./src/weather-cache.ts",
     "./data/places.json": "./data/places.json"
   },
   "scripts": {

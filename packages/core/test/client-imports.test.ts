@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
  */
 const WEB = join(import.meta.dirname, "../../../apps/web");
 const CORE_SRC = join(import.meta.dirname, "../src");
-const SERVER_ONLY = ["@trailaroo/core", "@trailaroo/core/trail-i18n", "@trailaroo/core/trail-text", "@trailaroo/core/related", "@trailaroo/core/exports"];
+const SERVER_ONLY = ["@trailaroo/core", "@trailaroo/core/trail-i18n", "@trailaroo/core/trail-text", "@trailaroo/core/related", "@trailaroo/core/exports", "@trailaroo/core/weather", "@trailaroo/core/weather-cache"];
 /** Full Zod and every subpath of it; only zod/mini is cheap enough for client code. */
 const isFullZod = (spec: string) => spec === "zod" || (spec.startsWith("zod/") && spec !== "zod/mini");
 const isBanned = (spec: string) => SERVER_ONLY.includes(spec) || isFullZod(spec);
