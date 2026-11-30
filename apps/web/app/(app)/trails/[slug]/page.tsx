@@ -75,7 +75,8 @@ export default async function TrailPage({ params }: Params) {
   /** Open to the wind: tagged for views, or passing a peak or viewpoint (lowers the wind threshold). */
   const exposed = !!(trail.tags?.some((tag) => tag.tag === "views") || trail.sights?.some((s) => s.kind === "peak" || s.kind === "viewpoint"));
   const length = formatDistance(trail.lengthM);
-  const photos = getTrailPhotos(trail.osmId).map(asPhoto);
+  const trailPhotos = getTrailPhotos(trail.osmId);
+  const photos = trailPhotos.map(asPhoto);
   const hasWikidata = trail.sights?.some((s) => s.description);
   const [wikidataBefore, wikidataAfter] = tt("trail.credit.wikidata").split("{wikidata}");
   const [dataCreditBefore, dataCreditAfter] = t("credit.osmLicence").split("{osm}");
@@ -88,7 +89,7 @@ export default async function TrailPage({ params }: Params) {
     steepness: profile ? runsOnLines(trail.lines, steepRuns(profile, trail.lengthM), trail.lengthM) : [],
     surface: trail.surface ? runsOnLines(trail.lines, trail.surface, trail.lengthM) : [],
   };
-  const photoPins = getTrailPhotos(trail.osmId).map((p) => ({ at: p.at, title: p.title }));
+  const photoPins = trailPhotos.map((p) => ({ at: p.at, title: p.title }));
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "TouristAttraction",

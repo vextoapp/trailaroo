@@ -10,6 +10,7 @@ import { Protocol } from "pmtiles";
 import { useEffect, useRef, useState } from "react";
 import type { BBox } from "@/lib/location";
 import { HIGHLIGHT_EVENT } from "@/lib/map-events";
+import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
 import { SCRUB_EVENT } from "./elevation-profile";
 
@@ -84,7 +85,6 @@ type OneTrail = {
 export type MapColourLabels = { group: string; modes: Record<RouteColour, string>; steepness: Record<Steepness, string>; surface: Record<SurfaceKind, string> };
 
 const STEEPNESS_COLOUR: Record<Steepness, string> = { flat: "--grade-flat", moderate: "--grade-moderate", steep: "--grade-steep", "very-steep": "--grade-very-steep" };
-const SURFACE_COLOUR: Record<SurfaceKind, string> = { sealed: "--fam-snow", gravel: "--fam-technical", dirt: "--fam-foot", unknown: "--text-muted" };
 const POI_COLOUR: Record<Poi["kind"], string> = { water: "--fam-water", toilets: "--fam-bike", parking: "--fam-snow", shelter: "--fam-vehicle", viewpoint: "--fam-technical" };
 /** POI kinds with an icon in the basemap sprite, drawn over their circle. */
 const POI_ICON: Partial<Record<Poi["kind"], string>> = { water: "drinking_water", toilets: "toilets" };

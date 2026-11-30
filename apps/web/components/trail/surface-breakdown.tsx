@@ -1,8 +1,6 @@
 import { formatDistance, type SurfaceKind, type SurfaceRun, surfaceBreakdown } from "@trailaroo/core";
 import { tt } from "@trailaroo/core/trail-i18n";
-
-/** Colour of each class, the same tokens as the map's surface mode (trail-map.tsx). */
-const COLOUR: Record<SurfaceKind, string> = { sealed: "var(--fam-snow)", gravel: "var(--fam-technical)", dirt: "var(--fam-foot)", unknown: "var(--text-muted)" };
+import { SURFACE_COLOUR } from "@/lib/surface-colours";
 
 /** Whole percents that add up to 100: round down, then give the leftover points to the largest remainders. */
 function percents(metres: number[]): number[] {
@@ -24,11 +22,11 @@ export function SurfaceBreakdown({ runs }: { runs: SurfaceRun[] }) {
     <section className="mapcard surface-card" aria-labelledby="surface-h" style={{ marginTop: "var(--space-3)" }}>
       <h3 id="surface-h">{tt("trail.surface")}</h3>
       <div className="bar" aria-hidden="true">
-        {kinds.map((k, i) => (pct[i] ? <span key={k} style={{ width: `${pct[i]}%`, background: COLOUR[k] }} /> : null))}
+        {kinds.map((k, i) => (pct[i] ? <span key={k} style={{ width: `${pct[i]}%`, background: `var(${SURFACE_COLOUR[k]})` }} /> : null))}
       </div>
       <ul className="legend num">
         {kinds.map((k, i) => (
-          <li key={k}><i style={{ background: COLOUR[k] }} />{tt("trail.surfaceShare", { kind: tt(`trail.surface.${k}`), distance: formatDistance(metres[k]), percent: pct[i] ?? 0 })}</li>
+          <li key={k}><i style={{ background: `var(${SURFACE_COLOUR[k]})` }} />{tt("trail.surfaceShare", { kind: tt(`trail.surface.${k}`), distance: formatDistance(metres[k]), percent: pct[i] ?? 0 })}</li>
         ))}
       </ul>
       <p className="meta" style={{ marginTop: "var(--space-2)" }}>{tt("trail.surfaceNote")}</p>
