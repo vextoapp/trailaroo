@@ -1,0 +1,85 @@
+"use client";
+import type { chipsWithData } from "@trailaroo/core";
+import { type Filters, type MessageKey, NO_FILTERS, TIMES, t, WITHIN_KM } from "@trailaroo/core";
+import type { ReactNode } from "react";
+import { Sheet } from "./sheet";
+
+type Props = {
+  open: boolean;
+  onClose: () => void;
+  filters: Filters;
+  setFilters: (f: Filters) => void;
+  chips: ReturnType<typeof chipsWithData>;
+  count: number;
+  place: string;
+};
+
+function Group({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
+  return (
+    <div className="filter-group">
+      <h3>{title}</h3>
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset would need a legend; the chips are labelled */}
+      <div className="chips wrap" role="group" aria-label={title}>{children}</div>
+      {note && <p className="meta">{note}</p>}
+    </div>
+  );
+}
+
+const Chip = ({ on, label, toggle }: { on: boolean; label: string; toggle: () => void }) => (
+  <button type="button" className="chip" aria-pressed={on} onClick={toggle}>{label}</button>
+);
+
+const flip = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
+/** Every filter beyond the inline rows (docs/mockups/explore.html #filters-sheet). Loaded on first open. */
+export default function FiltersSheet({ open, onClose, filters: f, setFilters, chips, count, place }: Props) {
+  const set = (patch: Partial<Filters>) => setFilters({ ...f, ...patch });
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={t("filters.title")}
+      foot={
+        <>
+          <button type="button" className="btn" onClick={() => setFilters({ ...NO_FILTERS, fam: f.fam, diff: f.diff, len: f.len, climb: f.climb })}>
+            {t("filters.clear")}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onClose}>
+            {count === 1 ? t("filters.showOne") : t("filters.show", { count })}
+          </button>
+        </>
+      }
+    >
+      <Group title={t("filters.time")}>
+        {(Object.keys(TIMES) as (keyof typeof TIMES)[]).map((k) => (
+          <Chip key={k} on={f.time === k} label={t(`time.${k}`)} toggle={() => set({ time: f.time === k ? undefined : k })} />
+        ))}
+      </Group>
+      <Group title={t("filters.route")}>
+        {(["loop", "one-way"] as const).map((k) => (
+          <Chip key={k} on={f.route === k} label={t(`route.${k}`)} toggle={() => set({ route: f.route === k ? undefined : k })} />
+        ))}
+      </Group>
+      {chips.feat.length > 0 && (
+        <Group title={t("filters.features")}>
+          {chips.feat.map((k) => <Chip key={k} on={f.feat.includes(k)} label={t(`feat.${k}`)} toggle={() => set({ feat: flip(f.feat, k) })} />)}
+        </Group>
+      )}
+      {chips.suit.length > 0 && (
+        <Group title={t("filters.suit")} note={t("filters.suitNote")}>
+          {chips.suit.map((k) => <Chip key={k} on={f.suit.includes(k)} label={t(`suit.${k}`)} toggle={() => set({ suit: flip(f.suit, k) })} />)}
+        </Group>
+      )}
+      {chips.surf.length > 0 && (
+        <Group title={t("filters.surface")}>
+          {chips.surf.map((k) => <Chip key={k} on={f.surf.includes(k)} label={t(`surf.${k}`)} toggle={() => set({ surf: flip(f.surf, k) })} />)}
+        </Group>
+      )}
+      <Group title={t("filters.within", { place })}>
+        {WITHIN_KM.map((k) => (
+          <Chip key={k} on={f.within === k} label={t(`within.${k}` as MessageKey)} toggle={() => set({ within: f.within === k ? undefined : k })} />
+        ))}
+      </Group>
+    </Sheet>
+  );
+}

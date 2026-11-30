@@ -96,13 +96,13 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 
 ### 1. Explore
 
-- [ ] Unified search: trails, places, parks, peaks and points of interest, with typo tolerance and results ranked by distance and rating
-- [ ] Filters: difficulty, length, elevation gain, estimated time, route type (loop, out-and-back, point-to-point), activity, features (views, waterfall, lake, river, beach, forest, wildflowers, wildlife, historic, cave), dog policy, kid-friendly, wheelchair-friendly, surface, shade, distance from me, rating, open or closed
-- [ ] Sort: most relevant, closest, highest rated, most reviewed, newest, shortest, longest
-- [ ] Result cards: photo carousel, mini route map, rating, difficulty, length, estimated time, save and download
-- [ ] Map view: clustered trail pins, route lines on zoom, "search this area", synced with the list (side by side on desktop)
-- [ ] Last viewed and recent searches
-- [ ] Location: device GPS, a chosen home area or a typed place, editable at any time
+- [ ] Unified search: trails, places, parks, peaks and points of interest, with typo tolerance and results ranked by distance and rating (M2, 29 Nov 2026: done except ranking by rating, which needs M3 ratings)
+- [ ] Filters: difficulty, length, elevation gain, estimated time, route type (loop, out-and-back, point-to-point), activity, features (views, waterfall, lake, river, beach, forest, wildflowers, wildlife, historic, cave), dog policy, kid-friendly, wheelchair-friendly, surface, shade, distance from me, rating, open or closed (M2, 29 Nov 2026: done except rating (M3), shade (M7) and open or closed, which arrives with the alerts feed in M2 plan 5)
+- [ ] Sort: most relevant, closest, highest rated, most reviewed, newest, shortest, longest (M2, 29 Nov 2026: done except highest rated and most reviewed, which are M3)
+- [ ] Result cards: photo carousel, mini route map, rating, difficulty, length, estimated time, save and download (M2: the photo carousel comes with the trail page in M2 plan 4; rating and save are M3, download M5)
+- [x] Map view: clustered trail pins, route lines on zoom, "search this area", synced with the list (side by side on desktop) (done 29 Nov 2026)
+- [x] Last viewed and recent searches (done 29 Nov 2026, kept on the device only)
+- [x] Location: device GPS, a chosen home area or a typed place, editable at any time (done 29 Nov 2026, kept on the device only, never in a link)
 
 ### 2. Trail page
 
@@ -244,6 +244,12 @@ Added in M2 (29 Nov 2026, `pnpm data:trails`; constants in `packages/core/src/fe
 - **Suitability tags:** dogs from `dog=*` on the route, or on its ways (any way saying no means "not allowed on part of the route"; allowed needs every way to say so). Wheelchair from `wheelchair=yes` on the route or every way. Kid-friendly from `wheelchair=yes` or `stroller=yes`, or a mapped playground within 300 m of the start. Nothing is ever inferred from a missing tag.
 - **Fire weather districts:** every district the route runs through, so the app can show the worst rating (see the fire danger row below).
 - **Newest:** a trail's id is a UUIDv7 issued when we first see it, so "newest" sorts by the id's timestamp; no extra field.
+
+Explore (M2 plan 3, 29 Nov 2026; constants in `packages/core/src/explore.ts`, `search.ts` and `apps/web/components/trail-map.tsx`):
+- **Filters:** time under 1 h, 1 to 3 h, or over 3 h (from the estimate above). Distance within 10, 25, 50 or 100 km of the chosen place, measured to the start. A surface chip matches when that surface covers at least half the route (a route split evenly matches both); several surface chips match any of them. Feature and suitability chips must all match; "Dogs allowed (where tagged)" matches allowed or on a lead. A trail without the data a filter needs never matches it, and a chip no trail matches is hidden.
+- **Search:** names lower-cased with accents and punctuation removed. Ranked exact name, then name starts with the query, then every word starts a word in the name, then a close spelling (1 letter wrong for words of 4 to 7 letters, 2 for 8 or more; words under 4 letters must match as typed), ties broken by distance. A trail also matches on its park, half a step lower. Up to 5 trails and 3 of each kind of place.
+- **Map:** numbered clusters up to zoom 10 (50 px radius), start pins up to zoom 12, route lines from zoom 10.
+- **On the device:** the chosen location, GPS rounded to about 100 m, 5 recent searches and 5 last-viewed trails, all in local storage and clearable.
 
 ### Source table
 
@@ -684,6 +690,8 @@ Your Raspberry Pi 3 B+ (1 GB RAM) runs one job: the conditions worker. The rest 
 | Trails with gaps in the map data (27 Nov 2026) | When a route is mapped in pieces, we only show the mapped length. If joining the pieces would take more than 10% of that length, the trail is left out rather than shown with a length that's too short. A piece that meets another at a junction counts as joined. On 27 Nov this left out 8 of 383 trails, including Bundian Way and Bondi to Manly. Each nightly rebuild lists them, and a trail comes back once mappers close the gaps in OpenStreetMap. |
 | Place search (27 Nov 2026) | A built-in place list, not Photon, for M2. The nightly data job extracts named places, parks, peaks, lakes, waterfalls and lookouts for the active region into a static file the browser loads the first time search is used and searches locally. $0, no third-party calls, works offline once loaded. No street addresses. Photon stays the plan for Australia-wide or global. |
 | Wildflowers and wildlife filters (29 Nov 2026) | OpenStreetMap has no evidence for either, so no trail carries these tags yet and the Explore chips would match nothing. Hide them until community tags arrive in M3, rather than guess. |
+| Fuzzy search (29 Nov 2026) | Hand-written ranking in `packages/core/src/search.ts`, not a library. It adds about 2 KB, runs on the device against our own place list, and ranks exactly as the design asks (exact, prefix, word start, close spelling, then distance). |
+| Search this area (29 Nov 2026) | The list follows the map only after the person taps "Search this area" (it then shows trails starting inside the view, with a chip to undo it). A list that changed while panning would jump under the reader. |
 | Trail accuracy check (27 Nov 2026) | Moved from M1 to M4. Our length is the mapped OpenStreetMap route itself and climb was checked against known summits, so M1 stands on those. Proving 2% length and 10% climb needs real GPS tracks of whole trails; asking one maintainer to walk 20 trails is a poor use of effort when M4's recording will supply many tracks from real hikes. |
 
 **Still open (sensible defaults so building isn't blocked)**

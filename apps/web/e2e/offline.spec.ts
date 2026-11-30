@@ -46,3 +46,20 @@ test("The offline page reloads into the real page once the connection is back", 
   await context.setOffline(false);
   await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("You're offline");
 });
+
+test("Search still finds places in flight mode once the place list has loaded", async ({ page, context }) => {
+  await page.goto("/explore");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const box = page.getByRole("searchbox", { name: "Trails across the ACT and NSW" });
+  const placesLoaded = page.waitForResponse((r) => r.url().endsWith("/places.json") && r.ok());
+  await box.click();
+  await placesLoaded;
+  // The service worker writes the response to its cache after handing it to the page: wait for the write.
+  await page.waitForFunction(async () => Boolean(await caches.match("/places.json")));
+
+  await context.setOffline(true);
+  await page.reload();
+  await box.fill("katoomba");
+  await expect(page.getByRole("region", { name: "Search suggestions" }).getByRole("button", { name: /^Katoomba Town or suburb/ })).toBeVisible();
+});

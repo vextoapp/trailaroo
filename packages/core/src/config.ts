@@ -10,3 +10,7 @@ export const DEFAULT_LOCALE = "en-AU";
 export const THEME_KEY = "theme";
 /** Local-storage key set once a visitor has seen home or Explore; trail pages then hide "New here?". */
 export const SEEN_HOME_KEY = "seen-home";
+/** Local-storage keys for Explore. All stay on the device: never sent, never in a URL. */
+export const LOCATION_KEY = "location";
+export const RECENT_SEARCHES_KEY = "recent-searches";
+export const LAST_VIEWED_KEY = "last-viewed";
