@@ -1,4 +1,8 @@
 import type { ZodMiniType } from "zod/mini";
+import * as z from "zod/mini";
+
+/** A number within ±limit (180 for longitude, 90 for latitude). Shared by the stored-value schemas. */
+export const coord = (limit: number) => z.number().check(z.gte(-limit), z.lte(limit));
 
 /**
  * Small JSON values kept in localStorage on this device only. Storage can be blocked or full

@@ -12,6 +12,7 @@ export type PlaceKind = z.infer<typeof placeKindSchema>;
 
 const lon = z.number().min(-180).max(180);
 const lat = z.number().min(-90).max(90);
+/** The stored copy in apps/web/lib/recent.ts (zod/mini) has the same shape; change both together. */
 /** [name, kind, lon, lat], plus [west, south, east, north] for parks so the map can fit the whole park. Tuples keep the file small. */
 export const placeSchema = z.union([
   z.tuple([z.string().min(1), placeKindSchema, lon, lat]),

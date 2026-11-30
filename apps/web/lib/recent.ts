@@ -1,6 +1,6 @@
 import { DEFAULT_LOCALE, LAST_VIEWED_KEY, PLACE_KINDS, RECENT_SEARCHES_KEY } from "@trailaroo/core/client";
 import * as z from "zod/mini";
-import { readStored, writeStored } from "./device-store";
+import { coord, readStored, writeStored } from "./device-store";
 
 /** Recent searches and last-viewed trails: 5 each, newest first, kept on this device only. */
 const MAX = 5;
@@ -10,9 +10,9 @@ const nonEmpty = () => z.string().check(z.minLength(1));
 const viewedSchema = z.array(z.object({ slug: nonEmpty(), name: nonEmpty(), park: z.optional(z.string()), at: z.number() }));
 export type Viewed = z.infer<typeof viewedSchema>[number];
 
-const coord = (limit: number) => z.number().check(z.gte(-limit), z.lte(limit));
 const lon = coord(180);
 const lat = coord(90);
+/** The same shape as `placeSchema` in packages/core/src/places.ts (full Zod, kept out of first-load JS). Change both together. */
 const placeSchema = z.union([
   z.tuple([nonEmpty(), z.enum(PLACE_KINDS), lon, lat]),
   z.tuple([nonEmpty(), z.enum(PLACE_KINDS), lon, lat, z.tuple([lon, lat, lon, lat])]),

@@ -1,7 +1,7 @@
 import { ACTIVE_REGION, HOME_AREA, LOCATION_KEY, type Position, t } from "@trailaroo/core/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as z from "zod/mini";
-import { readStored, writeStored } from "./device-store";
+import { coord, readStored, writeStored } from "./device-store";
 
 export type BBox = [west: number, south: number, east: number, north: number];
 
@@ -61,7 +61,6 @@ async function refreshGps(): Promise<Position | undefined> {
   }
 }
 
-const coord = (limit: number) => z.number().check(z.gte(-limit), z.lte(limit));
 const position = z.tuple([coord(180), coord(90)]);
 const chosenSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("home") }),

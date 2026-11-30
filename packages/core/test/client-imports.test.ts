@@ -1,50 +1,106 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Client components ("use client") ship to every visitor, so they must not pull the full Zod library or the
- * server-only core modules into first-load JS. They import "@trailaroo/core/client" and use "zod/mini".
+ * Client code ships to every visitor, so it must not pull the full Zod library or the server-only core modules
+ * into first-load JS. It imports "@trailaroo/core/client" and uses "zod/mini". The check starts at each "use client"
+ * file and follows its static imports (relative and "@/"), because the helpers it imports have no directive.
+ * `import type` is erased and dynamic `import()` is lazy, so both are allowed.
  */
 const WEB = join(import.meta.dirname, "../../../apps/web");
-const BANNED = [
-  "@trailaroo/core",
-  "@trailaroo/core/trail-i18n",
-  "@trailaroo/core/trail-text",
-  "@trailaroo/core/related",
-  "@trailaroo/core/exports",
-  "zod",
-];
+const CORE_SRC = join(import.meta.dirname, "../src");
+const BANNED = ["@trailaroo/core", "@trailaroo/core/trail-i18n", "@trailaroo/core/trail-text", "@trailaroo/core/related", "@trailaroo/core/exports", "zod"];
 
-function sources(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    if (e.name === "node_modules" || e.name === ".next" || e.name.startsWith(".")) return [];
-    const path = join(dir, e.name);
-    return e.isDirectory() ? sources(path) : /\.(ts|tsx)$/.test(e.name) ? [path] : [];
-  });
-}
+type Files = Map<string, string>;
 
-/** Module specifiers of value imports (`import type` is erased, so it is allowed). */
-function valueImports(code: string): string[] {
-  return [...code.matchAll(/^import\s+(type\s+)?[^"';]*?from\s+["']([^"']+)["']|^import\s+["']([^"']+)["']/gm)]
+/** Module specifiers of static value imports and re-exports. */
+function staticImports(code: string): string[] {
+  return [...code.matchAll(/^(?:import|export)\s+(type\s+)?[^"';]*?from\s+["']([^"']+)["']|^import\s+["']([^"']+)["']/gm)]
     .filter((m) => !m[1])
     .map((m) => (m[2] ?? m[3]) as string);
 }
 
-describe("client components", () => {
-  const clients = sources(WEB).filter((f) => /^\s*["']use client["']/.test(readFileSync(f, "utf8")));
+/** Path of a relative (or "@/", when `alias` is given) specifier, or undefined for a package. */
+function resolveSpecifier(from: string, spec: string, files: Files, alias?: string): string | undefined {
+  const base = spec.startsWith("@/") && alias ? join(alias, spec.slice(2)) : spec.startsWith(".") ? resolve(dirname(from), spec) : undefined;
+  if (!base) return undefined;
+  return [base, ...[".ts", ".tsx"].map((e) => base + e), ...[".ts", ".tsx"].map((e) => join(base, `index${e}`))].find((p) => files.has(p));
+}
 
-  it("finds the client components", () => expect(clients.length).toBeGreaterThan(10));
+/** Every banned import found in the files reachable from `entries`, as "file: specifier". */
+function bannedReached(entries: string[], files: Files, banned: string[], alias?: string): string[] {
+  const seen = new Set<string>();
+  const found: string[] = [];
+  const visit = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const spec of staticImports(files.get(file) ?? "")) {
+      if (banned.includes(spec)) found.push(`${file}: ${spec}`);
+      const next = resolveSpecifier(file, spec, files, alias);
+      if (next) visit(next);
+    }
+  };
+  for (const e of entries) visit(e);
+  return found;
+}
 
-  it("recognises banned imports", () => {
-    expect(valueImports('import { t } from "@trailaroo/core";\nimport type { Trail } from "@trailaroo/core";')).toEqual(["@trailaroo/core"]);
-    expect(valueImports('import {\n  a,\n  b,\n} from "zod";')).toEqual(["zod"]);
+function load(dir: string, into: Files = new Map()): Files {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === "node_modules" || e.name === ".next" || e.name.startsWith(".")) continue;
+    const path = join(dir, e.name);
+    if (e.isDirectory()) load(path, into);
+    else if (/\.(ts|tsx)$/.test(e.name)) into.set(path, readFileSync(path, "utf8"));
+  }
+  return into;
+}
+
+describe("the import check itself", () => {
+  const files: Files = new Map([
+    ["/w/a.tsx", '"use client";\nimport { x } from "./lib/b";\nexport * from "./lib/c";'],
+    ["/w/lib/b.ts", 'import { z } from "zod";\nimport type { T } from "@trailaroo/core";\nconst lazy = () => import("zod");'],
+    ["/w/lib/c.ts", 'export * from "@trailaroo/core";\nimport * as m from "zod/mini";'],
+  ]);
+  it("follows relative imports and re-exports into files without the directive", () => {
+    expect(bannedReached(["/w/a.tsx"], files, BANNED)).toEqual(["/w/lib/b.ts: zod", "/w/lib/c.ts: @trailaroo/core"]);
   });
+  it("follows the @/ alias", () => {
+    const aliased: Files = new Map([["/w/a.tsx", 'import "@/lib/b";'], ["/w/lib/b.ts", 'import { z } from "zod";']]);
+    expect(bannedReached(["/w/a.tsx"], aliased, BANNED, "/w")).toEqual(["/w/lib/b.ts: zod"]);
+  });
+  it("ignores type imports, dynamic imports and zod/mini", () => {
+    expect(bannedReached(["/w/lib/b.ts"], new Map([["/w/lib/b.ts", files.get("/w/lib/b.ts")?.replace('import { z } from "zod";\n', "") ?? ""]]), BANNED)).toEqual([]);
+  });
+});
 
+describe("client code", () => {
+  const web = load(WEB);
+  const clients = [...web].filter(([, code]) => /^\s*["']use client["']/.test(code)).map(([f]) => f);
+  it("finds the client components", () => expect(clients.length).toBeGreaterThan(10));
   for (const file of clients) {
-    it(`${file.slice(WEB.length + 1)} imports no full Zod or server-only core module`, () => {
-      const bad = valueImports(readFileSync(file, "utf8")).filter((s) => BANNED.includes(s));
-      expect(bad).toEqual([]);
+    it(`${file.slice(WEB.length + 1)} reaches no full Zod or server-only core module`, () => {
+      expect(bannedReached([file], web, BANNED, WEB)).toEqual([]);
     });
   }
+  it("reaches the helper modules the components import", () => {
+    const reached = new Set<string>();
+    const walk = (f: string) => {
+      if (reached.has(f)) return;
+      reached.add(f);
+      for (const s of staticImports(web.get(f) ?? "")) {
+        const n = resolveSpecifier(f, s, web, WEB);
+        if (n) walk(n);
+      }
+    };
+    for (const c of clients) walk(c);
+    expect(reached.has(join(WEB, "lib/recent.ts"))).toBe(true);
+  });
+});
+
+describe("@trailaroo/core/client", () => {
+  it("and every module it re-exports never import full Zod", () => {
+    const core = load(CORE_SRC);
+    expect(existsSync(join(CORE_SRC, "client.ts"))).toBe(true);
+    expect(bannedReached([join(CORE_SRC, "client.ts")], core, ["zod"])).toEqual([]);
+  });
 });
