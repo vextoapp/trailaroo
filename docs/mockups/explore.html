@@ -19,7 +19,6 @@
   .ex-map .map-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
   .ex-map .pin { r: 13; }
   .ex-map .pin[data-hl] { fill: var(--accent); r: 17; }
-  .ex-map .pin-closed { fill: var(--danger); stroke: var(--map-route-casing); stroke-width: 3; }
   body:not([data-view="map"]) .ex-map { display: none; }
   body[data-view="map"] .results { display: none; }
   @media (min-width: 1100px) {
@@ -177,10 +176,13 @@
         <circle class="pin" data-pin="0" cx="700" cy="560"/>
         <circle class="pin" data-pin="1" cx="860" cy="380"/>
         <circle class="pin" data-pin="2" cx="530" cy="520"/>
-        <circle class="pin-closed" cx="1090" cy="640" r="13"/>
+        <g><circle class="pin-closed-ring" cx="1090" cy="640" r="21"/><path class="pin-closed-cross" d="M1081 631l18 18M1099 631l-18 18"/></g>
       </svg>
       <div class="map-top"><button type="button" class="btn" data-set="area=on"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-search"/></svg>Search this area</button></div>
       <div class="map-controls"><button type="button" class="btn btn-icon" aria-label="Show my location"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-locate"/></svg></button></div>
+      <ul class="map-legend-ex" aria-label="Map key">
+        <li><svg width="22" height="22" viewBox="0 0 44 44" aria-hidden="true"><circle class="pin-closed-ring" cx="22" cy="22" r="18"/><path class="pin-closed-cross" d="M14 14l16 16M30 14L14 30"/></svg>Closed (NSW NPWS)</li>
+      </ul>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps</p>
     </div>
   </div>
@@ -235,6 +237,10 @@
     <div class="filter-group"><h3 id="fg-surf">Surface</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-surf">
         <button type="button" class="chip" aria-pressed="false">Sealed</button><button type="button" class="chip" aria-pressed="false">Gravel</button><button type="button" class="chip" aria-pressed="false">Dirt</button></div></div>
+    <div class="filter-group"><h3 id="fg-clos">Closures</h3>
+      <div class="chips wrap" role="group" aria-labelledby="fg-clos">
+        <button type="button" class="chip" aria-pressed="false">Hide trails with closures</button></div>
+      <p class="meta">Hides trails NSW NPWS lists as closed. Park-wide notices still show.</p></div>
     <div class="filter-group"><h3 id="fg-dist">Distance from Canberra</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-dist" data-single>
         <button type="button" class="chip" aria-pressed="false">Within 10 km</button><button type="button" class="chip" aria-pressed="false">25 km</button><button type="button" class="chip" aria-pressed="false">50 km</button><button type="button" class="chip" aria-pressed="false">100 km</button></div></div>
