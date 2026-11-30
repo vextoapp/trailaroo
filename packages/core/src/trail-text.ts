@@ -7,7 +7,7 @@ import { formatClimb, formatDistance } from "./format";
 import { distanceM, type Position } from "./geo";
 import enAUTrail from "./messages/en-AU.trail.json";
 import type { Place } from "./places";
-import { maxGradePct, steepRuns, windowGrades } from "./steepness";
+import { steepRuns, windowGrades } from "./steepness";
 import type { TagKind, TrailTag } from "./suitability";
 import { surfaceBreakdown } from "./surface";
 import type { Trail } from "./trail";
@@ -52,7 +52,7 @@ export function describeTrail(trail: Trail, town?: { name: string; distM: number
       activity,
       length,
       park: trail.park ? tt("trail.text.park", { park: trail.park }) : "",
-      climb: tt("trail.text.climb", { climb: formatClimb(stats.gainM) }),
+      climb: Math.round(stats.gainM) > 0 ? tt("trail.text.climb", { climb: formatClimb(stats.gainM) }) : "",
     }));
   } else {
     out.push(tt("trail.text.introPlain", { activity, length }));
@@ -68,14 +68,12 @@ export function describeTrail(trail: Trail, town?: { name: string; distM: number
     }
   }
 
-  if (stats && maxGradePct(stats.profile, trail.lengthM) >= STEEP_SENTENCE_MIN_PCT) {
-    const w = steepestWindow(stats.profile, trail.lengthM);
-    if (w) {
-      out.push(tt("trail.text.steepest", {
-        grade: maxGradePct(stats.profile, trail.lengthM),
-        at: km((w.fromM + w.toM) / 2),
-      }));
-    }
+  const steepest = stats && steepestWindow(stats.profile, trail.lengthM);
+  if (steepest && Math.round(Math.abs(steepest.gradePct)) >= STEEP_SENTENCE_MIN_PCT) {
+    out.push(tt("trail.text.steepest", {
+      grade: Math.round(Math.abs(steepest.gradePct)),
+      at: km((steepest.fromM + steepest.toM) / 2),
+    }));
   }
 
   const sights = [...(trail.sights ?? [])].slice(0, MAX_SIGHTS_IN_TEXT).sort((a, b) => a.atM - b.atM);
@@ -140,5 +138,6 @@ const UNTAGGED: { key: "dogs" | "kid-friendly" | "wheelchair"; tags: TagKind[] }
 /** Which of dogs, kid-friendly and wheelchair access have no tag, so the page says "we don't know" rather than "no". */
 export function untaggedNote(tags: TrailTag[]): string | undefined {
   const names = UNTAGGED.filter((u) => !tags.some((t) => u.tags.includes(t.tag))).map((u) => tt(`trail.untagged.${u.key}`));
-  return names.length ? cap(tt("trail.untagged.note", { list: list.format(names) })) : undefined;
+  if (!names.length) return undefined;
+  return cap(tt(names.length === 1 ? "trail.untagged.noteOne" : "trail.untagged.note", { list: list.format(names) }));
 }

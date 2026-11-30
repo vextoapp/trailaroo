@@ -34,7 +34,7 @@ describe("describeTrail", () => {
   it("writes the five sentences in order", () => {
     expect(describeTrail(full, town)).toBe(
       "A loop walk of 2.4 km in Namadgi National Park, climbing 260 m. Mostly gravel. " +
-        "The steepest stretch climbs at up to 13%, around 1.2 km along. " +
+        "The steepest stretch is up to 13%, around 1.2 km along. " +
         "It passes Mt Ainslie and Bridal Falls. The nearest town is Tharwa, 12 km away.",
     );
   });
@@ -46,6 +46,26 @@ describe("describeTrail", () => {
   it("calls bike routes rides and drops the park when there is none", () => {
     const s = describeTrail({ ...full, family: "bike", park: undefined, surface: undefined, sights: undefined });
     expect(s.startsWith("A loop ride of 2.4 km, climbing 260 m.")).toBe(true);
+  });
+});
+
+describe("describeTrail fixes", () => {
+  const stats = full.stats as NonNullable<Trail["stats"]>;
+  it("leaves out the climb when it rounds to 0 m", () => {
+    expect(describeTrail({ ...base, stats: { ...stats, gainM: 0 } })).toContain("A loop walk of 2.4 km.");
+    expect(describeTrail({ ...base, stats: { ...stats, gainM: 0.4 } })).not.toContain("climbing");
+    expect(describeTrail({ ...base, stats: { ...stats, gainM: 1 } })).toContain("climbing 1 m");
+  });
+  it("words a steep descent neutrally", () => {
+    const down = profile.map((e) => 1225 - e);
+    const s = describeTrail({ ...base, stats: { ...stats, profile: down } });
+    expect(s).toContain("The steepest stretch is up to 13%, around 1.2 km along.");
+    expect(s).not.toContain("climbs");
+  });
+  it("names the top 3 ranked sights, in route order", () => {
+    const sight = (name: string, atM: number, osm: string) => ({ kind: "peak" as const, name, at: [149, -35] as [number, number], distM: 5, atM, osm });
+    const s = describeTrail({ ...base, sights: [sight("D", 900, "n4"), sight("A", 1000, "n1"), sight("B", 100, "n2"), sight("C", 50, "n3")] });
+    expect(s).toContain("It passes B, D and A.");
   });
 });
 
@@ -96,6 +116,10 @@ describe("untaggedNote", () => {
   const dog = { tag: "dogs-allowed", evidence: { kind: "route-tag", key: "dog", value: "yes" } } as const;
   it("names what is untagged", () => {
     expect(untaggedNote([dog])).toBe("Kid-friendly and wheelchair access aren't tagged for this trail, so we don't say either way.");
+  });
+  it("is singular for a single missing item", () => {
+    const e = { kind: "route-tag", key: "x", value: "yes" } as const;
+    expect(untaggedNote([dog, { tag: "kid-friendly", evidence: e }])).toBe("Wheelchair access isn't tagged for this trail, so we don't say either way.");
   });
   it("is undefined when all three are tagged", () => {
     const e = { kind: "route-tag", key: "x", value: "yes" } as const;

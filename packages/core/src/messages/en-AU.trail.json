@@ -12,7 +12,7 @@
   "trail.text.surface.sealed": "sealed",
   "trail.text.surface.gravel": "gravel",
   "trail.text.surface.dirt": "dirt",
-  "trail.text.steepest": "The steepest stretch climbs at up to {grade}%, around {at} along.",
+  "trail.text.steepest": "The steepest stretch is up to {grade}%, around {at} along.",
   "trail.text.passes": "It passes {list}.",
   "trail.text.town": "The nearest town is {name}, {distance} away.",
   "trail.words.start": "Start: {lat}, {lon}",
@@ -49,5 +49,6 @@
   "trail.untagged.dogs": "dogs",
   "trail.untagged.kid-friendly": "kid-friendly",
   "trail.untagged.wheelchair": "wheelchair access",
+  "trail.untagged.noteOne": "{list} isn't tagged for this trail, so we don't say either way.",
   "trail.untagged.note": "{list} aren't tagged for this trail, so we don't say either way."
 }
