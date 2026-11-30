@@ -216,7 +216,13 @@ export default function SafetyPanel({ trail, messages, locale, placeholder }: Sa
       </Note>,
     );
   } else if (fire) {
-    const tomorrow = fire.tomorrow && m(fire.tomorrow.totalFireBan ? "safety.tomorrowBan" : "safety.tomorrowNoBan", { rating: m(`safety.rating.${fire.tomorrow.rating}`) });
+    const tm = fire.tomorrow;
+    // As for today: on a border trail, tomorrow's ban names the feed that declared it.
+    const tomorrow =
+      tm &&
+      (tm.totalFireBan && fire.sources.length > 1
+        ? m("safety.tomorrowBanFrom", { rating: m(`safety.rating.${tm.rating}`), source: f.list.format(tm.banSources.map((id) => m(`safety.name.${id}`))) })
+        : m(tm.totalFireBan ? "safety.tomorrowBan" : "safety.tomorrowNoBan", { rating: m(`safety.rating.${tm.rating}`) }));
     notes.push(
       <Note
         key="fire" icon="i-fire" rating={fire.rating}

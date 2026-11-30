@@ -124,7 +124,7 @@ export type TrailSafety = {
    * their issue times, absent when any of them has none.
    */
   /** `banSources`: the feeds that reported today's ban (on a border trail, possibly only one of `sources`). */
-  fire?: (Fire & { tomorrow?: Fire; sources: FireSource[]; banSources: FireSource[]; issuedAt?: string }) | "missing";
+  fire?: (Fire & { tomorrow?: Fire & { banSources: FireSource[] }; sources: FireSource[]; banSources: FireSource[]; issuedAt?: string }) | "missing";
   status: "closed" | "part-closed" | "alert" | "clear" | "unknown" | "not-covered" | "act-untracked" | "untracked";
   /** `closes` marks the alert that makes the status "closed" ("whole") or "part-closed" ("part"). */
   alerts: { alert: ParkAlert; match: "park" | "track"; upcoming: boolean; closes?: "whole" | "part" }[];
@@ -195,7 +195,7 @@ export function trailSafety(file: AlertsFile, trail: SafetyTrail, now: Date): Tr
       fire = {
         rating: w.rating,
         totalFireBan: w.totalFireBan,
-        ...(tm && { tomorrow: { rating: tm.rating, totalFireBan: tm.totalFireBan } }),
+        ...(tm && { tomorrow: { rating: tm.rating, totalFireBan: tm.totalFireBan, banSources: tm.banSources } }),
         sources: w.sources,
         banSources: w.banSources,
         ...(issuedAt && { issuedAt }),
