@@ -102,14 +102,12 @@
         document.querySelector(`[data-focus-on="${t.dataset.set}"]`)?.focus();
       }
 
-      // Carousel: prev/next buttons move one photo; the counter and any [data-credit-for] follow.
+      // Carousel: prev/next buttons scroll one photo (wrapping); the scroll listener below updates the counter and credit.
       if (t.matches(".carousel .step")) {
-        const c = t.closest(".carousel");
-        const n = c.querySelectorAll(".slides > img").length;
-        const i = (Number(c.style.getPropertyValue("--i") || 0) + Number(t.dataset.dir) + n) % n; // wraps, so focus never lands on a disabled button
-        c.style.setProperty("--i", i);
-        c.querySelector(".photo-count").textContent = `${i + 1} of ${n}`;
-        c.dispatchEvent(new CustomEvent("slide", { detail: i }));
+        const slides = t.closest(".carousel").querySelector(".slides");
+        const n = slides.children.length;
+        const i = (Math.round(slides.scrollLeft / slides.clientWidth) + Number(t.dataset.dir) + n) % n;
+        slides.scrollTo({ left: i * slides.clientWidth });
       }
 
       // data-toggle="id" shows or hides one element.
@@ -123,6 +121,19 @@
       if (t.dataset.openSheet) document.getElementById(t.dataset.openSheet).showModal();
       if (t.matches("[data-close]")) t.closest("dialog").close();
     });
+
+    // Carousel scroll (swipe, buttons, keyboard): scroll doesn't bubble, so listen in the capture phase.
+    document.addEventListener("scroll", (e) => {
+      const slides = e.target;
+      if (!slides.matches?.(".carousel .slides")) return;
+      const c = slides.closest(".carousel"), n = slides.children.length;
+      const i = Math.min(n - 1, Math.round(slides.scrollLeft / slides.clientWidth));
+      const count = c.querySelector(".photo-count");
+      const text = `${i + 1} of ${n}`;
+      if (count.textContent === text) return;
+      count.textContent = text;
+      c.dispatchEvent(new CustomEvent("slide", { detail: i }));
+    }, { capture: true, passive: true });
 
     // Clicking the dimmed backdrop closes a sheet.
     document.querySelectorAll("dialog.sheet").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); }));

@@ -100,9 +100,13 @@
   .tags-src { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
   .tags-src li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
   .hours { overflow-x: auto; }
+  .fact-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .wx-note { display: none; }
+  body[data-weather="old"] .wx-old-note, body[data-weather="error"] .wx-error-note { display: grid; }
+  body[data-weather="old"] .wx-computed, body[data-weather="error"] .wx-computed, body[data-weather="error"] .wx-card { display: none; }
 </style>
 </head>
-<body data-screen="trail" data-alerts="act" data-routecolour="plain">
+<body data-screen="trail" data-alerts="act" data-weather="ok" data-routecolour="plain">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
@@ -144,8 +148,16 @@
       <div class="stat"><span class="value">8.2 km</span><span class="label">Length</span></div>
       <div class="stat"><span class="value">520 m</span><span class="label">Elevation gain</span></div>
       <div class="stat"><span class="value">3 h</span><span class="label">Usual time</span></div>
-      <div class="stat"><span class="value">Out and back</span><span class="label">Route</span></div>
+      <div class="stat"><span class="value">One way</span><span class="label">Route</span></div>
     </div>
+
+    <p class="actions fact-actions">
+      <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-share"/></svg>Share</button>
+      <a class="btn" href="#getting-there"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pin"/></svg>Directions</a>
+      <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-export"/></svg>Export GPX</button>
+      <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-export"/></svg>Export KML</button>
+      <a class="btn" href="https://www.openstreetmap.org/relation/7654321"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-edit"/></svg>Suggest an edit</a>
+    </p>
 
     <details class="estimate">
       <summary>Your time: about 2 h 40 min</summary>
@@ -244,20 +256,19 @@
       </div>
       <div class="notice" data-severity="ok" role="note">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-sunset"/></svg>
-        <div>Start by <strong>4:50 pm</strong> to finish before sunset at 8:02 pm at your pace.</div>
+        <div>Start by <strong>4:50 pm</strong> to finish before sunset at 8:02 pm, at the usual time.</div>
       </div>
     </section>
 
     <div class="main-actions">
       <a class="btn btn-primary" href="record.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start this trail</a>
       <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download, 6.4 MB</button>
-      <button type="button" class="btn" data-open-sheet="directions-sheet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-car"/></svg>Directions</button>
       <button type="button" class="btn" data-open-sheet="more-sheet">More</button>
     </div>
   </div>
 
   <aside class="t-side" aria-label="Map and elevation">
-    <div class="map trail-map" role="region" aria-label="Map of Gibraltar Peak: an out and back route from Dalsetta car park north-east up to the summit. A text version follows the map.">
+    <div class="map trail-map" role="region" aria-label="Map of Gibraltar Peak: a one-way route from Dalsetta car park north-east up to the summit. A text version follows the map.">
       <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <use href="icons.svg#terrain" class="terrain"/>
         <use href="icons.svg#terrain-water" class="creek"/>
@@ -343,16 +354,15 @@
   <div class="t-body">
     <section class="section prose" aria-labelledby="about-h">
       <h2 id="about-h">About this trail</h2>
-      <p>An out and back walk of 8.2 km from Dalsetta car park to the granite summit of Gibraltar Peak, climbing 520 m. The first 1.2 km follows a gravel fire trail; the rest is a dirt track that climbs at 10% or more for 1.5 km, up to 14%. Along the way it passes a water tank, granite tors and a lookout at the summit. The nearest town is Tharwa, 16 km away.</p>
+      <p>A one-way walk of 8.2 km in Tidbinbilla Nature Reserve, climbing 520 m. Mostly dirt. The steepest stretch climbs at up to 14%, around 2.5 km along. It passes Mountain Creek, the granite tors and the summit lookout. The nearest town is Tharwa, 16 km away.</p>
       <p class="byline">Written from map data. <a href="https://www.openstreetmap.org/relation/7654321">Suggest an edit on OpenStreetMap</a></p>
-      <h3>Getting there</h3>
-      <p>Starts at Dalsetta car park, Tidbinbilla Nature Reserve (-35.4560, 148.9417). Reserve entry needs a vehicle pass from ACT Parks. <a href="https://www.tidbinbilla.act.gov.au">Buy a pass on the official site</a>.</p>
+      <h3 id="getting-there">Getting there</h3>
       <p class="actions">
         <a class="btn" href="#"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-car"/></svg>Drive</a>
         <a class="btn" href="#"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-bus"/></svg>Public transport</a>
         <a class="btn" href="#"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-walk"/></svg>Walk</a>
       </p>
-      <p class="meta">These open the maps app on your device.</p>
+      <p class="meta">These open directions in your maps app.</p>
     </section>
 
     <section class="section sights" aria-labelledby="sights-h">
@@ -377,7 +387,23 @@
 
     <section class="section weather" aria-labelledby="wx-h">
       <div class="section-head"><h2 id="wx-h">Weather at the trailhead</h2><span class="meta">Open-Meteo, CC BY 4.0, updated 10:00 am</span></div>
-      <div class="card card-pad weather">
+      <div class="mock-switch">
+        <p class="meta" id="wx-switch-h">Mock-up only. Shows the weather states.</p>
+        <div class="segmented" role="group" aria-labelledby="wx-switch-h">
+          <button type="button" data-set="weather=ok" aria-pressed="true">Fresh</button>
+          <button type="button" data-set="weather=old" aria-pressed="false">Old forecast</button>
+          <button type="button" data-set="weather=error" aria-pressed="false">Error</button>
+        </div>
+      </div>
+      <div class="notice wx-note wx-old-note" data-severity="warning" role="note">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg>
+        <div>This forecast is from 6:00 am yesterday. Conditions aren't worked out from an old forecast.</div>
+      </div>
+      <div class="notice wx-note wx-error-note" data-severity="warning" role="note">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg>
+        <div>Weather isn't available right now. Try again later.</div>
+      </div>
+      <div class="card card-pad weather wx-card">
         <div class="days">
           <div><strong>Today</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span><span>33°</span><span class="meta">14°</span></div>
           <div><strong>Tue</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span><span>24°</span><span class="meta">12°</span></div>
@@ -402,20 +428,20 @@
     <section class="section" aria-labelledby="cond-h">
       <div class="section-head"><h2 id="cond-h">Conditions</h2><button type="button" class="btn">Report conditions</button></div>
       <div class="safety">
-        <div class="notice" data-severity="warning" role="note">
+        <div class="notice wx-computed" data-severity="warning" role="note">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-rain"/></svg>
           <div><span class="computed">Computed</span><strong>Likely wet underfoot.</strong></div>
           <p class="src">Because 14 mm of rain fell in the last 72 hours. Open-Meteo, 10:00 am</p>
         </div>
-        <div class="notice" data-severity="warning" role="note">
+        <div class="notice wx-computed" data-severity="warning" role="note">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-sun"/></svg>
           <div><span class="computed">Computed</span><strong>Hot this afternoon.</strong> Carry extra water; the summit has no shade.</div>
           <p class="src">Because it reaches 33° at 3 pm, over our 32° threshold. Open-Meteo, 10:00 am</p>
         </div>
-        <div class="notice" data-severity="warning" role="note">
+        <div class="notice wx-computed" data-severity="warning" role="note">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-wind"/></svg>
           <div><span class="computed">Computed</span><strong>Strong wind on the exposed summit</strong> on Thursday.</div>
-          <p class="src">Because gusts reach 55 km/h and the top 300 m is above the tree line. Open-Meteo, 10:00 am</p>
+          <p class="src">Because gusts reach 55 km/h and this trail has open views. Open-Meteo, 10:00 am</p>
         </div>
         <div class="notice" data-severity="warning">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-users"/></svg>
@@ -507,25 +533,12 @@
 </div>
 </main>
 
-<dialog class="sheet" id="directions-sheet" aria-labelledby="dir-title">
-  <div class="sheet-head"><h2 id="dir-title">Getting to the trailhead</h2><button type="button" class="btn btn-icon btn-quiet" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
-  <div class="sheet-body">
-    <ul class="rows">
-      <li><a class="row" href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-car"/></svg><span class="grow"><strong>Drive</strong><span class="meta">45 min from Civic. Vehicle pass needed.</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
-      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-bus"/></svg><span class="grow"><strong>Public transport</strong><span class="meta">No buses within 10 km of this trailhead.</span></span></div></li>
-      <li><a class="row" href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-walk"/></svg><span class="grow"><strong>Walk from the Visitor Centre</strong><span class="meta">3.4 km, about 50 min</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
-    </ul>
-  </div>
-</dialog>
-
 <dialog class="sheet" id="more-sheet" aria-labelledby="more-title">
   <div class="sheet-head"><h2 id="more-title">More for this trail</h2><button type="button" class="btn btn-icon btn-quiet" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
   <div class="sheet-body">
     <ul class="rows">
       <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><span class="grow">Customise this route</span></button></li>
       <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-saved"/></svg><span class="grow">Add to a list</span></button></li>
-      <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-export"/></svg><span class="grow">Export GPX or KML</span></button></li>
-      <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-edit"/></svg><span class="grow">Suggest an edit on OpenStreetMap</span></button></li>
       <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow">Report a problem</span></button></li>
     </ul>
   </div>
@@ -537,7 +550,7 @@
   const showCredit = (i) => { heroCredit.innerHTML = window.Dir.credit(hero.querySelectorAll(".slides > img")[i].dataset.credit); };
   hero.addEventListener("slide", (e) => showCredit(e.detail));
   showCredit(0);
-  // Elevation profile: sample heights every 100 m along the out and back route.
+  // Elevation profile: sample heights every 100 m along the route (the mock-up profile still draws it out and back).
   const N = 82, KM = 8.2, W = 400, H = 140;
   const out = (d) => { const t = Math.min(d / 4.1, 1); return 690 + 348 * (t * t * (3 - 2 * t)) + 22 * Math.sin(t * 9) * (1 - t); };
   const E = Array.from({ length: N + 1 }, (_, i) => { const d = i / 10; return Math.round(out(d <= 4.1 ? d : KM - d)); });

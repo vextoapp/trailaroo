@@ -250,7 +250,7 @@
     "Bradleys Creek Walk": { state: "closed", severity: "danger", text: "Closed until 12 Dec", from: "NSW NPWS", checked: "9:30 am" },
   };
   document.getElementById("ex-h").textContent = `${T.length} of 37 trails (sample)`;
-  document.getElementById("ex-cards").innerHTML = T.map((t) => window.cardHtml({ ...t, badge: badges[t.name] })).join("");
+  document.getElementById("ex-cards").innerHTML = T.map((t, i) => window.cardHtml({ ...t, photos: i === 0 ? ["rg-menzies", "wetlands-view", "majura-bush"] : t.photos, badge: badges[t.name] })).join("");
   fillPhotos();
 
   // Search panel: opens on focus, groups appear once you type, Escape closes.
