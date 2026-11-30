@@ -1,5 +1,5 @@
 "use client";
-import { t } from "@trailaroo/core";
+import { t } from "@trailaroo/core/client";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { Icon } from "@/components/icon";
 

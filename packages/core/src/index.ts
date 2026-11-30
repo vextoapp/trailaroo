@@ -2,6 +2,7 @@ export * from "./config";
 export * from "./difficulty";
 export * from "./elevation";
 export * from "./explore";
+export * from "./explore-trail";
 export * from "./features";
 export * from "./fire";
 export * from "./format";

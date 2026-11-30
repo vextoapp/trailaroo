@@ -1,6 +1,6 @@
 "use client";
-import type { chipsWithData } from "@trailaroo/core";
-import { type Filters, type MessageKey, NO_FILTERS, TIMES, t, WITHIN_KM } from "@trailaroo/core";
+import type { chipsWithData } from "@trailaroo/core/client";
+import { type Filters, type MessageKey, NO_FILTERS, TIMES, t, WITHIN_KM } from "@trailaroo/core/client";
 import type { ReactNode } from "react";
 import { Sheet } from "./sheet";
 

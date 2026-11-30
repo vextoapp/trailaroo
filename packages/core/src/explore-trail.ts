@@ -1,0 +1,28 @@
+import type { Difficulty } from "./difficulty";
+import { type ExploreTrail, SURFACE_CHIPS } from "./explore";
+import { surfaceBreakdown } from "./surface";
+import { firstSeenMs, type Trail } from "./trail";
+
+export function exploreTrail(trail: Trail, facts?: { difficulty: Difficulty; timeS: number }): ExploreTrail {
+  let surfaces: ExploreTrail["surfaces"] = [];
+  if (trail.surface) {
+    const metres = surfaceBreakdown(trail.surface);
+    const total = Object.values(metres).reduce((a, b) => a + b, 0);
+    surfaces = SURFACE_CHIPS.filter((k) => total > 0 && metres[k] / total >= 0.5);
+  }
+  return {
+    slug: trail.slug,
+    name: trail.name,
+    park: trail.park,
+    family: trail.family,
+    difficulty: facts?.difficulty,
+    lengthM: trail.lengthM,
+    gainM: trail.stats?.gainM,
+    timeS: facts?.timeS,
+    routeType: trail.stats?.routeType,
+    tags: (trail.tags ?? []).map((t) => t.tag),
+    surfaces,
+    start: trail.start,
+    firstSeenMs: firstSeenMs(trail.id),
+  };
+}

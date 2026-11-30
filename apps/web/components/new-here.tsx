@@ -1,4 +1,4 @@
-import { APP_NAME, t } from "@trailaroo/core";
+import { APP_NAME, t } from "@trailaroo/core/client";
 import Link from "next/link";
 
 /** A light strip for people who arrive on a shared trail link. Never blocks the trail.

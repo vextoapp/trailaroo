@@ -1,6 +1,5 @@
-import { ACTIVE_REGION, HOME_AREA, LOCATION_KEY, type Position, t } from "@trailaroo/core";
+import { ACTIVE_REGION, HOME_AREA, LOCATION_KEY, type Position, t } from "@trailaroo/core/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { z } from "zod";
 import { readStored, writeStored } from "./device-store";
 
 export type BBox = [west: number, south: number, east: number, north: number];
@@ -61,13 +60,17 @@ async function refreshGps(): Promise<Position | undefined> {
   }
 }
 
-const position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
-export const chosenSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("home") }),
-  z.object({ kind: z.literal("gps"), at: position }),
-  z.object({ kind: z.literal("place"), name: z.string().min(1), at: position, bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional() }),
-]);
-export type Chosen = z.infer<typeof chosenSchema>;
+const isPosition = (v: unknown): v is Position => Array.isArray(v) && v.length === 2 && isNum(v[0], -180, 180) && isNum(v[1], -90, 90);
+const isNum = (v: unknown, min: number, max: number): v is number => typeof v === "number" && v >= min && v <= max;
+export type Chosen = { kind: "home" } | { kind: "gps"; at: Position } | { kind: "place"; name: string; at: Position; bbox?: BBox };
+const isChosen = (v: unknown): v is Chosen => {
+  if (typeof v !== "object" || v === null) return false;
+  const c = v as Record<string, unknown>;
+  if (c.kind === "home") return true;
+  if (c.kind === "gps") return isPosition(c.at);
+  const box = c.bbox;
+  return c.kind === "place" && typeof c.name === "string" && c.name !== "" && isPosition(c.at) && (box === undefined || (Array.isArray(box) && box.length === 4 && box.every((n) => typeof n === "number")));
+};
 
 const HOME: Chosen = { kind: "home" };
 const HOME_AT: Position = [HOME_AREA.lon, HOME_AREA.lat];
@@ -91,7 +94,7 @@ export function useChosenLocation() {
     };
   }, [choose]);
   useEffect(() => {
-    const stored = readStored(LOCATION_KEY, chosenSchema);
+    const stored = readStored(LOCATION_KEY, isChosen);
     if (!stored) return;
     if (stored.kind !== "gps") return setChosen(stored);
     // An old fix isn't "your location" any more: refresh it if the browser already allows it (no prompt),

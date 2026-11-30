@@ -1,4 +1,4 @@
-import { t } from "@trailaroo/core";
+import { t } from "@trailaroo/core/client";
 
 /** Photos on the home page, all from Wikimedia Commons. Every photo shows this credit where it appears. */
 export type Photo = { src: string; alt: string; author: string; licence: string; page: string };

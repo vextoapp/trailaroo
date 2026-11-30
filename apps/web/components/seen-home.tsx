@@ -1,5 +1,5 @@
 "use client";
-import { SEEN_HOME_KEY } from "@trailaroo/core";
+import { SEEN_HOME_KEY } from "@trailaroo/core/client";
 import { useEffect } from "react";
 
 /** Remembers that this visitor has found their way around (home or Explore), so trail pages stop showing "New here?". */

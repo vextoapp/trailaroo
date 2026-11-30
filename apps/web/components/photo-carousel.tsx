@@ -1,5 +1,5 @@
 "use client";
-import { t } from "@trailaroo/core";
+import { t } from "@trailaroo/core/client";
 import { useRef, useState } from "react";
 import type { Photo } from "./home-photos";
 import { Icon } from "./icon";

@@ -2,12 +2,11 @@
  * Explore's filters and sorts. Honest by design: a trail without the data a filter needs never matches it.
  * Thresholds are recorded in SPEC > Models in use.
  */
-import { z } from "zod";
 import type { Difficulty } from "./difficulty";
 import { distanceM, type Position } from "./geo";
 import type { TagKind } from "./suitability";
-import { type SurfaceKind, surfaceBreakdown } from "./surface";
-import { type Family, firstSeenMs, type Trail } from "./trail";
+import type { SurfaceKind } from "./surface";
+import type { Family } from "./trail";
 
 /** What Explore needs to know about a trail to filter and sort it. */
 export type ExploreTrail = {
@@ -26,30 +25,6 @@ export type ExploreTrail = {
   start: Position;
   firstSeenMs: number;
 };
-
-export function exploreTrail(trail: Trail, facts?: { difficulty: Difficulty; timeS: number }): ExploreTrail {
-  let surfaces: ExploreTrail["surfaces"] = [];
-  if (trail.surface) {
-    const metres = surfaceBreakdown(trail.surface);
-    const total = Object.values(metres).reduce((a, b) => a + b, 0);
-    surfaces = SURFACE_CHIPS.filter((k) => total > 0 && metres[k] / total >= 0.5);
-  }
-  return {
-    slug: trail.slug,
-    name: trail.name,
-    park: trail.park,
-    family: trail.family,
-    difficulty: facts?.difficulty,
-    lengthM: trail.lengthM,
-    gainM: trail.stats?.gainM,
-    timeS: facts?.timeS,
-    routeType: trail.stats?.routeType,
-    tags: (trail.tags ?? []).map((t) => t.tag),
-    surfaces,
-    start: trail.start,
-    firstSeenMs: firstSeenMs(trail.id),
-  };
-}
 
 export const FEATURE_CHIPS = ["views", "waterfall", "lake", "river", "beach", "forest", "historic", "cave"] as const;
 export type FeatureChip = (typeof FEATURE_CHIPS)[number];
@@ -118,33 +93,27 @@ export function sortTrails<T extends ExploreTrail>(list: readonly T[], sort: Sor
 }
 
 /** One allowed value, or undefined for anything else. */
-const one = <const T extends readonly [string, ...string[]]>(allowed: T) => z.enum(allowed).optional().catch(undefined);
+const one = <T extends string>(allowed: readonly T[], v: string | null): T | undefined => allowed.find((a) => a === v);
 /** A comma-separated list, keeping only allowed values, each once. */
-const list = <T extends string>(allowed: readonly T[]) =>
-  z.preprocess(
-    (v) => [...new Set(String(v ?? "").split(","))].filter((x) => allowed.includes(x as T)),
-    z.array(z.enum(allowed as readonly [T, ...T[]])),
-  );
-const linkSchema = z.object({
-  fam: one(FAMILIES),
-  diff: one(DIFFICULTIES),
-  len: one(["short", "mid", "long"]),
-  climb: one(["low", "mid", "high"]),
-  time: one(["under1", "1to3", "over3"]),
-  route: one(ROUTES),
-  feat: list(FEATURE_CHIPS),
-  suit: list(SUIT_CHIPS),
-  surf: list(SURFACE_CHIPS),
-  within: z.coerce.number().pipe(z.literal(WITHIN_KM)).optional().catch(undefined),
-  sort: one(SORTS),
-});
+const list = <T extends string>(allowed: readonly T[], v: string | null): T[] => [...new Set((v ?? "").split(","))].filter((x): x is T => allowed.includes(x as T));
 
 /** Filters and sort from a shareable Explore link. Unknown values are ignored, never an error. */
 export function parseFilters(p: URLSearchParams): { filters: Filters; sort?: Sort } {
-  const raw = Object.fromEntries(Object.keys(linkSchema.shape).map((k) => [k, p.get(k) ?? undefined]));
-  const { sort, ...filters } = linkSchema.parse(raw);
+  const within = Number(p.get("within") ?? Number.NaN);
+  const filters: Filters = {
+    fam: one(FAMILIES, p.get("fam")),
+    diff: one(DIFFICULTIES, p.get("diff")),
+    len: one(["short", "mid", "long"], p.get("len")),
+    climb: one(["low", "mid", "high"], p.get("climb")),
+    time: one(["under1", "1to3", "over3"], p.get("time")),
+    route: one(ROUTES, p.get("route")),
+    feat: list(FEATURE_CHIPS, p.get("feat")),
+    suit: list(SUIT_CHIPS, p.get("suit")),
+    surf: list(SURFACE_CHIPS, p.get("surf")),
+    within: WITHIN_KM.find((k) => k === within),
+  };
   for (const k of Object.keys(filters) as (keyof Filters)[]) if (filters[k] === undefined) delete filters[k];
-  return { filters, sort };
+  return { filters, sort: one(SORTS, p.get("sort")) };
 }
 
 export function filterParams(f: Filters, sort: Sort): URLSearchParams {

@@ -1,4 +1,4 @@
-import { type Difficulty, t } from "@trailaroo/core";
+import { type Difficulty, t } from "@trailaroo/core/client";
 
 /** Difficulty in colour, shape and word, so colour is never the only signal (SPEC > Accessibility). */
 export function DifficultyBadge({ level }: { level: Difficulty }) {

@@ -1,5 +1,5 @@
 "use client";
-import { formatClimb, formatDistance, type Position, pointAlong, type Steepness, steepness, t } from "@trailaroo/core";
+import { formatClimb, formatDistance, type Position, pointAlong, type Steepness, steepness, t } from "@trailaroo/core/client";
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 
 const W = 600, H = 110, PAD = 6;

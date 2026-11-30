@@ -3,7 +3,6 @@ import {
   activeCount,
   chipsWithData,
   type ExploreTrail,
-  exploreTrail,
   type Filters,
   filterParams,
   matches,
@@ -11,6 +10,7 @@ import {
   parseFilters,
   sortTrails,
 } from "../src/explore";
+import { exploreTrail } from "../src/explore-trail";
 import { distanceM, type Position } from "../src/geo";
 import { firstSeenMs, type Trail } from "../src/trail";
 

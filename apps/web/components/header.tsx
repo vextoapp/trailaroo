@@ -1,5 +1,5 @@
 "use client";
-import { APP_NAME, t } from "@trailaroo/core";
+import { APP_NAME, t } from "@trailaroo/core/client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ThemeToggle } from "./theme-toggle";

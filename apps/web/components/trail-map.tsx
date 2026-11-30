@@ -1,6 +1,7 @@
 "use client";
 import { layers, namedFlavor } from "@protomaps/basemaps";
-import { ACTIVE_REGION, type Poi, type Position, type Steepness, type SurfaceKind, t } from "@trailaroo/core";
+import type { Poi, SurfaceKind } from "@trailaroo/core";
+import { ACTIVE_REGION, type Position, type Steepness, t } from "@trailaroo/core/client";
 import type { FeatureCollection } from "geojson";
 import maplibregl, { type ExpressionSpecification, type LayerSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";

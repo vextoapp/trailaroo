@@ -1,5 +1,5 @@
 "use client";
-import { THEME_KEY, t } from "@trailaroo/core";
+import { THEME_KEY, t } from "@trailaroo/core/client";
 import { useEffect, useState } from "react";
 import { Icon } from "./icon";
 

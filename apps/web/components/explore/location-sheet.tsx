@@ -1,5 +1,5 @@
 "use client";
-import { ACTIVE_REGION, HOME_AREA, type Position, rank, t } from "@trailaroo/core";
+import { ACTIVE_REGION, HOME_AREA, type Position, rank, t } from "@trailaroo/core/client";
 import type { Place } from "@trailaroo/core/places";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/icon";
