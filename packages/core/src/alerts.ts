@@ -96,6 +96,12 @@ export function todayIn(now: Date, tz = "Australia/Sydney"): string {
 
 const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
+/** A feed whose last good fetch is missing, unreadable or over STALE_AFTER_S old (fails closed). */
+export function isStale(file: AlertsFile, id: FeedId, now: Date): boolean {
+  const good = file.feeds[id].lastGoodAt;
+  return good === undefined || !(now.getTime() - Date.parse(good) <= STALE_AFTER_S * 1000);
+}
+
 /** What the alert rules need to know about a trail. `Trail` and `ExploreTrail` both fit. */
 export type SafetyTrail = {
   name: string;
@@ -146,10 +152,7 @@ export function trailSafety(file: AlertsFile, trail: SafetyTrail, now: Date): Tr
   const tracked: TrailSafety["tracked"] = hasNsw ? "nsw" : hasAct ? "act" : "none";
 
   const depends: FeedId[] = [...(hasNsw ? (["rfs", "npws"] as const) : []), ...(hasAct ? (["esa"] as const) : [])];
-  const stale = depends.filter((id) => {
-    const good = file.feeds[id].lastGoodAt;
-    return good === undefined || !(now.getTime() - Date.parse(good) <= STALE_AFTER_S * 1000);
-  });
+  const stale = depends.filter((id) => isStale(file, id, now));
   const goods = depends.map((id) => file.feeds[id].lastGoodAt);
   const lastGoodAt = goods.length && goods.every((g) => g !== undefined) ? (goods as string[]).sort((a, b) => Date.parse(a) - Date.parse(b))[0] : undefined;
 

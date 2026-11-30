@@ -85,6 +85,7 @@ p { margin: 0; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
 .chip { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); padding: 0 var(--space-4); border-radius: 999px; border: 1.5px solid var(--border); background: transparent; color: var(--text); font-size: var(--step--1); font-weight: 650; cursor: pointer; white-space: nowrap; }
 .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.chip:disabled { border: 1.5px dashed var(--border); background: transparent; color: var(--text-muted); cursor: not-allowed; }
 .chip .count { font-variant-numeric: tabular-nums; opacity: 0.85; }
 
 /* ---------- Search ---------- */

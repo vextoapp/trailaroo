@@ -4,6 +4,7 @@ import {
   alertsFileSchema,
   isClosed,
   isCurrent,
+  isStale,
   nextWindow,
   normaliseName,
   type ParkAlert,
@@ -278,6 +279,11 @@ describe("stale feeds", () => {
   it("an ACT trail depends on esa only", () => {
     const f = file([], { feeds: { ...feeds(500), esa: { ok: false, checkedAt: iso(1) } } });
     expect(trailSafety(f, trail({ fireDistricts: ["ACT"] }), NOW).stale).toEqual(["esa"]);
+  });
+  it("isStale says whether one feed is out of date (Explore's closures filter needs NPWS fresh)", () => {
+    expect(isStale(file([], { feeds: feeds(59) }), "npws", NOW)).toBe(false);
+    expect(isStale(file([], { feeds: feeds(61) }), "npws", NOW)).toBe(true);
+    expect(isStale(file([], { feeds: feeds(null) }), "npws", NOW)).toBe(true);
   });
   it("an untracked trail depends on nothing", () => {
     expect(trailSafety(file([], { feeds: feeds(null) }), trail({ fireDistricts: undefined }), NOW).stale).toEqual([]);

@@ -1,6 +1,7 @@
 "use client";
 import type { chipsWithData } from "@trailaroo/core/client";
 import { type Filters, type MessageKey, NO_FILTERS, TIMES, t, WITHIN_KM } from "@trailaroo/core/client";
+import type { ClosuresMessages } from "@trailaroo/core/trail-i18n";
 import type { ReactNode } from "react";
 import { Sheet } from "./sheet";
 
@@ -12,6 +13,9 @@ type Props = {
   chips: ReturnType<typeof chipsWithData>;
   count: number;
   place: string;
+  closures: ClosuresMessages;
+  /** Closures are loaded and NSW NPWS is up to date; otherwise the chip is off, so it never seems to hide what it can't. */
+  canHideClosed: boolean;
 };
 
 function Group({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
@@ -25,14 +29,14 @@ function Group({ title, children, note }: { title: string; children: ReactNode; 
   );
 }
 
-const Chip = ({ on, label, toggle }: { on: boolean; label: string; toggle: () => void }) => (
-  <button type="button" className="chip" aria-pressed={on} onClick={toggle}>{label}</button>
+const Chip = ({ on, label, toggle, disabled }: { on: boolean; label: string; toggle: () => void; disabled?: boolean }) => (
+  <button type="button" className="chip" aria-pressed={on} onClick={toggle} disabled={disabled}>{label}</button>
 );
 
 const flip = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 /** Every filter beyond the inline rows (docs/mockups/explore.html #filters-sheet). Loaded on first open. */
-export default function FiltersSheet({ open, onClose, filters: f, setFilters, chips, count, place }: Props) {
+export default function FiltersSheet({ open, onClose, filters: f, setFilters, chips, count, place, closures, canHideClosed }: Props) {
   const set = (patch: Partial<Filters>) => setFilters({ ...f, ...patch });
   return (
     <Sheet
@@ -75,6 +79,9 @@ export default function FiltersSheet({ open, onClose, filters: f, setFilters, ch
           {chips.surf.map((k) => <Chip key={k} on={f.surf.includes(k)} label={t(`surf.${k}`)} toggle={() => set({ surf: flip(f.surf, k) })} />)}
         </Group>
       )}
+      <Group title={closures["closures.group"]} note={closures[canHideClosed ? "closures.note" : "closures.needs"]}>
+        <Chip on={f.hideClosed} label={closures["closures.hide"]} toggle={() => set({ hideClosed: !f.hideClosed })} disabled={!canHideClosed} />
+      </Group>
       <Group title={t("filters.within", { place })}>
         {WITHIN_KM.map((k) => (
           <Chip key={k} on={f.within === k} label={t(`within.${k}` as MessageKey)} toggle={() => set({ within: f.within === k ? undefined : k })} />

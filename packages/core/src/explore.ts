@@ -59,13 +59,16 @@ export type Filters = {
   suit: SuitChip[];
   surf: SurfaceChip[];
   within?: (typeof WITHIN_KM)[number];
+  /** "Hide trails with closures": hides only trails core's alert rules call closed (status "closed"). */
+  hideClosed: boolean;
 };
-export const NO_FILTERS: Filters = { feat: [], suit: [], surf: [] };
+export const NO_FILTERS: Filters = { feat: [], suit: [], surf: [], hideClosed: false };
 
 export const SORTS = ["relevant", "closest", "newest", "shortest", "longest", "flattest", "steepest"] as const;
 export type Sort = (typeof SORTS)[number];
 
-export function matches(t: ExploreTrail, f: Filters, from: Position): boolean {
+/** `closed`: the slugs of closed trails, from up-to-date alerts; undefined while they aren't known, when nothing is hidden for closures. */
+export function matches(t: ExploreTrail, f: Filters, from: Position, closed?: ReadonlySet<string>): boolean {
   if (f.fam && t.family !== f.fam) return false;
   if (f.diff && t.difficulty !== f.diff) return false;
   if (f.len && !LENGTHS[f.len](t.lengthM)) return false;
@@ -76,6 +79,7 @@ export function matches(t: ExploreTrail, f: Filters, from: Position): boolean {
   if (!f.suit.every((x) => SUIT_TAGS[x].some((tag) => t.tags.includes(tag)))) return false;
   if (f.surf.length && !f.surf.some((x) => t.surfaces.includes(x))) return false;
   if (f.within && distanceM(from, t.start) > f.within * 1000) return false;
+  if (f.hideClosed && closed?.has(t.slug)) return false;
   return true;
 }
 
@@ -117,12 +121,14 @@ const linkSchema = z.object({
   surf: list(SURFACE_CHIPS),
   within: z.catch(z.optional(z.pipe(z.coerce.number(), z.literal(WITHIN_KM))), undefined),
   sort: one(SORTS),
+  open: z.pipe(z.transform((v) => v === "1"), z.boolean()),
 });
 
 /** Filters and sort from a shareable Explore link. Unknown values are ignored, never an error. */
 export function parseFilters(p: URLSearchParams): { filters: Filters; sort?: Sort } {
   const raw = Object.fromEntries(Object.keys(linkSchema.shape).map((k) => [k, p.get(k) ?? undefined]));
-  const { sort, ...filters } = z.parse(linkSchema, raw);
+  const { sort, open, ...rest } = z.parse(linkSchema, raw);
+  const filters: Filters = { ...rest, hideClosed: open };
   for (const k of Object.keys(filters) as (keyof Filters)[]) if (filters[k] === undefined) delete filters[k];
   return { filters, sort };
 }
@@ -135,6 +141,7 @@ export function filterParams(f: Filters, sort: Sort): URLSearchParams {
   }
   for (const k of ["feat", "suit", "surf"] as const) if (f[k].length) p.set(k, f[k].join(","));
   if (f.within) p.set("within", String(f.within));
+  if (f.hideClosed) p.set("open", "1");
   if (sort !== "closest") p.set("sort", sort);
   return p;
 }
@@ -150,6 +157,6 @@ export function chipsWithData(trails: readonly ExploreTrail[]): { feat: FeatureC
   };
 }
 
-/** How many choices are made in the filters sheet (time, route, features, suitability, surface, distance). */
+/** How many choices are made in the filters sheet (time, route, features, suitability, surface, closures, distance). */
 export const activeCount = (f: Filters): number =>
-  (f.time ? 1 : 0) + (f.route ? 1 : 0) + f.feat.length + f.suit.length + f.surf.length + (f.within ? 1 : 0);
+  (f.time ? 1 : 0) + (f.route ? 1 : 0) + f.feat.length + f.suit.length + f.surf.length + (f.hideClosed ? 1 : 0) + (f.within ? 1 : 0);

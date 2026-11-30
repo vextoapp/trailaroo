@@ -31,11 +31,13 @@ const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const pointFC = (p: Position | null | undefined): FeatureCollection =>
   p ? { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: p } }] } : EMPTY;
 
-export type MapTrail = { slug: string; start: Position };
+/** `closed`: NSW NPWS lists the trail as closed (core's trailSafety); its start pin is the danger ring with a cross. */
+export type MapTrail = { slug: string; start: Position; closed?: boolean };
 const startsFC = (trails: readonly MapTrail[]): FeatureCollection => ({
   type: "FeatureCollection",
-  features: trails.map((x) => ({ type: "Feature", properties: { slug: x.slug }, geometry: { type: "Point", coordinates: x.start } })),
+  features: trails.map((x) => ({ type: "Feature", properties: { slug: x.slug, closed: Boolean(x.closed) }, geometry: { type: "Point", coordinates: x.start } })),
 });
+const closedCount = (trails: readonly MapTrail[]) => String(trails.filter((x) => x.closed).length);
 const inSlugs = (trails: readonly MapTrail[]): ExpressionSpecification => ["in", ["get", "slug"], ["literal", trails.map((x) => x.slug)]];
 const isSlug = (slug: string | null): ExpressionSpecification => ["==", ["get", "slug"], slug ?? ""];
 
@@ -51,6 +53,7 @@ function showHighlight(map: maplibregl.Map, node: HTMLElement, { trails, hl }: E
 function showTrails(map: maplibregl.Map, node: HTMLElement, state: ExploreState): ExploreState {
   const next = { ...state, hl: state.trails.some((x) => x.slug === state.hl) ? state.hl : null };
   node.dataset.trailCount = String(next.trails.length);
+  node.dataset.closedCount = closedCount(next.trails);
   if (map.getSource("starts")) {
     map.getSource<maplibregl.GeoJSONSource>("starts")?.setData(startsFC(next.trails));
     for (const id of ["trail-casing", "trail-line"]) map.setFilter(id, inSlugs(next.trails));
@@ -112,24 +115,32 @@ function showColour(map: maplibregl.Map, colour: RouteColour): void {
 }
 
 /**
- * A chevron for the route's direction. The basemap sprite's "arrow" is a faint grey one-way marker that
- * can't be recoloured and vanishes on the route, so draw one as an SDF icon that takes the theme's colour.
+ * Icons drawn as SDF strokes, so they take the theme's colour. A chevron for the route's direction (the basemap
+ * sprite's "arrow" is a faint grey one-way marker that can't be recoloured and vanishes on the route), and the cross
+ * inside a closed trail's start pin (docs/mockups/explore.html).
  */
 const ROUTE_ARROW = "route-arrow";
-function addRouteArrow(map: maplibregl.Map): void {
+const CLOSED_CROSS = "closed-cross";
+const STROKES: Record<string, [number, number][][]> = {
+  [ROUTE_ARROW]: [[[11, 7], [21, 16], [11, 25]]],
+  [CLOSED_CROSS]: [[[10, 10], [22, 22]], [[22, 10], [10, 22]]],
+};
+function addStrokeIcon(map: maplibregl.Map, id: string): void {
   const size = 32;
+  const strokes = STROKES[id];
   const g = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  if (!g || map.hasImage(ROUTE_ARROW)) return;
+  if (!strokes || !g || map.hasImage(id)) return;
   g.canvas.width = g.canvas.height = size;
   g.strokeStyle = "#000";
   g.lineWidth = 6;
   g.lineCap = g.lineJoin = "round";
-  g.beginPath();
-  g.moveTo(11, 7);
-  g.lineTo(21, 16);
-  g.lineTo(11, 25);
-  g.stroke();
-  map.addImage(ROUTE_ARROW, g.getImageData(0, 0, size, size), { sdf: true, pixelRatio: 2 });
+  for (const [first, ...rest] of strokes) {
+    g.beginPath();
+    if (first) g.moveTo(...first);
+    for (const p of rest) g.lineTo(...p);
+    g.stroke();
+  }
+  map.addImage(id, g.getImageData(0, 0, size, size), { sdf: true, pixelRatio: 2 });
 }
 
 function oneSources(one: OneTrail): StyleSpecification["sources"] {
@@ -157,6 +168,8 @@ function oneLayers(colour: RouteColour): LayerSpecification[] {
   ];
 }
 
+const CLOSED_PIN: ExpressionSpecification = ["all", ["!", ["has", "point_count"]], ["get", "closed"]];
+
 function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, explore?: ExploreState, one?: { trail: OneTrail; colour: RouteColour }): StyleSpecification {
   const theme = themeNow();
   // Protomaps' light and dark flavours, with land and water from the Golden hour tokens.
@@ -167,7 +180,10 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
         { id: "trail-hl", type: "line", source: "trails", filter: isSlug(explore.hl), layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": cssVar("--focus"), "line-width": ["interpolate", ["linear"], ["zoom"], 9, 4, 15, 8] } },
         { id: "clusters", type: "circle", source: "starts", filter: ["has", "point_count"], paint: { "circle-color": cssVar("--accent"), "circle-stroke-width": 3, "circle-stroke-color": cssVar("--map-route-casing"), "circle-radius": ["step", ["get", "point_count"], 16, 10, 20, 50, 26] } },
         { id: "cluster-count", type: "symbol", source: "starts", filter: ["has", "point_count"], layout: { "text-field": ["get", "point_count_abbreviated"], "text-font": ["Noto Sans Medium"], "text-size": 13, "text-allow-overlap": true }, paint: { "text-color": cssVar("--accent-contrast") } },
-        { id: "start-pin", type: "circle", source: "starts", maxzoom: PIN_MAX_ZOOM, filter: ["!", ["has", "point_count"]], paint: { "circle-radius": 7, "circle-color": cssVar("--route"), "circle-stroke-width": 3, "circle-stroke-color": cssVar("--map-route-casing") } },
+        { id: "start-pin", type: "circle", source: "starts", maxzoom: PIN_MAX_ZOOM, filter: ["all", ["!", ["has", "point_count"]], ["!", ["get", "closed"]]], paint: { "circle-radius": 7, "circle-color": cssVar("--route"), "circle-stroke-width": 3, "circle-stroke-color": cssVar("--map-route-casing") } },
+        // Closed (NSW NPWS): the danger ring with a cross. The list's "Closed" badges are its text version.
+        { id: "start-closed", type: "circle", source: "starts", maxzoom: PIN_MAX_ZOOM, filter: CLOSED_PIN, paint: { "circle-radius": 9, "circle-color": cssVar("--surface"), "circle-stroke-width": 3.5, "circle-stroke-color": cssVar("--danger") } },
+        { id: "start-closed-cross", type: "symbol", source: "starts", maxzoom: PIN_MAX_ZOOM, filter: CLOSED_PIN, layout: { "icon-image": CLOSED_CROSS, "icon-allow-overlap": true, "icon-size": 0.75 }, paint: { "icon-color": cssVar("--danger") } },
         { id: "start-hl", type: "circle", source: "hl", paint: { "circle-radius": 10, "circle-color": cssVar("--focus"), "circle-stroke-width": 4, "circle-stroke-color": cssVar("--map-route-casing") } },
       ]
     : [];
@@ -209,7 +225,7 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
 }
 
 type Props =
-  | { mode: "all"; label: string; trails: readonly MapTrail[]; focus: BBox; onArea: (bbox: BBox) => void }
+  | { mode: "all"; label: string; trails: readonly MapTrail[]; focus: BBox; onArea: (bbox: BBox) => void; closedKey: [label: string, item: string] }
   | ({ mode: "one"; label: string; lines: [number, number][][]; bbox: [number, number, number, number]; labels: MapColourLabels } & OneTrail);
 
 /** MapLibre map of all trails (Explore) or one trail (trail page). Client-only, loaded lazily. */
@@ -266,9 +282,9 @@ export default function TrailMap(props: Props) {
     // The box can still be settling when the map starts (fonts, lazy load); keep the canvas matched to it.
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(node);
+    // Our icons aren't in the sprite: add them whenever a style (first load, theme swap) asks for one.
+    map.on("styleimagemissing", (e) => addStrokeIcon(map, e.id));
     if (!all) {
-      // Our icon isn't in the sprite: add it whenever a style (first load, theme swap) asks for it.
-      map.on("styleimagemissing", (e) => { if (e.id === ROUTE_ARROW) addRouteArrow(map); });
       // A mode chosen while the style was still loading.
       map.on("style.load", () => showColour(map, colourNow.current));
     }
@@ -284,12 +300,14 @@ export default function TrailMap(props: Props) {
 
     if (all) {
       node.dataset.trailCount = String(explore.current.trails.length);
+      node.dataset.closedCount = closedCount(explore.current.trails);
       const open = (e: maplibregl.MapLayerMouseEvent) => {
         const slug = e.features?.[0]?.properties?.slug;
         if (typeof slug === "string") router.push(`/trails/${slug}`);
       };
       map.on("click", "trail-line", open);
       map.on("click", "start-pin", open);
+      map.on("click", "start-closed", open);
       map.on("click", "clusters", async (e) => {
         const f = e.features?.[0];
         const id = f?.properties?.cluster_id;
@@ -297,7 +315,7 @@ export default function TrailMap(props: Props) {
         const zoom = await map.getSource<maplibregl.GeoJSONSource>("starts")?.getClusterExpansionZoom(id);
         map.easeTo({ center: f.geometry.coordinates as [number, number], zoom });
       });
-      for (const layer of ["trail-line", "start-pin", "clusters"]) {
+      for (const layer of ["trail-line", "start-pin", "start-closed", "clusters"]) {
         map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
         map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
       }
@@ -396,6 +414,14 @@ export default function TrailMap(props: Props) {
         {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-arrows": "on" })}
       />
       {props.mode === "one" && !offline && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} />}
+      {props.mode === "all" && !offline && props.trails.some((x) => x.closed) && (
+        <ul className="map-legend-ex" aria-label={props.closedKey[0]}>
+          <li>
+            <svg width="22" height="22" viewBox="0 0 44 44" aria-hidden="true"><circle className="pin-closed-ring" cx="22" cy="22" r="18" /><path className="pin-closed-cross" d="M14 14l16 16M30 14L14 30" /></svg>
+            {props.closedKey[1]}
+          </li>
+        </ul>
+      )}
       {areaButton && (
         <div className="map-top">
           <button type="button" className="btn" onClick={searchArea}>{t("map.searchArea")}</button>

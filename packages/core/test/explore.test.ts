@@ -114,6 +114,15 @@ describe("matches", () => {
     expect(matches(et({ family: "bike" }), f({ fam: "foot" }), from)).toBe(false);
     expect(matches(et({ difficulty: "hard" }), f({ diff: "hard" }), from)).toBe(true);
   });
+  it("hides closed trails only when asked and only those core lists as closed", () => {
+    const closed = new Set(["a"]);
+    expect(matches(et({ slug: "a" }), NO_FILTERS, from, closed)).toBe(true);
+    expect(matches(et({ slug: "a" }), f({ hideClosed: true }), from, closed)).toBe(false);
+    expect(matches(et({ slug: "b" }), f({ hideClosed: true }), from, closed)).toBe(true);
+  });
+  it("hides nothing for closures while they aren't known (the chip is off then, and Explore says why)", () => {
+    expect(matches(et({ slug: "a" }), f({ hideClosed: true }), from)).toBe(true);
+  });
 });
 
 describe("parseFilters and filterParams", () => {
@@ -129,6 +138,12 @@ describe("parseFilters and filterParams", () => {
   });
   it("ignores values repeated or of the wrong shape", () => {
     expect(parseFilters(new URLSearchParams("fam=foot&fam=bike&within=25.0&diff=EASY")).filters).toEqual({ ...NO_FILTERS, fam: "foot", within: 25 });
+  });
+  it("keeps Hide trails with closures as open=1", () => {
+    const hide = { ...NO_FILTERS, hideClosed: true };
+    expect(filterParams(hide, "closest").toString()).toBe("open=1");
+    expect(parseFilters(new URLSearchParams("open=1")).filters).toEqual(hide);
+    expect(parseFilters(new URLSearchParams("open=yes")).filters).toEqual(NO_FILTERS);
   });
   it("ignores an unknown sort", () => expect(parseFilters(new URLSearchParams("sort=rating")).sort).toBeUndefined());
 });
@@ -157,5 +172,6 @@ describe("chipsWithData and activeCount", () => {
   it("counts the chips chosen in the filters sheet", () => {
     expect(activeCount(NO_FILTERS)).toBe(0);
     expect(activeCount({ ...NO_FILTERS, len: "short", feat: ["views", "lake"], within: 25 })).toBe(3);
+    expect(activeCount({ ...NO_FILTERS, hideClosed: true })).toBe(1);
   });
 });

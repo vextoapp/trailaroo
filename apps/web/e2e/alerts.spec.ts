@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { z } from "zod";
 import { type AlertsFile, alertsFileSchema, type ParkAlert, todayIn } from "../../../packages/core/src/alerts";
 import { ACT_SLUG, FIXTURE_PARK, FIXTURE_SLUG } from "./fixtures";
 
@@ -7,6 +9,14 @@ import { ACT_SLUG, FIXTURE_PARK, FIXTURE_SLUG } from "./fixtures";
 const DEFAULT_ALERT_TITLE = "Track works near Hermitage Foreshore";
 const fixtureUrl = `/trails/${FIXTURE_SLUG}`;
 const TIME = /\d{1,2}:\d\d\s?[ap]m/;
+
+// Core's data modules import JSON without import attributes, which Playwright's ESM loader rejects, so read the file directly.
+const trails = z
+  .object({ trails: z.array(z.object({ slug: z.string(), name: z.string(), park: z.string().optional(), fireDistricts: z.array(z.string()).optional() })) })
+  .parse(JSON.parse(readFileSync(new URL("../../../packages/core/data/trails.json", import.meta.url), "utf8"))).trails;
+const named = (slug: string) => trails.find((x) => x.slug === slug)?.name ?? "";
+/** An NSW trail in another park NPWS names, for a park-wide notice. */
+const other = trails.find((x) => x.park && x.park !== FIXTURE_PARK && x.fireDistricts?.some((d) => d !== "ACT"));
 
 const safety = (page: Page) => page.getByRole("region", { name: "Safety today", exact: true });
 
@@ -169,6 +179,68 @@ test.describe(() => {
     await expect(untracked.getByRole("link", { name: "Check ACT Parks" })).toHaveAttribute("href", "https://www.parks.act.gov.au/");
     await expect(safety(page)).not.toContainText("No alerts");
     await expectAccessible(page);
+  });
+});
+
+test.describe("Explore closures", () => {
+  test.use({ serviceWorkers: "block" });
+  const fixtureName = named(FIXTURE_SLUG);
+  const card = (page: Page, name: string) => page.locator(".pcard").filter({ has: page.getByRole("link", { name, exact: true }) });
+  const search = (q: string, extra = "") => `/explore?q=${encodeURIComponent(q)}${extra}`;
+  const hideChip = (page: Page) => page.getByRole("dialog", { name: "Filters" }).getByRole("group", { name: "Closures" }).getByRole("button", { name: "Hide trails with closures" });
+  const closure = alert({ kind: "closure", title: "Park closed due to storm damage", parks: [{ name: FIXTURE_PARK, whole: true }] });
+
+  test("a closed trail says Closed with source and time; Hide trails with closures hides it, not a park-wide notice", async ({ page }) => {
+    if (!other?.park) throw new Error("no NSW trail in another park");
+    await serve(page, alertsFile({ parkAlerts: [closure, alert({ id: "n2", parks: [{ name: other.park, whole: true }] })] }));
+    await page.goto(search(fixtureName));
+    const badge = card(page, fixtureName).getByRole("note");
+    await expect(badge).toContainText("Closed");
+    await expect(badge).toContainText("NSW NPWS");
+    await expect(badge).toContainText(TIME);
+    expect((await new AxeBuilder({ page }).include(".cards").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
+
+    await page.getByRole("button", { name: "Filters", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Filters" })).toContainText("Hides trails NSW NPWS lists as closed. Park-wide notices still show.");
+    await hideChip(page).click();
+    await expect(hideChip(page)).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(card(page, fixtureName)).toHaveCount(0);
+    await expect(page).toHaveURL(/open=1/);
+
+    await page.goto(search(other.name, "&open=1"));
+    const notice = card(page, other.name).getByRole("note");
+    await expect(notice).toContainText("Park alert");
+    await expect(notice).toContainText("NSW NPWS");
+    await expect(card(page, other.name)).not.toContainText("Closed");
+  });
+
+  test("with out-of-date closures there are no badges, a line says so, and the filter is off", async ({ page }) => {
+    await serve(page, alertsFile({ npwsGoodMin: -120, parkAlerts: [closure] }));
+    await page.goto(search(fixtureName, "&open=1"));
+    const line = page.getByRole("note").filter({ hasText: "Closures may be out of date" });
+    await expect(line.getByRole("link", { name: /NSW NPWS alerts/ })).toHaveAttribute("href", "https://www.nationalparks.nsw.gov.au/alerts");
+    await expect(card(page, fixtureName)).toBeVisible();
+    await expect(card(page, fixtureName).getByRole("note")).toHaveCount(0);
+    await page.getByRole("button", { name: /^Filters/ }).click();
+    await expect(hideChip(page)).toBeDisabled();
+    await expect(page.getByRole("dialog", { name: "Filters" })).toContainText("Needs up-to-date closures");
+  });
+
+  test("when closures can't load, a line says so and links NPWS", async ({ page }) => {
+    await serve(page, '{"error":"unavailable"}', 503);
+    await page.goto(search(fixtureName));
+    const line = page.getByRole("note").filter({ hasText: "Closures couldn't be loaded" });
+    await expect(line.getByRole("link", { name: /NSW NPWS alerts/ })).toHaveAttribute("href", "https://www.nationalparks.nsw.gov.au/alerts");
+    await expect(card(page, fixtureName).getByRole("note")).toHaveCount(0);
+  });
+
+  test("the map marks closed trails' start pins, with a key", async ({ page, isMobile }) => {
+    test.skip(isMobile, "the map sits beside the list on desktop");
+    await serve(page, alertsFile({ parkAlerts: [closure] }));
+    await page.goto(search(fixtureName));
+    await expect(page.locator(".ex-map .map-canvas")).toHaveAttribute("data-closed-count", "1");
+    await expect(page.locator(".ex-map").getByText("Closed (NSW NPWS)")).toBeVisible();
   });
 });
 

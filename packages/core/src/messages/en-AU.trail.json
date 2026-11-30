@@ -243,5 +243,21 @@
   "safety.credit.npws": "Park alerts from {npws}, © State of NSW and DCCEEW (CC BY 4.0)",
   "safety.creditName.rfs": "NSW RFS",
   "safety.creditName.esa": "ACT Emergency Services Agency",
-  "safety.creditName.npws": "NSW National Parks and Wildlife Service"
+  "safety.creditName.npws": "NSW National Parks and Wildlife Service",
+  "closures.closed": "Closed",
+  "closures.parkAlert": "Park alert",
+  "closures.checked": "{source}, checked {time}",
+  "closures.source": "NSW NPWS",
+  "closures.stale": "Closures may be out of date.",
+  "closures.error": "Closures couldn't be loaded.",
+  "closures.link": "NSW NPWS alerts",
+  "closures.newTab": "(opens in a new tab)",
+  "closures.group": "Closures",
+  "closures.hide": "Hide trails with closures",
+  "closures.note": "Hides trails NSW NPWS lists as closed. Park-wide notices still show.",
+  "closures.needs": "Needs up-to-date closures",
+  "closures.mapKey": "Map key",
+  "closures.legend": "Closed (NSW NPWS)",
+  "closures.credit": "Park alerts from {npws}, © State of NSW and DCCEEW (CC BY 4.0)",
+  "closures.creditName": "NSW National Parks and Wildlife Service"
 }
