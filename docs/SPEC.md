@@ -99,29 +99,29 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 - [ ] Unified search: trails, places, parks, peaks and points of interest, with typo tolerance and results ranked by distance and rating (M2, 29 Nov 2026: done except ranking by rating, which needs M3 ratings)
 - [ ] Filters: difficulty, length, elevation gain, estimated time, route type (loop, out-and-back, point-to-point), activity, features (views, waterfall, lake, river, beach, forest, wildflowers, wildlife, historic, cave), dog policy, kid-friendly, wheelchair-friendly, surface, shade, distance from me, rating, open or closed (M2, 29 Nov 2026: done except rating (M3), shade (M7) and open or closed, which arrives with the alerts feed in M2 plan 5)
 - [ ] Sort: most relevant, closest, highest rated, most reviewed, newest, shortest, longest (M2, 29 Nov 2026: done except highest rated and most reviewed, which are M3)
-- [ ] Result cards: photo carousel, mini route map, rating, difficulty, length, estimated time, save and download (M2: the photo carousel comes with the trail page in M2 plan 4; rating and save are M3, download M5)
+- [ ] Result cards: photo carousel, mini route map, rating, difficulty, length, estimated time, save and download (M2, 30 Nov 2026: the photo carousel is done, built but untested on real photos because none have been picked yet; rating and save are M3, download M5)
 - [x] Map view: clustered trail pins, route lines on zoom, "search this area", synced with the list (side by side on desktop) (done 29 Nov 2026)
 - [x] Last viewed and recent searches (done 29 Nov 2026, kept on the device only)
 - [x] Location: device GPS, a chosen home area or a typed place, editable at any time (done 29 Nov 2026, kept on the device only, never in a link)
 
 ### 2. Trail page
 
-- [ ] Header: photos, name, park, rating, difficulty, length, elevation gain, estimated time, route type
+- [ ] Header: photos, name, park, rating, difficulty, length, elevation gain, estimated time, route type (M2: done except rating, M3)
 - [ ] Personal time estimate based on your past pace
-- [ ] Description (written by the community or generated from data and labelled as such), with how to get there
-- [ ] Interactive map: route, start point, direction arrows, photo pins, points of interest, water, toilets, parking, shelters
-- [ ] Elevation profile that highlights the matching point on the map as you scrub, with steepness colouring and max grade
-- [ ] Surface breakdown, with surface colouring along the map line
-- [ ] Top sights from OpenStreetMap and Wikidata
-- [ ] Tags with confidence and source
+- [x] Description (written by the community or generated from data and labelled as such), with how to get there
+- [x] Interactive map: route, start point, direction arrows, photo pins, points of interest, water, toilets, parking, shelters
+- [x] Elevation profile that highlights the matching point on the map as you scrub, with steepness colouring and max grade
+- [x] Surface breakdown, with surface colouring along the map line
+- [x] Top sights from OpenStreetMap and Wikidata
+- [x] Tags with confidence and source
 - [ ] 3D flyover preview (terrain) and photo tour
 - [ ] Popular times by hour and day, and a community heatmap
-- [ ] Weather: 7-day and hourly forecast, sunrise and sunset, UV, wind, rain in the last 72 hours, fire danger, official warnings
-- [ ] Conditions: computed (wet terrain, heat, wind) plus community reports that expire and official park alerts and closures
+- [ ] Weather: 7-day and hourly forecast, sunrise and sunset, UV, wind, rain in the last 72 hours, fire danger, official warnings (M2: done except fire danger and official warnings, plan 5)
+- [ ] Conditions: computed (wet terrain, heat, wind) plus community reports that expire and official park alerts and closures (M2: computed done; official alerts in plan 5; community reports M3)
 - [ ] Reviews: AI summary that cites its sources, search, filters, likes, the reviewer's linked recording
-- [ ] Actions: download offline, save to a list, share, start navigation, customise route, directions (drive, public transport, walk), report a problem, suggest an edit, export GPX, KML or FIT
-- [ ] Nearby and similar trails
-- [ ] Data sources and attribution, and the date data was last updated
+- [ ] Actions: download offline, save to a list, share, start navigation, customise route, directions (drive, public transport, walk), report a problem, suggest an edit, export GPX, KML or FIT (M2: share, directions, suggest an edit, GPX and KML done; FIT M4, download M5, save M3, start navigation M4, customise M6, report M3)
+- [x] Nearby and similar trails
+- [x] Data sources and attribution, and the date data was last updated
 
 ### 3. Navigate and record
 
@@ -250,6 +250,19 @@ Explore (M2 plan 3, 29 Nov 2026; constants in `packages/core/src/explore.ts`, `s
 - **Search:** names lower-cased with accents and punctuation removed. Ranked exact name, then name starts with the query, then every word starts a word in the name, then a close spelling (1 letter wrong for words of 4 to 7 letters, 2 for 8 or more; words under 4 letters must match as typed), ties broken by distance. A trail also matches on its park, half a step lower. Up to 5 trails and 3 of each kind of place.
 - **Map:** numbered clusters up to zoom 10 (50 px radius), start pins up to zoom 12, route lines from zoom 10.
 - **On the device:** the chosen location, GPS rounded to about 100 m, 5 recent searches and 5 last-viewed trails, all in local storage and clearable.
+
+Trail page (M2 plan 4, 30 Nov 2026; constants in `packages/core/src/steepness.ts`, `related.ts`, `weather.ts` and `conditions.ts`):
+- **Steepness:** grade = rise ÷ run over windows of at least 100 m of the 120-point profile (window = `max(1, ceil(100 / stepM))` profile steps). Bands by absolute grade: flat under 5%, moderate 5 to under 10%, steep 10 to under 15%, very steep 15% or more. Max grade is the largest absolute window grade, rounded to a whole percent. The steepest-stretch sentence says the trail "is up to" that grade, since it can be a descent.
+- **Nearby:** starts within 10 km of this trail's start, closest first, up to 4.
+- **Similar:** same family, start within 100 km, length within ±30%, climb within ±30% or ±100 m (whichever is wider), not already in Nearby; ranked by `|ln(lenA/lenB)| + |gainA − gainB| / max(gainA, 100)`, up to 4. Trails without stats aren't similar to anything.
+- **Weather cell:** `floor(lat × 10)` and `floor(lon × 10)`, id like `-354_1489`, forecast for the cell centre. Server cache 1 hour; on an upstream failure, serve the cached copy up to 6 hours old with its real fetch time, and don't ask Open-Meteo again for that cell for 10 minutes.
+- **Rain in the last 72 hours:** the sum of the hourly rain before the forecast was fetched; "not known" when more than 6 of the 72 hours are missing.
+- **Computed conditions,** checked for today and the next 2 days, earliest day named:
+  - wet underfoot: 10 mm or more of rain in the 72 hours before the forecast was fetched;
+  - heat: an hourly temperature of 32 °C or more between 9 am and 6 pm;
+  - wind: gusts of 50 km/h or more on an exposed trail (a `views` tag, or a `peak` or `viewpoint` sight), or 70 km/h or more on any trail;
+  - daylight (today only): "Start by {time} to finish before sunset at {sunset}" from the usual time; after that time, "Starting now, you'd finish after sunset at {sunset}." Not shown after today's sunset.
+  - Hints are hidden, with a note, when the forecast is more than 6 hours old.
 
 ### Source table
 
@@ -693,6 +706,12 @@ Your Raspberry Pi 3 B+ (1 GB RAM) runs one job: the conditions worker. The rest 
 | Fuzzy search (29 Nov 2026) | Hand-written ranking in `packages/core/src/search.ts`, not a library. It adds about 2 KB, runs on the device against our own place list, and ranks exactly as the design asks (exact, prefix, word start, close spelling, then distance). |
 | Search this area (29 Nov 2026) | The list follows the map only after the person taps "Search this area" (it then shows trails starting inside the view, with a chip to undo it). A list that changed while panning would jump under the reader. |
 | Trail accuracy check (27 Nov 2026) | Moved from M1 to M4. Our length is the mapped OpenStreetMap route itself and climb was checked against known summits, so M1 stands on those. Proving 2% length and 10% climb needs real GPS tracks of whole trails; asking one maintainer to walk 20 trails is a poor use of effort when M4's recording will supply many tracks from real hikes. |
+| Weather proxy (30 Nov 2026) | The web server fetches Open-Meteo per 0.1° cell of trail starts only, in-memory cache for an hour, stale copy up to 6 hours on failure; at most 2,784 calls a day, inside the free tier. After an upstream failure it waits 10 minutes before asking again for that cell, to stay inside the free tier. |
+| Trail-page strings (30 Nov 2026) | A second catalogue that only server code and lazy chunks import, to protect the first-load budget. |
+| First-load budget unit (30 Nov 2026) | "200 KB" means 200 kB, which is 200,000 bytes of gzip transfer, measured the way the baseline doc says (Lighthouse, mobile) with the real MapLibre chunk subtracted. The earlier "195 KB" figures were KiB (1,024 bytes); main measured 200.8 kB before plan 4 started, so the trail page was already at the limit. |
+| Zod in the browser (30 Nov 2026) | Client code imports `@trailaroo/core/client`, which has no Zod and adds `zod/mini` for the few client-side boundaries; full Zod loads only in lazy chunks. A guard test (`packages/core/test/client-imports.test.ts`) enforces it. `zod/mini` costs about 23 kB gzip under Turbopack. Hand-written guards would save about 17 kB more but would break "Zod at every boundary", so `zod/mini` was chosen. |
+| Rain in the last 72 hours (30 Nov 2026) | Shown as "not known" when more than 6 of the 72 hours are missing, rather than a total that looks complete. |
+| Steepest-stretch wording (30 Nov 2026) | The sentence says the trail "is up to" that grade, not "climbs", because the steepest stretch can be a descent. |
 
 **Still open (sensible defaults so building isn't blocked)**
 
