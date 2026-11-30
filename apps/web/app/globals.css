@@ -79,3 +79,23 @@ html[data-seen-home] .newhere { display: none; }
 .finder-wrap { position: relative; }
 .search-panel[data-open] { display: grid; gap: var(--space-5); }
 .explore:has(.search-panel[data-open]) .float-switch { display: none; }
+/* Trail page sections (mirror trail.html's page styles) */
+.trail .gh-body > div { min-width: 0; } /* lets the sights row scroll inside the column instead of widening the page */
+.trail .fact-actions { margin-bottom: var(--space-2); }
+.share-status { align-self: center; }
+.share-status:empty { position: absolute; } /* out of the row's gaps until it has something to say */
+.trail .prose { max-width: 68ch; display: grid; gap: var(--space-3); }
+.trail .prose .byline { font-size: var(--step--1); color: var(--text-muted); }
+.trail .sights .card { display: grid; grid-template-rows: auto 1fr; }
+.trail .sights .pic { aspect-ratio: 3 / 2; background: var(--surface-2); display: grid; place-items: center; color: var(--text-muted); }
+.trail .sights .pic svg { width: 36px; height: 36px; }
+.trail .sights .body { padding: var(--space-3); display: grid; gap: 2px; align-content: start; }
+.trail .sights h3 { font-size: var(--step-0); }
+.tags-src { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.tags-src li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+/* Photo carousel in the trail header: one slide per photo, count bottom right, credit bottom left. */
+.carousel .slides > .slide { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; }
+.carousel .slide > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.carousel .step:disabled { opacity: 0.4; cursor: default; }
+.trail-cover.carousel .credit { z-index: 2; }
+.trail-cover .photo-count { left: auto; right: var(--space-3); bottom: var(--space-3); }

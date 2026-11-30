@@ -1,4 +1,8 @@
 import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, type Trail, t } from "@trailaroo/core";
+import placesData from "@trailaroo/core/data/places.json";
+import { placeFileSchema } from "@trailaroo/core/places";
+import { tt } from "@trailaroo/core/trail-i18n";
+import { describeTrail, nearestTown } from "@trailaroo/core/trail-text";
 import { getTrail, getTrailPhotos, importedAt, trailFacts, trails } from "@trailaroo/core/trails";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -8,15 +12,21 @@ import { ElevationProfile } from "@/components/elevation-profile";
 import { Icon } from "@/components/icon";
 import { LazyMap } from "@/components/lazy-map";
 import { NewHere } from "@/components/new-here";
-import { PhotoCredit } from "@/components/photo-credit";
+import { PhotoCarousel } from "@/components/photo-carousel";
 import { PreviewBanner } from "@/components/preview-banner";
 import { RememberViewed } from "@/components/remember-viewed";
+import { ShareButton } from "@/components/share-button";
+import { RelatedTrails } from "@/components/trail/related";
+import { Sights } from "@/components/trail/sights";
+import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
 
 type Params = { params: Promise<{ slug: string }> };
 
 const CAPAD_URL = "https://www.dcceew.gov.au/environment/land/nrs/science/capad";
+/** Towns for "the nearest town is…", read at build time; server-only, never sent to the browser. */
+const places = placeFileSchema.parse(placesData as unknown).places;
 
 export const dynamicParams = false;
 export const generateStaticParams = () => trails.map((trail) => ({ slug: trail.slug }));
@@ -42,13 +52,16 @@ export default async function TrailPage({ params }: Params) {
   const trail = getTrail((await params).slug);
   if (!trail) notFound();
   const [lon, lat] = trail.start;
-  const directions = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
+  const directions = (mode: "driving" | "transit" | "walking") => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
   const osmUrl = `https://www.openstreetmap.org/relation/${trail.osmId}`;
+  const editUrl = `https://www.openstreetmap.org/edit?relation=${trail.osmId}`;
+  const routeUrl = `/trails/${trail.slug}/route`;
   const place = trail.park ?? trail.operator ?? trail.network;
   const facts = trailFacts(trail);
   const length = formatDistance(trail.lengthM);
-  const firstPhoto = getTrailPhotos(trail.osmId)[0];
-  const photo = firstPhoto && asPhoto(firstPhoto);
+  const photos = getTrailPhotos(trail.osmId).map(asPhoto);
+  const hasWikidata = trail.sights?.some((s) => s.description);
+  const [wikidataBefore, wikidataAfter] = tt("trail.credit.wikidata").split("{wikidata}");
   const [dataCreditBefore, dataCreditAfter] = t("credit.osmLicence").split("{osm}");
   const [capadBefore, capadAfter] = t("credit.capad").split("{capad}");
   const [elevCreditBefore, elevCreditAfter] = t("credit.elevation").split("{mapterhorn}");
@@ -60,7 +73,7 @@ export default async function TrailPage({ params }: Params) {
     name: trail.name,
     description: metaDescription(trail),
     url,
-    image: `${url}/cover.png`,
+    image: photos[0] ? [`${url}/cover.png`, photos[0].src] : `${url}/cover.png`,
     geo: { "@type": "GeoCoordinates", latitude: lat, longitude: lon },
     ...(trail.park && { containedInPlace: { "@type": "Park", name: trail.park } }),
   };
@@ -77,15 +90,7 @@ export default async function TrailPage({ params }: Params) {
         <NewHere />
         <RememberViewed slug={trail.slug} name={trail.name} park={trail.park} />
       </div>
-      {photo ? (
-        <div className="cover trail-cover">
-          {/* biome-ignore lint/performance/noImgElement: photos are pre-sized on our CDN; no image optimiser on the server keeps it small and cheap */}
-          <img src={photo.src} alt={t("photo.trailAlt", { trail: trail.name })} width={1000} height={667} fetchPriority="high" />
-          <PhotoCredit photo={photo} />
-        </div>
-      ) : (
-        <TrailCover trail={trail} className="trail-cover" />
-      )}
+      {photos.length ? <PhotoCarousel photos={photos} label={trail.name} priority /> : <TrailCover trail={trail} className="trail-cover" />}
       <div className="gh-head">
         <h1>{trail.name}</h1>
         <div className="sub">
@@ -104,14 +109,28 @@ export default async function TrailPage({ params }: Params) {
               <div className="stat"><span className="value"><DifficultyBadge level={facts.difficulty} /></span><span className="label">{t("trail.difficulty")}</span></div>
             </div>
           )}
-          <div style={{ marginBottom: "var(--space-6)" }}><PreviewBanner /></div>
-          {(trail.description || (trail.from && trail.to)) && (
-            <section aria-labelledby="love-h" style={{ marginBottom: "var(--space-7)" }}>
-              <h2 id="love-h">{t("trail.aboutWalk")}</h2>
-              {trail.from && trail.to && <p>{t("trail.from", { from: trail.from, to: trail.to })}</p>}
-              {trail.description && <p style={{ marginTop: "var(--space-2)" }}>{trail.description}</p>}
-            </section>
-          )}
+          <div className="actions fact-actions">
+            <ShareButton title={trail.name} url={url} label={tt("trail.share")} />
+            <a className="btn" href="#getting-there"><Icon id="i-pin" small />{tt("trail.directionsShort")}</a>
+            <a className="btn" href={`${routeUrl}.gpx`} download><Icon id="i-export" small />{tt("trail.exportGpx")}</a>
+            <a className="btn" href={`${routeUrl}.kml`} download><Icon id="i-export" small />{tt("trail.exportKml")}</a>
+            <a className="btn" href={editUrl}><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
+          </div>
+          <div style={{ margin: "var(--space-6) 0" }}><PreviewBanner /></div>
+          <section className="prose" aria-labelledby="trail-about-h" style={{ marginBottom: "var(--space-7)" }}>
+            <h2 id="trail-about-h">{tt("trail.aboutTrail")}</h2>
+            <p>{describeTrail(trail, nearestTown(trail.start, places))}</p>
+            {trail.from && trail.to && <p>{t("trail.from", { from: trail.from, to: trail.to })}</p>}
+            {trail.description && <p>{trail.description}</p>}
+            <p className="byline">{tt("trail.byline")} <a href={editUrl}>{tt("trail.suggestEditOsm")}</a></p>
+            <h3 id="getting-there">{tt("trail.gettingThere")}</h3>
+            <p className="actions">
+              <a className="btn" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{tt("trail.drive")}</a>
+              <a className="btn" href={directions("transit")} rel="noopener" target="_blank"><Icon id="i-bus" small />{tt("trail.transit")}</a>
+              <a className="btn" href={directions("walking")} rel="noopener" target="_blank"><Icon id="i-walk" small />{tt("trail.walk")}</a>
+            </p>
+            <p className="meta">{tt("trail.directionsNote")}</p>
+          </section>
           <section aria-labelledby="route-h">
             <h2 id="route-h">{t("trail.route")}</h2>
             <div className="mapcard" style={{ marginTop: "var(--space-4)" }}>
@@ -126,6 +145,10 @@ export default async function TrailPage({ params }: Params) {
             )}
             <p className="meta" style={{ marginTop: "var(--space-3)" }}>{t("trail.estimates")}</p>
           </section>
+          {trail.sights && <Sights sights={trail.sights} />}
+          {trail.tags && <Tags tags={trail.tags} lengthM={trail.lengthM} />}
+          {/* Weather at the trailhead (Task 10) goes here, between "What it's like" and "Nearby trails". */}
+          <RelatedTrails trail={trail} />
           <section aria-labelledby="about-h" style={{ marginTop: "var(--space-7)" }}>
             <h2 id="about-h">{t("trail.aboutData")}</h2>
             <p style={{ marginTop: "var(--space-3)" }}>{t("trail.aboutDataBody", { id: trail.osmId, date: dateFmt.format(new Date(importedAt)) })}</p>
@@ -135,6 +158,7 @@ export default async function TrailPage({ params }: Params) {
               {mapCreditBefore}<a href="https://protomaps.com">Protomaps</a>{mapCreditAfter}{" "}
               {elevCreditBefore}<a href="https://mapterhorn.com/attribution">Mapterhorn</a>{elevCreditAfter}
               {trail.park && <> {capadBefore}<a href={CAPAD_URL}>CAPAD 2024</a>{capadAfter}</>}
+              {hasWikidata && <> {wikidataBefore}<a href="https://www.wikidata.org">Wikidata</a>{wikidataAfter}</>}
             </p>
           </section>
         </div>
@@ -144,7 +168,7 @@ export default async function TrailPage({ params }: Params) {
             <p className="meta num">{t("trail.start")}: {lat.toFixed(4)}, {lon.toFixed(4)}</p>
           </div>
           <b className="book-phone num">{length}</b>
-          <a className="btn btn-primary" href={directions} rel="noopener" target="_blank"><Icon id="i-car" small />{t("trail.directions")}</a>
+          <a className="btn btn-primary" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{t("trail.directions")}</a>
         </aside>
       </div>
     </main>

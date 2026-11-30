@@ -74,7 +74,6 @@
   "explore.mid": "5 to 15 km",
   "explore.long": "Over 15 km",
   "explore.length": "Length",
-  "trail.aboutWalk": "About this walk",
   "trail.route": "The route",
   "trail.actions": "Trail actions",
   "home.heroAlt": "Clear water running over granite boulders on the Gudgenby River in Namadgi National Park",
@@ -214,5 +213,10 @@
   "map.searchArea": "Search this area",
   "map.inArea": "In this map area",
   "map.inAreaClear": "In this map area: show all trails again",
-  "location.changeLabel": "Change where trails are sorted from"
+  "location.changeLabel": "Change where trails are sorted from",
+  "photo.carousel": "Photos of {trail}",
+  "photo.slide": "{n} of {total}",
+  "photo.previous": "Previous photo of {trail}",
+  "photo.next": "Next photo of {trail}",
+  "share.copied": "Link copied"
 }

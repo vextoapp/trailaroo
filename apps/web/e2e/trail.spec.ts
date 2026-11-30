@@ -1,0 +1,125 @@
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { FIXTURE_SLUG } from "./fixtures";
+
+// Core's data modules import JSON without import attributes, which Playwright's ESM loader rejects, so read the files directly.
+const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+type DataTrail = { slug: string; osmId: number; sights?: unknown[]; tags?: unknown[]; stats?: unknown };
+const trails: DataTrail[] = readJson("../../../packages/core/data/trails.json").trails;
+const photos: Record<string, unknown[]> = readJson("../../../packages/core/data/trail-photos.json");
+
+const fixtureUrl = `/trails/${FIXTURE_SLUG}`;
+const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
+
+const seriousViolations = async (page: Page) =>
+  (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations.filter(
+    (v) => v.impact === "serious" || v.impact === "critical",
+  );
+
+test("description is written from map data", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  const about = section(page, "About this trail");
+  await expect(about).toContainText("A one-way walk of 1.7 km in Sydney Harbour National Park, climbing 15 m. Mostly dirt. It passes Steele Point Cottage, Mount Trefle and George. The nearest town is Vaucluse, 1.1 km away.");
+  await expect(about).toContainText("Written from map data");
+});
+
+test("getting there", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  const about = section(page, "About this trail");
+  for (const [name, mode] of [["Drive", "driving"], ["Public transport", "transit"], ["Walk", "walking"]] as const) {
+    const href = await about.getByRole("link", { name, exact: true }).getAttribute("href");
+    expect(href).toContain(`travelmode=${mode}`);
+    expect(href).toContain("destination=-33.851719,151.265173");
+  }
+});
+
+test("top sights with sources", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  const sights = section(page, "Top sights");
+  const cottage = sights.getByRole("article").filter({ hasText: "Steele Point Cottage" });
+  await expect(cottage).toContainText(/ at \d+(\.\d)? k?m/);
+  await expect(cottage.getByRole("link", { name: "Steele Point Cottage" })).toHaveAttribute("href", "https://www.openstreetmap.org/way/680634450");
+  const battery = sights.getByRole("article").filter({ hasText: "Steel Point Battery" });
+  await expect(battery).toContainText("Fort on the shores of Sydney Harbour, Australia");
+  await expect(battery).toContainText("Description from Wikidata, CC0");
+  await expect(battery.getByRole("link", { name: "Wikidata" })).toHaveAttribute("href", "https://www.wikidata.org/wiki/Q7605697");
+});
+
+test("tags say where they came from", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  const tags = section(page, "What it's like");
+  await expect(tags.getByRole("listitem").filter({ hasText: "No dogs" })).toContainText("Tagged on the route in OpenStreetMap");
+  await expect(tags).toContainText("Kid-friendly and wheelchair access aren't tagged for this trail, so we don't say either way.");
+});
+
+test("exports and edit link", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  await expect(page.getByRole("link", { name: "Export GPX", exact: true })).toHaveAttribute("href", `${fixtureUrl}/route.gpx`);
+  await expect(page.getByRole("link", { name: "Export KML", exact: true })).toHaveAttribute("href", `${fixtureUrl}/route.kml`);
+  await expect(page.getByRole("link", { name: "Suggest an edit", exact: true })).toHaveAttribute("href", /openstreetmap\.org\/edit\?relation=1459181$/);
+});
+
+test("share copies the link when Web Share is missing", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.addInitScript(() => {
+    // biome-ignore lint/suspicious/noExplicitAny: removing a built-in for the test
+    delete (Navigator.prototype as any).share;
+  });
+  await page.goto(fixtureUrl);
+  // The button only works once React has hydrated, so retry the click until the confirmation shows.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Share", exact: true }).click();
+    await expect(page.getByText("Link copied")).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(`/trails/${FIXTURE_SLUG}`);
+});
+
+test("nearby and similar", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  await expect(section(page, "Nearby trails")).toBeVisible();
+  for (const name of ["Nearby trails", "Similar trails"]) {
+    const s = section(page, name);
+    if (!(await s.count())) continue;
+    const cards = s.locator(".pcard");
+    const n = await cards.count();
+    expect(n).toBeGreaterThanOrEqual(1);
+    expect(n).toBeLessThanOrEqual(4);
+    for (const href of await s.getByRole("link").evaluateAll((as) => as.map((a) => a.getAttribute("href")))) {
+      expect(href).not.toBe(fixtureUrl);
+    }
+  }
+});
+
+test("a trail with little data still renders", async ({ page }) => {
+  // Every imported trail has elevation stats, so take one without sights or tags (and without stats if one ever appears).
+  const sparse = trails.filter((t) => !t.sights && !t.tags).sort((a, b) => Number(!!a.stats) - Number(!!b.stats))[0];
+  expect(sparse).toBeDefined();
+  await page.goto(`/trails/${sparse?.slug}`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("undefined");
+  await expect(section(page, "Top sights")).toHaveCount(0);
+  await expect(section(page, "What it's like")).toHaveCount(0);
+  if (!sparse?.stats) await expect(page.locator(".trail-stats")).toHaveCount(0);
+});
+
+test("photo carousel", async ({ page }) => {
+  const withPhotos = trails.find((t) => (photos[String(t.osmId)]?.length ?? 0) >= 2);
+  test.skip(!withPhotos, "No trail has 2 or more picked photos yet (pnpm data:photos); the carousel only shows with 2+.");
+  await page.goto(`/trails/${withPhotos?.slug}`);
+  const carousel = page.getByRole("region", { name: /^Photos of / });
+  const count = carousel.locator(".photo-count");
+  await expect(count).toHaveText(/^1 of \d+$/);
+  await expect(carousel.getByRole("button", { name: /^Previous photo of / })).toBeDisabled();
+  const credit = await carousel.locator(".credit").textContent();
+  await expect(async () => {
+    await carousel.getByRole("button", { name: /^Next photo of / }).click();
+    await expect(count).toHaveText(/^2 of \d+$/, { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+  await expect(carousel.locator(".credit")).not.toHaveText(credit ?? "");
+});
+
+test("the trail page has no serious accessibility violations", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  expect(await seriousViolations(page)).toEqual([]);
+});
