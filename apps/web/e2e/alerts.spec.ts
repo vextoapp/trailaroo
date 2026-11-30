@@ -44,14 +44,16 @@ function alert(over: Partial<ParkAlert> = {}): ParkAlert {
 }
 
 /** A whole alerts file, its times relative to now; validated, so it can't drift from the schema the app reads. */
-function alertsFile({ parkAlerts = [], npwsGoodMin = -5 }: { parkAlerts?: ParkAlert[]; npwsGoodMin?: number | null } = {}): string {
+function alertsFile({ parkAlerts = [], npwsGoodMin = -5, rfsGoodMin = -5, generatedMin = -5 }: { parkAlerts?: ParkAlert[]; npwsGoodMin?: number | null; rfsGoodMin?: number | null; generatedMin?: number } = {}): string {
   const feed = { ok: true, checkedAt: iso(-5), lastGoodAt: iso(-5), issuedAt: iso(-60) };
+  // rfsGoodMin null: the RFS has never been read.
+  const rfs = rfsGoodMin === null ? { ok: false, checkedAt: iso(-5), error: "HTTP 503" } : { ...feed, ok: rfsGoodMin > -60, lastGoodAt: iso(rfsGoodMin) };
   const days = [0, 1].map((d) => ({ date: todayIn(new Date(Date.now() + d * 86_400_000)), rating: "moderate" as const, totalFireBan: false }));
   const file: AlertsFile = {
     version: 1,
-    generatedAt: iso(-5),
+    generatedAt: iso(generatedMin),
     // npwsGoodMin null: NPWS has never been read.
-    feeds: { rfs: feed, esa: feed, npws: npwsGoodMin === null ? { ok: false, checkedAt: iso(-5), error: "HTTP 503" } : { ok: npwsGoodMin > -60, checkedAt: iso(-5), lastGoodAt: iso(npwsGoodMin) } },
+    feeds: { rfs, esa: feed, npws: npwsGoodMin === null ? { ok: false, checkedAt: iso(-5), error: "HTTP 503" } : { ok: npwsGoodMin > -60, checkedAt: iso(-5), lastGoodAt: iso(npwsGoodMin) } },
     fire: [
       { district: "Greater Sydney Region", source: "rfs", days },
       { district: "ACT", source: "esa", days },
@@ -63,6 +65,14 @@ function alertsFile({ parkAlerts = [], npwsGoodMin = -5 }: { parkAlerts?: ParkAl
 
 const serve = (page: Page, body: string, status = 200) =>
   page.route("**/conditions/alerts.json", (r) => r.fulfill({ status, contentType: "application/json", body }));
+
+/** Moves the page's clock on and waits for the alerts file to be fetched again, and a moment for it to show. */
+async function reloadAfter(page: Page, time: string) {
+  const reloaded = page.waitForResponse("**/conditions/alerts.json");
+  await page.clock.fastForward(time);
+  await reloaded;
+  await page.waitForTimeout(300);
+}
 
 /** No accessibility violations inside the safety block. */
 async function expectAccessible(page: Page) {
@@ -216,6 +226,49 @@ test.describe(() => {
     await expectAccessible(page);
   });
 
+  test("offline with a feed never read, the offline line ages from the feeds that have a copy", async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { get: () => false }));
+    await serve(page, alertsFile({ npwsGoodMin: null, rfsGoodMin: -30 }));
+    await page.goto(fixtureUrl);
+    const offline = safety(page).getByRole("note").filter({ hasText: "You're offline." });
+    await expect(offline).toContainText("You're offline. Last checked 30 minutes ago.");
+    await expect(offline).toContainText(/NSW RFS, last good check \d{1,2}:\d\d\s?[ap]m/);
+    await expect(safety(page)).toContainText("We couldn't check NSW NPWS yet.");
+    await expect(safety(page)).not.toContainText(NO_ALERTS);
+  });
+
+  test("online with one feed never read and another out of date, both say so", async ({ page }) => {
+    await serve(page, alertsFile({ npwsGoodMin: null, rfsGoodMin: -120 }));
+    await page.goto(fixtureUrl);
+    await expect(safety(page)).toContainText("We couldn't check NSW NPWS yet.");
+    const stale = safety(page).getByRole("note").filter({ hasText: "Alerts may be out of date, last checked 2 hours ago." });
+    await expect(stale.getByRole("link", { name: /NSW RFS fire danger/ })).toBeVisible();
+    await expect(safety(page)).not.toContainText(NO_ALERTS);
+  });
+
+  test("the panel fetches the file again every 5 minutes; an older file or a failed load keeps what it shows", async ({ page }) => {
+    await page.clock.install();
+    let response = { status: 200, body: alertsFile({ parkAlerts: [alert({ title: "First notice" })] }) };
+    await page.route("**/conditions/alerts.json", (r) => r.fulfill({ ...response, contentType: "application/json" }));
+    await page.goto(fixtureUrl);
+    await expect(safety(page)).toContainText("First notice");
+
+    response = { status: 503, body: '{"error":"unavailable"}' };
+    await reloadAfter(page, "05:00");
+    await expect(safety(page)).toContainText("First notice");
+    await expect(safety(page)).not.toContainText("We couldn't load alerts.");
+
+    response = { status: 200, body: alertsFile({ generatedMin: -60, parkAlerts: [alert({ title: "Older notice" })] }) };
+    await reloadAfter(page, "05:00");
+    await expect(safety(page)).toContainText("First notice");
+    await expect(safety(page)).not.toContainText("Older notice");
+
+    response = { status: 200, body: alertsFile({ generatedMin: 1, parkAlerts: [alert({ title: "Newer notice" })] }) };
+    await page.clock.fastForward("05:00");
+    await expect(safety(page)).toContainText("Newer notice");
+    await expect(safety(page)).not.toContainText("First notice");
+  });
+
   test("if the safety code can't load, it says alerts couldn't load and links the official sites", async ({ page }) => {
     // The safety panel's chunk is the one built script holding its "more-alerts" class; make it fail to load.
     const dir = new URL("../.next/static/chunks/", import.meta.url);
@@ -323,6 +376,45 @@ test.describe("Explore closures", () => {
     await expect(hideChip(page)).toBeDisabled();
     await expect(page).not.toHaveURL(/open=1/);
     await expect(line).not.toContainText("is off until");
+  });
+
+  test("if the closures code can't load, the couldn't-load line shows, and it loads again when back online", async ({ page }) => {
+    // The closures chunk is the one built script holding its "badge-alert" class; make it fail to load.
+    const dir = new URL("../.next/static/chunks/", import.meta.url);
+    const chunk = readdirSync(dir).filter((f) => f.endsWith(".js") && readFileSync(new URL(f, dir), "utf8").includes("badge-alert"));
+    expect(chunk).toHaveLength(1);
+    await page.route(`**/_next/static/chunks/${chunk[0]}`, (r) => r.abort());
+    await serve(page, alertsFile({ parkAlerts: [closure] }));
+    await page.goto(search(fixtureName, "&open=1"));
+    const line = page.getByRole("note").filter({ hasText: "Closures couldn't be loaded." });
+    await expect(line.getByRole("link", { name: /NSW NPWS alerts/ })).toHaveAttribute("href", "https://www.nationalparks.nsw.gov.au/alerts");
+    await expect(line).toContainText(/NSW NPWS, tried \d{1,2}:\d\d\s?[ap]m/);
+    await expect(line).toContainText("Hide fully closed trails is off until closures are up to date.");
+    expect((await new AxeBuilder({ page }).include(".results-note").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
+
+    await page.unroute(`**/_next/static/chunks/${chunk[0]}`);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(line).toHaveCount(0);
+    // Loaded now: the closed trail is hidden by the filter chosen in the link.
+    await expect(card(page, fixtureName)).toHaveCount(0);
+  });
+
+  test("Explore fetches closures again every 5 minutes, and never goes back to an older file", async ({ page }) => {
+    await page.clock.install();
+    let body = alertsFile({ npwsGoodMin: -120, parkAlerts: [closure] });
+    await page.route("**/conditions/alerts.json", (r) => r.fulfill({ status: 200, contentType: "application/json", body }));
+    await page.goto(search(fixtureName));
+    await expect(page.getByRole("note").filter({ hasText: "Closures may be out of date" })).toBeVisible();
+
+    body = alertsFile({ generatedMin: 1, parkAlerts: [closure] });
+    await page.clock.fastForward("05:00");
+    await expect(card(page, fixtureName).getByRole("note")).toContainText("Closed");
+    await expect(page.getByRole("note").filter({ hasText: "Closures may be out of date" })).toHaveCount(0);
+
+    body = alertsFile({ npwsGoodMin: -120, generatedMin: -60, parkAlerts: [closure] });
+    await reloadAfter(page, "05:00");
+    await expect(card(page, fixtureName).getByRole("note")).toContainText("Closed");
+    await expect(page.getByRole("note").filter({ hasText: "Closures may be out of date" })).toHaveCount(0);
   });
 
   test("when closures can't load, a line says so and links NPWS", async ({ page }) => {

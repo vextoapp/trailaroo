@@ -149,8 +149,20 @@ export function ExploreView({ cards, closuresMessages, locale }: { cards: Explor
   // Official closures load after first paint (components/explore/alert-badge.tsx); until then, no badges and no filtering by them.
   const [ClosuresWatch, setClosuresWatch] = useState<ComponentType<ClosuresProps>>();
   const [closures, setClosures] = useState<Closures>();
+  // When that chunk last failed to load: the couldn't-load line shows until it loads (tried again when back online).
+  const [chunkFailedAt, setChunkFailedAt] = useState<number>();
   useEffect(() => {
-    import("@/components/explore/alert-badge").then((mod) => setClosuresWatch(() => mod.default));
+    const load = () =>
+      import("@/components/explore/alert-badge").then(
+        (mod) => {
+          setClosuresWatch(() => mod.default);
+          window.removeEventListener("online", load);
+        },
+        () => setChunkFailedAt(Date.now()),
+      );
+    load();
+    window.addEventListener("online", load);
+    return () => window.removeEventListener("online", load);
   }, []);
   const closed = closures?.closed;
   const query = useDeferredValue(q.trim());
@@ -278,7 +290,7 @@ export function ExploreView({ cards, closuresMessages, locale }: { cards: Explor
               </label>
             </p>
           </div>
-          {closures?.line}
+          {closures?.line ?? (chunkFailedAt !== undefined && !ClosuresWatch && <ClosuresFailed at={chunkFailedAt} m={closuresMessages} locale={locale} filterOff={filters.hideClosed} />)}
           {shown.length === 0 ? (
             anyFilter ? (
               <div className="results-none">
@@ -346,5 +358,27 @@ export function ExploreView({ cards, closuresMessages, locale }: { cards: Explor
       {ClosuresWatch && <ClosuresWatch cards={cards} messages={closuresMessages} locale={locale} hideClosed={filters.hideClosed} onChange={setClosures} />}
       {loaded.location && <LocationSheet open={sheet === "location"} onClose={closeSheet} chosen={chosen} from={from} choose={choose} chooseLater={chooseLater} />}
     </main>
+  );
+}
+
+/** The closures code couldn't load: the same line the closures code shows when the file can't load (alert-badge.tsx), kept small. */
+function ClosuresFailed({ at, m, locale, filterOff }: { at: number; m: ClosuresMessages; locale: string; filterOff: boolean }) {
+  const [before = "", after = ""] = m["closures.tried"].split("{time}");
+  const [src1 = "", src2 = ""] = before.split("{source}");
+  const d = new Date(at);
+  return (
+    <div className="notice results-note" data-severity="warning" role="note">
+      <Icon id="i-alert" />
+      <div>
+        <strong>{m["closures.error"]}</strong>{" "}
+        <a href="https://www.nationalparks.nsw.gov.au/alerts" rel="noopener" target="_blank">{m["closures.link"]}<span className="visually-hidden"> {m["closures.newTab"]}</span></a>
+        {filterOff && <> {m["closures.filterOff"]}</>}
+      </div>
+      <p className="src">
+        {src1}<span className="from">{m["closures.source"]}</span>{src2}
+        <time dateTime={d.toISOString()}>{d.toLocaleTimeString(locale, { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" })}</time>
+        {after}
+      </p>
+    </div>
   );
 }
