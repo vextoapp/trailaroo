@@ -108,19 +108,16 @@ importers:
       '@sentry/node':
         specifier: 11.14.0
         version: 11.14.0
+    devDependencies:
       '@trailaroo/core':
         specifier: workspace:*
         version: link:../../packages/core
-      aws4fetch:
-        specifier: 1.0.20
-        version: 1.0.20
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2
+      aws4fetch:
+        specifier: 1.0.20
+        version: 1.0.20
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -130,6 +127,9 @@ importers:
       vitest:
         specifier: 5.1.1
         version: 5.1.1(@opentelemetry/api@1.10.0)(@types/node@24.19.2)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/core:
     dependencies:
