@@ -4,6 +4,7 @@
  */
 import * as z from "zod/mini";
 import type { Difficulty } from "./difficulty";
+import type { FireDistrict } from "./fire-districts";
 import { distanceM, type Position } from "./geo";
 import type { TagKind } from "./suitability";
 import type { SurfaceKind } from "./surface";
@@ -24,6 +25,9 @@ export type ExploreTrail = {
   /** Each surface covering at least half the route (two when they split it evenly); empty when none does or it's unknown. */
   surfaces: Exclude<SurfaceKind, "unknown">[];
   start: Position;
+  /** [west, south, east, north]; with `fireDistricts`, what the alert rules match on. */
+  bbox: [number, number, number, number];
+  fireDistricts?: readonly FireDistrict[];
   firstSeenMs: number;
 };
 

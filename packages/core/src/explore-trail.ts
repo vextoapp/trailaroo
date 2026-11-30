@@ -23,6 +23,8 @@ export function exploreTrail(trail: Trail, facts?: { difficulty: Difficulty; tim
     tags: (trail.tags ?? []).map((t) => t.tag),
     surfaces,
     start: trail.start,
+    bbox: trail.bbox,
+    fireDistricts: trail.fireDistricts,
     firstSeenMs: firstSeenMs(trail.id),
   };
 }

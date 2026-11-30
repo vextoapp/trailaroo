@@ -37,6 +37,7 @@ const et = (over: Partial<ExploreTrail> = {}): ExploreTrail => ({
   tags: [],
   surfaces: [],
   start: from,
+  bbox: [149, -35.3, 149.2, -35.2],
   firstSeenMs: 0,
   ...over,
 });

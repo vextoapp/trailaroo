@@ -1,0 +1,25 @@
+/** District names, exactly as the NSW RFS feed writes them. Client-safe (no Zod); the council lists stay in fire.ts. */
+export const FIRE_DISTRICTS = [
+  "Far North Coast",
+  "North Coast",
+  "Greater Hunter",
+  "Greater Sydney Region",
+  "Illawarra/Shoalhaven",
+  "Far South Coast",
+  "Monaro Alpine",
+  "ACT",
+  "Southern Ranges",
+  "Central Ranges",
+  "New England",
+  "Northern Slopes",
+  "North Western",
+  "Upper Central West Plains",
+  "Lower Central West Plains",
+  "Southern Slopes",
+  "Eastern Riverina",
+  "Southern Riverina",
+  "Northern Riverina",
+  "South Western",
+  "Far Western",
+] as const;
+export type FireDistrict = (typeof FIRE_DISTRICTS)[number];
