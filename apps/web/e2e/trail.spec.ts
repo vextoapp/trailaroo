@@ -298,6 +298,24 @@ test.describe(() => {
     await expect(section(page, "Nearby trails")).toBeVisible();
     await expect(section(page, "About this data")).toBeVisible();
   });
+
+  test("coming back online refreshes a stale forecast at once", async ({ page, context }) => {
+    let served = 0;
+    await page.route("**/weather/**", async (r) => {
+      served++;
+      const body: unknown = await (await r.fetch()).json();
+      // The first answer is a two-hour-old copy, as the service worker would hand over offline.
+      const aged = served === 1 ? { ...(body as Record<string, unknown>), fetchedAt: Math.floor(Date.now() / 1000) - 2 * 3600 } : body;
+      await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(aged) });
+    });
+    await page.goto(fixtureUrl);
+    await scrollToWeather(page);
+    await expect(weather(page)).toContainText("Rain in the last 72 hours");
+    expect(served).toBe(1);
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await expect.poll(() => served).toBe(2);
+  });
 });
 
 test("no third-party calls", async ({ page }) => {

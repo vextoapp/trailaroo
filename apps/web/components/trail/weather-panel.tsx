@@ -73,14 +73,14 @@ export default function WeatherPanel({ cell, exposed, timeS, routeType }: Weathe
     const ctrl = new AbortController();
     load(ctrl.signal);
     // A tab left open comes back to a fresh forecast, so past hours and old hints don't linger.
-    // Staleness comes from the forecast's own fetchedAt (a cached copy can be hours old when first received);
-    // lastOk only stops a refetch within 10 minutes of receiving a forecast.
+    // Staleness comes from the forecast's own fetchedAt (a cached copy can be hours old when first received).
     const stale = () => {
       const f = forecastRef.current;
-      return f !== null && nowS() - f.fetchedAt >= REFETCH_AFTER_MS / 1000 && Date.now() - lastOk.current >= REFETCH_AFTER_MS;
+      return f !== null && nowS() - f.fetchedAt >= REFETCH_AFTER_MS / 1000;
     };
-    const onShow = () => document.visibilityState === "visible" && (failed.current || stale()) && load(ctrl.signal);
-    // Coming back online retries a failed load, and refreshes a forecast that has gone stale.
+    // Tab switches are throttled: no refetch within 10 minutes of receiving a forecast.
+    const onShow = () => document.visibilityState === "visible" && (failed.current || (stale() && Date.now() - lastOk.current >= REFETCH_AFTER_MS)) && load(ctrl.signal);
+    // Coming back online retries a failed load and refreshes a stale forecast at once, even one received offline moments ago.
     const onOnline = () => (failed.current || stale()) && load(ctrl.signal);
     document.addEventListener("visibilitychange", onShow);
     window.addEventListener("online", onOnline);
