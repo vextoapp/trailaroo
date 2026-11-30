@@ -1,13 +1,25 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { z } from "zod";
 import { FIXTURE_SLUG } from "./fixtures";
 
 // Core's data modules import JSON without import attributes, which Playwright's ESM loader rejects, so read the files directly.
-const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
-type DataTrail = { slug: string; osmId: number; sights?: { osm: string }[]; tags?: unknown[]; stats?: unknown; pois?: { kind: string; osm: string }[]; surface?: unknown[] };
-const trails: DataTrail[] = readJson("../../../packages/core/data/trails.json").trails;
-const photos: Record<string, unknown[]> = readJson("../../../packages/core/data/trail-photos.json");
+const readJson = (path: string): unknown => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+// Only the fields these tests use.
+const trailsSchema = z.object({
+  trails: z.array(z.object({
+    slug: z.string(),
+    osmId: z.number(),
+    sights: z.array(z.object({ osm: z.string() })).optional(),
+    tags: z.array(z.unknown()).optional(),
+    stats: z.unknown().optional(),
+    pois: z.array(z.object({ kind: z.string(), osm: z.string() })).optional(),
+    surface: z.array(z.unknown()).optional(),
+  })),
+});
+const trails = trailsSchema.parse(readJson("../../../packages/core/data/trails.json")).trails;
+const photos = z.record(z.string(), z.array(z.unknown())).parse(readJson("../../../packages/core/data/trail-photos.json"));
 
 const fixtureUrl = `/trails/${FIXTURE_SLUG}`;
 const fixture = trails.find((t) => t.slug === FIXTURE_SLUG);
@@ -193,7 +205,7 @@ test("steepness profile", async ({ page }) => {
   const profile = page.locator(".elevation");
   await expect(profile).toContainText(/Max grade \d+%/);
   const legend = page.locator(".band-legend");
-  for (const band of ["Flat, under 5%", "Moderate, 5 to 10%", "Steep, 10 to 15%", "Very steep, over 15%"]) await expect(legend).toContainText(band);
+  for (const band of ["Flat, under 5%", "Moderate, 5 to under 10%", "Steep, 10 to under 15%", "Very steep, 15% or more"]) await expect(legend).toContainText(band);
   await expect(profile.locator("th").filter({ hasText: /^Grade$/ })).toHaveCount(1);
 });
 

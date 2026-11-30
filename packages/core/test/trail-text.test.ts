@@ -96,6 +96,11 @@ describe("routeInWords", () => {
     expect(lines).toContain("Steep from 1.2 km to 1.3 km, up to 13%");
     expect(lines.at(-1)).toBe("Back at the start");
   });
+  it("reports each steep stretch's own top grade, not a neighbour's shared boundary", () => {
+    const profile = Array.from({ length: 120 }, (_, i) => [0, 12, 42][i] ?? 42);
+    const l = routeInWords({ ...base, lengthM: 11_960, stats: { gainM: 42, lossM: 0, minM: 0, maxM: 42, routeType: "one-way", profile } });
+    expect(l.filter((x) => x.includes("Steep from"))).toEqual(["Steep from 0 m to 100 m, up to 12%", "Steep from 100 m to 200 m, up to 30%"]);
+  });
   it("ends a one-way route with its length", () => {
     const l = routeInWords({ ...base, stats: { gainM: 0, lossM: 0, minM: 600, maxM: 600, routeType: "one-way", profile: [600, 600] } });
     expect(l.at(-1)).toBe("End of the mapped route at 2.4 km");

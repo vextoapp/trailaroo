@@ -13,7 +13,7 @@ export type WeatherPanelProps = { cell: string; exposed: boolean; timeS?: number
 
 type State = { status: "loading" } | { status: "error" } | { status: "ok"; forecast: Forecast };
 
-/** A tab coming back to the front refetches only if the last good forecast is older than this. */
+/** A forecast fetched longer ago than this is stale, and a refetch of one just received is skipped (a throttle). */
 const REFETCH_AFTER_MS = 10 * 60 * 1000;
 const nowS = () => Date.now() / 1000;
 
@@ -39,6 +39,7 @@ export default function WeatherPanel({ cell, exposed, timeS, routeType }: Weathe
   const latest = useRef(0);
   const lastOk = useRef(0);
   const failed = useRef(false);
+  const forecastRef = useRef<Forecast | null>(null);
 
   const load = useCallback((signal?: AbortSignal) => {
     const id = ++latest.current;
@@ -48,6 +49,7 @@ export default function WeatherPanel({ cell, exposed, timeS, routeType }: Weathe
         const forecast = forecastSchema.parse(body);
         if (id !== latest.current) return; // a newer request has answered or will
         lastOk.current = Date.now();
+        forecastRef.current = forecast;
         failed.current = false;
         setState({ status: "ok", forecast });
         setNow(nowS());
@@ -71,9 +73,15 @@ export default function WeatherPanel({ cell, exposed, timeS, routeType }: Weathe
     const ctrl = new AbortController();
     load(ctrl.signal);
     // A tab left open comes back to a fresh forecast, so past hours and old hints don't linger.
-    const onShow = () => document.visibilityState === "visible" && Date.now() - lastOk.current >= REFETCH_AFTER_MS && load(ctrl.signal);
+    // Staleness comes from the forecast's own fetchedAt (a cached copy can be hours old when first received);
+    // lastOk only stops a refetch within 10 minutes of receiving a forecast.
+    const stale = () => {
+      const f = forecastRef.current;
+      return f !== null && nowS() - f.fetchedAt >= REFETCH_AFTER_MS / 1000 && Date.now() - lastOk.current >= REFETCH_AFTER_MS;
+    };
+    const onShow = () => document.visibilityState === "visible" && (failed.current || stale()) && load(ctrl.signal);
     // Coming back online retries a failed load, and refreshes a forecast that has gone stale.
-    const onOnline = () => (failed.current || (lastOk.current > 0 && Date.now() - lastOk.current >= REFETCH_AFTER_MS)) && load(ctrl.signal);
+    const onOnline = () => (failed.current || stale()) && load(ctrl.signal);
     document.addEventListener("visibilitychange", onShow);
     window.addEventListener("online", onOnline);
     return () => {
@@ -105,7 +113,7 @@ export default function WeatherPanel({ cell, exposed, timeS, routeType }: Weathe
   const { forecast: f } = state;
   const tz = f.timezone;
   const view = forecastView(f, now);
-  const today = view.days[0];
+  const today = view.today;
   const computed = hints(f, { exposed, timeS, routeType }, now);
   const fetched = formatFetched(f.fetchedAt, now, tz);
   const source = tt("conditions.source", { time: formatTime(f.fetchedAt, tz) });
@@ -117,9 +125,9 @@ export default function WeatherPanel({ cell, exposed, timeS, routeType }: Weathe
       {view.old && <Note icon="i-cloud">{tt("weather.old", { when: fetched })}</Note>}
       <div className="card card-pad weather">
         <ul className="days" aria-label={tt("weather.days")}>
-          {view.days.map((d, i) => (
+          {view.days.map((d) => (
             <li key={d.date}>
-              <strong>{i === 0 ? tt("weather.today") : weekday(d.date, true)}</strong>
+              <strong>{d === today ? tt("weather.today") : weekday(d.date, true)}</strong>
               <SkyIcon sky={d.sky} />
               <span><span className="visually-hidden">{tt("weather.high")} </span>{formatTemp(d.maxC)}</span>
               <span className="meta"><span className="visually-hidden">{tt("weather.low")} </span>{formatTemp(d.minC)}</span>

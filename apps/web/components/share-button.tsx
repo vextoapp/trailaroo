@@ -8,11 +8,20 @@ export function ShareButton({ title, url, label }: { title: string; url: string;
   const [status, setStatus] = useState<"" | "share.copied" | "share.copyFailed">("");
   const share = async () => {
     setStatus(""); // cleared first, so copying again is announced again
-    if (navigator.share) {
-      await navigator.share({ title, url }).catch(() => {}); // closing the sheet rejects; nothing to tell
-      return;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, url });
+        return;
+      }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return; // closing the sheet; nothing to tell
     }
-    await navigator.clipboard.writeText(url).then(() => setStatus("share.copied"), () => setStatus("share.copyFailed"));
+    try {
+      await navigator.clipboard.writeText(url); // a missing clipboard throws too
+      setStatus("share.copied");
+    } catch {
+      setStatus("share.copyFailed");
+    }
   };
   return (
     <>

@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { z } from "zod";
 
 // Core's data modules import JSON without import attributes, which Playwright's ESM loader rejects, so read the files directly.
-const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
-const trails: { slug: string; name: string; osmId: number }[] = readJson("../../../packages/core/data/trails.json").trails;
-const photos: Record<string, unknown[]> = readJson("../../../packages/core/data/trail-photos.json");
+const readJson = (path: string): unknown => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const trails = z.object({ trails: z.array(z.object({ slug: z.string(), name: z.string(), osmId: z.number() })) }).parse(readJson("../../../packages/core/data/trails.json")).trails;
+const photos = z.record(z.string(), z.array(z.unknown())).parse(readJson("../../../packages/core/data/trail-photos.json"));
+const geoSchema = z.object({ features: z.array(z.object({ properties: z.object({ slug: z.string() }) })) });
 
 const seriousViolations = async (page: Page) =>
   (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations.filter(
@@ -89,8 +91,8 @@ test("Climb chips filter trails and are kept in a shareable link", async ({ page
 });
 
 test("Someone opening a shared trail link directly gets the intro strip, and the trail first", async ({ page }) => {
-  const geo = await (await page.request.get("/trails.geojson")).json();
-  await page.goto(`/trails/${geo.features[0].properties.slug}`);
+  const geo = geoSchema.parse(await (await page.request.get("/trails.geojson")).json());
+  await page.goto(`/trails/${geo.features[0]?.properties.slug}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: "See what it does" })).toBeVisible();
 });
@@ -126,8 +128,8 @@ test("Difficulty chips filter trails and the sort order is shareable", async ({ 
 });
 
 test("The elevation profile scrubs by keyboard and has a text version", async ({ page }) => {
-  const geo = await (await page.request.get("/trails.geojson")).json();
-  await page.goto(`/trails/${geo.features[0].properties.slug}`);
+  const geo = geoSchema.parse(await (await page.request.get("/trails.geojson")).json());
+  await page.goto(`/trails/${geo.features[0]?.properties.slug}`);
   const slider = page.getByRole("slider").first();
   await slider.focus();
   const before = await slider.getAttribute("aria-valuetext");

@@ -17,7 +17,8 @@ export default defineConfig({
   webServer: [
     // Tests run against the production build, so the service worker behaves as it will live.
     // Weather comes from the local Open-Meteo stand-in: no third-party calls in tests.
-    { command: `PORT=${port} OPEN_METEO_URL=http://127.0.0.1:${openMeteoPort} pnpm start`, port, reuseExistingServer: !process.env.CI, timeout: 60_000 },
+    { command: `PORT=${port} OPEN_METEO_URL=http://127.0.0.1:${openMeteoPort} pnpm start`, port, reuseExistingServer: false, // always ours, so it always gets OPEN_METEO_URL
+      timeout: 60_000 },
     { command: "node e2e/open-meteo-fixture.mjs", url: `http://127.0.0.1:${openMeteoPort}/count`, reuseExistingServer: !process.env.CI, timeout: 10_000 },
   ],
 });

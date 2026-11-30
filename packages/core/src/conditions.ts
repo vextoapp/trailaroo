@@ -84,11 +84,16 @@ export const formatMm = (mm: number): string => new Intl.NumberFormat(DEFAULT_LO
  * A forecast as of `now`: a cached copy may be hours old, so days before today and hours before the current hour
  * (in the forecast's own time zone) are dropped. `old` when it was fetched more than 6 hours before `now`.
  */
-export function forecastView(f: Forecast, now: number): { days: Day[]; hours: Hour[]; ageS: number; old: boolean } {
-  const today = local(now, f.timezone).date;
+export function forecastView(f: Forecast, now: number): { days: Day[]; today: Day | undefined; hours: Hour[]; ageS: number; old: boolean } {
+  const date = local(now, f.timezone).date;
   const ageS = now - f.fetchedAt;
-  return { days: f.days.filter((d) => d.date >= today), hours: f.hours.filter((h) => h.t > now - H), ageS, old: ageS > OLD_AFTER_S };
+  const days = f.days.filter((d) => d.date >= date);
+  // `today` is only the row for today's own date; a forecast without it has no facts for today.
+  return { days, today: days.find((d) => d.date === date), hours: f.hours.filter((h) => h.t > now - H), ageS, old: ageS > OLD_AFTER_S };
 }
+
+/** The date `n` calendar days after a YYYY-MM-DD date. */
+const addDays = (date: string, n: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 export type Hint = { kind: "wet" | "heat" | "wind" | "daylight"; text: string; because: string };
 
@@ -101,11 +106,11 @@ export function hints(f: Forecast, trail: { exposed: boolean; timeS?: number; ro
   const view = forecastView(f, now);
   if (view.old) return [];
   const tz = f.timezone;
-  const dates = view.days.slice(0, HINT_DAYS).map((d) => d.date);
   const today = local(now, tz).date;
+  const dates = Array.from({ length: HINT_DAYS }, (_, i) => addDays(today, i)); // calendar dates, whatever rows the forecast has
   const hours = view.hours.map((h) => ({ ...h, ...local(h.t, tz) })).filter((h) => dates.includes(h.date));
   const dayName = (date: string) =>
-    date === today ? tt("conditions.when.today") : dates.indexOf(date) === 1 ? tt("conditions.when.tomorrow") : tt("conditions.when.on", { day: weekday(date) });
+    date === today ? tt("conditions.when.today") : date === dates[1] ? tt("conditions.when.tomorrow") : tt("conditions.when.on", { day: weekday(date) });
   /** The hour with the highest `value` on the earliest day where `hit` holds for some hour. */
   const firstDayPeak = (pool: typeof hours, hit: (h: Hour) => boolean, value: (h: Hour) => number) => {
     const date = pool.find(hit)?.date;
@@ -135,7 +140,7 @@ export function hints(f: Forecast, trail: { exposed: boolean; timeS?: number; ro
     });
   }
 
-  const todayDay = view.days[0]?.date === today ? view.days[0] : undefined;
+  const todayDay = view.today;
   // Nothing about daylight once today's sun has set.
   if (trail.timeS && todayDay && now < todayDay.sunset) {
     const sunset = formatTime(todayDay.sunset, tz);

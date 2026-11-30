@@ -1,15 +1,17 @@
 import { readFileSync } from "node:fs";
 import { type APIRequestContext, expect, test } from "@playwright/test";
-import type { Position } from "../../../packages/core/src/geo";
-import { cellOf } from "../../../packages/core/src/weather";
+import { z } from "zod";
+import { cellOf, forecastSchema } from "../../../packages/core/src/weather";
 import { FIXTURE_SLUG } from "./fixtures";
 
 /** Upstream calls the Open-Meteo stand-in has answered for one cell. */
 const upstreamCount = async (request: APIRequestContext, cell: string) =>
-  ((await (await request.get(`http://127.0.0.1:3199/count?cell=${cell}`)).json()) as { count: number }).count;
+  z.object({ count: z.number() }).parse(await (await request.get(`http://127.0.0.1:3199/count?cell=${cell}`)).json()).count;
 
 test("unknown weather cells are refused", async ({ request }) => {
-  const { trails } = JSON.parse(readFileSync(new URL("../../../packages/core/data/trails.json", import.meta.url), "utf8")) as { trails: { slug: string; start: Position }[] };
+  const { trails } = z
+    .object({ trails: z.array(z.object({ slug: z.string(), start: z.tuple([z.number(), z.number()]) })) })
+    .parse(JSON.parse(readFileSync(new URL("../../../packages/core/data/trails.json", import.meta.url), "utf8")));
   const trail = trails.find((t) => t.slug === FIXTURE_SLUG);
   if (!trail) throw new Error(`fixture trail ${FIXTURE_SLUG} is missing`);
   const cell = cellOf(trail.start);
@@ -17,7 +19,7 @@ test("unknown weather cells are refused", async ({ request }) => {
   // Warm the cache first (a reused local server may already have it), then check nothing below calls upstream.
   const first = await request.get(`/weather/${cell}`);
   expect(first.status()).toBe(200);
-  const body = (await first.json()) as { cell: string; days: unknown[] };
+  const body = forecastSchema.parse(await first.json());
   expect(body.cell).toBe(cell);
   expect(body.days).toHaveLength(7);
   const before = await upstreamCount(request, cell);

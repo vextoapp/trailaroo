@@ -111,6 +111,23 @@ describe("daylight", () => {
   });
 });
 
+describe("a forecast with no row for today", () => {
+  const now = at(0, 9);
+  const noToday = (when: number, gust: number): Forecast => {
+    const f = forecast(now, { when, change: { gustKmh: gust } });
+    return { ...f, days: f.days.slice(1) };
+  };
+  it("labels by date: the day after tomorrow is not called tomorrow", () => {
+    const wind = hint(hints(noToday(at(2, 12), 80), calm, now), "wind");
+    expect(wind?.text).toContain("Thursday");
+    expect(wind?.text).not.toContain("tomorrow");
+  });
+  it("still excludes day 4 and has no today facts", () => {
+    expect(kinds(hints(noToday(at(3, 12), 80), calm, now))).not.toContain("wind");
+    expect(forecastView(noToday(at(1, 12), 20), now).today).toBeUndefined();
+  });
+});
+
 describe("forecastView", () => {
   it("drops the days and hours already past", () => {
     const f = forecast(at(0, 9));

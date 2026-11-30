@@ -7,7 +7,7 @@ import { formatClimb, formatDistance } from "./format";
 import { distanceM, type Position } from "./geo";
 import enAUTrail from "./messages/en-AU.trail.json";
 import type { Place } from "./places";
-import { steepRuns, windowGrades } from "./steepness";
+import { steepness, steepRuns, windowGrades } from "./steepness";
 import type { TagKind, TrailTag } from "./suitability";
 import { surfaceBreakdown } from "./surface";
 import type { Trail } from "./trail";
@@ -102,7 +102,7 @@ export function routeInWords(trail: Trail): string[] {
     const windows = windowGrades(profile, trail.lengthM);
     for (const [band, from, to] of steepRuns(profile, trail.lengthM)) {
       if (band !== "steep" && band !== "very-steep") continue;
-      const grade = Math.round(Math.max(...windows.filter((w) => w.fromM < to && w.toM > from).map((w) => Math.abs(w.gradePct))));
+      const grade = Math.round(Math.max(...windows.filter((w) => steepness(w.gradePct) === band && w.fromM < to && w.toM > from).map((w) => Math.abs(w.gradePct))));
       lines.push(tt("trail.words.steep", { from: km(from), to: km(to), grade }));
     }
   }
