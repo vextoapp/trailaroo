@@ -2,12 +2,12 @@
  * Explore's filters and sorts. Honest by design: a trail without the data a filter needs never matches it.
  * Thresholds are recorded in SPEC > Models in use.
  */
-import { z } from "zod";
+import * as z from "zod/mini";
 import type { Difficulty } from "./difficulty";
 import { distanceM, type Position } from "./geo";
 import type { TagKind } from "./suitability";
-import { type SurfaceKind, surfaceBreakdown } from "./surface";
-import { type Family, firstSeenMs, type Trail } from "./trail";
+import type { SurfaceKind } from "./surface";
+import type { Family } from "./trail";
 
 /** What Explore needs to know about a trail to filter and sort it. */
 export type ExploreTrail = {
@@ -26,30 +26,6 @@ export type ExploreTrail = {
   start: Position;
   firstSeenMs: number;
 };
-
-export function exploreTrail(trail: Trail, facts?: { difficulty: Difficulty; timeS: number }): ExploreTrail {
-  let surfaces: ExploreTrail["surfaces"] = [];
-  if (trail.surface) {
-    const metres = surfaceBreakdown(trail.surface);
-    const total = Object.values(metres).reduce((a, b) => a + b, 0);
-    surfaces = SURFACE_CHIPS.filter((k) => total > 0 && metres[k] / total >= 0.5);
-  }
-  return {
-    slug: trail.slug,
-    name: trail.name,
-    park: trail.park,
-    family: trail.family,
-    difficulty: facts?.difficulty,
-    lengthM: trail.lengthM,
-    gainM: trail.stats?.gainM,
-    timeS: facts?.timeS,
-    routeType: trail.stats?.routeType,
-    tags: (trail.tags ?? []).map((t) => t.tag),
-    surfaces,
-    start: trail.start,
-    firstSeenMs: firstSeenMs(trail.id),
-  };
-}
 
 export const FEATURE_CHIPS = ["views", "waterfall", "lake", "river", "beach", "forest", "historic", "cave"] as const;
 export type FeatureChip = (typeof FEATURE_CHIPS)[number];
@@ -118,11 +94,11 @@ export function sortTrails<T extends ExploreTrail>(list: readonly T[], sort: Sor
 }
 
 /** One allowed value, or undefined for anything else. */
-const one = <const T extends readonly [string, ...string[]]>(allowed: T) => z.enum(allowed).optional().catch(undefined);
+const one = <const T extends readonly [string, ...string[]]>(allowed: T) => z.catch(z.optional(z.enum(allowed)), undefined);
 /** A comma-separated list, keeping only allowed values, each once. */
 const list = <T extends string>(allowed: readonly T[]) =>
-  z.preprocess(
-    (v) => [...new Set(String(v ?? "").split(","))].filter((x) => allowed.includes(x as T)),
+  z.pipe(
+    z.transform((v) => [...new Set(String(v ?? "").split(","))].filter((x) => allowed.includes(x as T))),
     z.array(z.enum(allowed as readonly [T, ...T[]])),
   );
 const linkSchema = z.object({
@@ -135,14 +111,14 @@ const linkSchema = z.object({
   feat: list(FEATURE_CHIPS),
   suit: list(SUIT_CHIPS),
   surf: list(SURFACE_CHIPS),
-  within: z.coerce.number().pipe(z.literal(WITHIN_KM)).optional().catch(undefined),
+  within: z.catch(z.optional(z.pipe(z.coerce.number(), z.literal(WITHIN_KM))), undefined),
   sort: one(SORTS),
 });
 
 /** Filters and sort from a shareable Explore link. Unknown values are ignored, never an error. */
 export function parseFilters(p: URLSearchParams): { filters: Filters; sort?: Sort } {
   const raw = Object.fromEntries(Object.keys(linkSchema.shape).map((k) => [k, p.get(k) ?? undefined]));
-  const { sort, ...filters } = linkSchema.parse(raw);
+  const { sort, ...filters } = z.parse(linkSchema, raw);
   for (const k of Object.keys(filters) as (keyof Filters)[]) if (filters[k] === undefined) delete filters[k];
   return { filters, sort };
 }

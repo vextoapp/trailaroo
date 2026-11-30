@@ -91,7 +91,7 @@
     if (!t.photos.length) return `<div class="cover drawn">${route(t)}</div>`;
     if (t.photos.length === 1) return `<div class="cover"><img data-photo="${t.photos[0]}" alt="" loading="lazy"><span class="chip-map">${route(t)}</span></div>`;
     return `<div class="cover carousel"><div class="slides">${t.photos.map((p) => `<img data-photo="${p}" alt="" loading="lazy">`).join("")}</div>
-      ${step(-1, t.name)}${step(1, t.name)}<span class="photo-count">1 of ${t.photos.length}</span></div>`;
+      ${step(-1, t.name)}${step(1, t.name)}<span class="photo-count" aria-live="polite">1 of ${t.photos.length}</span></div>`;
   };
   window.cardHtml = (t) => `<article class="pcard">
       ${cover(t)}${badge(t.badge)}

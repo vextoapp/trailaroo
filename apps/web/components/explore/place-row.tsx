@@ -1,4 +1,4 @@
-import { formatDistance, type SearchItem, t } from "@trailaroo/core";
+import { formatDistance, type SearchItem, t } from "@trailaroo/core/client";
 import type { Place } from "@trailaroo/core/places";
 import type { ReactNode } from "react";
 import { Icon } from "@/components/icon";

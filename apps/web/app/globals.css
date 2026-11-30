@@ -14,6 +14,8 @@
 body:not(.gallery) { display: block; }
 .app-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: calc(var(--space-2) + env(safe-area-inset-top)) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-2) calc(var(--space-4) + env(safe-area-inset-left)); background: var(--bg); border-bottom: 1px solid var(--divider); position: sticky; top: 0; z-index: 20; }
 html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
+/* On phones the booking bar is fixed at the bottom; focused elements scroll clear of it. */
+@media (max-width: 899px) { html { scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom)); } }
 .app-header .brand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; font: 600 var(--step-1) var(--font-display); font-variation-settings: "SOFT" 100; min-height: var(--tap); }
 .brand-mark { width: 36px; height: 36px; padding: 7px; border-radius: 50%; background: var(--wattle); color: var(--on-wattle); }
 .app-header nav { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
@@ -79,3 +81,64 @@ html[data-seen-home] .newhere { display: none; }
 .finder-wrap { position: relative; }
 .search-panel[data-open] { display: grid; gap: var(--space-5); }
 .explore:has(.search-panel[data-open]) .float-switch { display: none; }
+/* Trail page sections (mirror trail.html's page styles) */
+.trail .gh-body > div { min-width: 0; } /* lets the sights row scroll inside the column instead of widening the page */
+.trail .fact-actions { margin-bottom: var(--space-2); }
+.share-status { align-self: center; }
+.share-status:empty { position: absolute; } /* out of the row's gaps until it has something to say */
+.trail .prose { max-width: 68ch; display: grid; gap: var(--space-3); }
+.trail .prose .byline { font-size: var(--step--1); color: var(--text-muted); }
+.trail .sights .card { display: grid; grid-template-rows: auto 1fr; }
+.trail .sights .pic { aspect-ratio: 3 / 2; background: var(--surface-2); display: grid; place-items: center; color: var(--text-muted); }
+.trail .sights .pic svg { width: 36px; height: 36px; }
+.trail .sights .body { padding: var(--space-3); display: grid; gap: 2px; align-content: start; }
+.trail .sights h3 { font-size: var(--step-0); }
+/* The name link stretches over the whole card, so its target is the card (44 px+) without nesting links. */
+.trail .sights .card { position: relative; }
+.trail .sights a.stretch::after { content: ""; position: absolute; inset: 0; }
+.trail .sights .meta a { position: relative; z-index: 1; }
+.tags-src { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.tags-src li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+/* Photo carousel in the trail header: one slide per photo, count bottom right, credit bottom left. */
+.carousel .slides > .slide { flex: 0 0 100%; scroll-snap-align: start; scroll-snap-stop: always; }
+.carousel .slide > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.carousel .step[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+.trail-cover.carousel .credit { z-index: 2; }
+.trail-cover .photo-count { left: auto; right: var(--space-3); bottom: var(--space-3); }
+/* Route section: steepness bands under the profile, the map's colour switch and legend, the surface breakdown. */
+.scrub-profile .grade-flat { fill: var(--grade-flat); } .scrub-profile .grade-moderate { fill: var(--grade-moderate); }
+.scrub-profile .grade-steep { fill: var(--grade-steep); } .scrub-profile .grade-very-steep { fill: var(--grade-very-steep); }
+.elevation .elev-axis { gap: var(--space-3); }
+.band-legend, .surface-card .legend { list-style: none; padding: 0; }
+.band-legend { margin: 0; padding: 0 18px 14px; }
+.legend > li { display: inline-flex; align-items: center; gap: 6px; }
+/* Top left: the zoom buttons are top right and the attribution, which opens expanded, is along the bottom. */
+.map-colour { position: absolute; left: var(--space-3); top: var(--space-3); max-width: calc(100% - 2 * var(--space-3) - 44px); display: grid; gap: var(--space-2); justify-items: start; }
+.map-colour .segmented { box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+.map-colour .segmented label { position: relative; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-pill); color: var(--text-muted); font-weight: 650; font-size: var(--step--1); cursor: pointer; display: inline-flex; align-items: center; }
+.map-colour .segmented label:has(:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+.map-colour .segmented label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.map-colour .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.map-legend { margin: 0; padding: 4px 10px; border-radius: var(--radius-s); background: var(--surface); color: var(--text); font-size: 0.75rem; gap: 2px var(--space-3); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+.trail details.text-version summary { cursor: pointer; font-size: var(--step--1); font-weight: 650; color: var(--accent); min-height: var(--tap); display: flex; align-items: center; }
+.route-words { margin-top: var(--space-2); }
+.route-words .steps { margin: 0 0 var(--space-3); padding-left: 1.4em; font-size: var(--step--1); display: grid; gap: var(--space-2); }
+.surface-card { padding: var(--space-4); }
+.trail .surface-card h3 { font-size: var(--step-0); margin-bottom: var(--space-2); }
+/* Weather at the trailhead and its computed conditions (mirror trail.html). The slot reserves about the panel's
+   height before it loads, so the sections below don't move when it arrives. */
+.trail { --weather-height: 21rem; }
+@media (min-width: 720px) { .trail { --weather-height: 17.5rem; } }
+.trail .weather { display: grid; gap: var(--space-3); }
+.days { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); text-align: center; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+.days > li { display: grid; gap: 2px; justify-items: center; padding: var(--space-2) 0; border-radius: var(--radius-s); }
+.days > li:first-child { background: var(--surface-2); }
+.days .icon { width: 22px; height: 22px; color: var(--text-muted); }
+.wx-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font-size: var(--step--1); }
+.wx-facts > span { display: inline-flex; gap: 6px; align-items: center; }
+.hours { overflow-x: auto; }
+.hours table { border-collapse: collapse; width: 100%; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+.hours th, .hours td { text-align: left; padding: 6px var(--space-2); border-bottom: 1px solid var(--divider); white-space: nowrap; }
+.hours tbody th { font-weight: inherit; }
+.wx-conditions { display: grid; gap: var(--space-2); }
+.trail .wx-conditions h3 { font-size: var(--step-0); }

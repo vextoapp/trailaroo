@@ -44,7 +44,17 @@
   @media (min-width: 640px) { .main-actions { display: flex; flex-wrap: wrap; } }
 
   .trail-map { aspect-ratio: 4 / 3; }
-  .map-modes { position: absolute; left: var(--space-3); top: var(--space-3); display: flex; gap: var(--space-2); }
+  .map-modes { position: absolute; left: var(--space-3); bottom: var(--space-6); display: flex; gap: var(--space-2); }
+  /* Colour the route by: top left (zoom top right, attribution along the bottom), with a text legend. Matches the app. */
+  .map-colour { position: absolute; left: var(--space-3); top: var(--space-3); max-width: calc(100% - 2 * var(--space-3) - 44px); display: grid; gap: var(--space-2); justify-items: start; }
+  .map-colour .segmented { box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+  .map-colour .segmented label { position: relative; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-pill); color: var(--text-muted); font-weight: 650; font-size: var(--step--1); cursor: pointer; display: inline-flex; align-items: center; }
+  .map-colour .segmented label:has(:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+  .map-colour .segmented label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .map-colour .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .map-legend { list-style: none; margin: 0; padding: 4px 10px; border-radius: var(--radius-s); background: var(--surface); font-size: 0.75rem; gap: 2px var(--space-3); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+  .legend > li { display: inline-flex; align-items: center; gap: 6px; }
+  body:not([data-routecolour="steepness"]) #steep-legend, body:not([data-routecolour="surface"]) #surface-legend { display: none; }
   .map-modes .btn { box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
   .scrub-dot { fill: var(--focus); stroke: var(--map-route-casing); stroke-width: 4; }
 
@@ -56,9 +66,9 @@
   .sights .body { padding: var(--space-3); display: grid; gap: 2px; }
 
   .weather { display: grid; gap: var(--space-3); }
-  .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); text-align: center; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
-  .days > div { display: grid; gap: 2px; justify-items: center; padding: var(--space-2) 0; border-radius: var(--radius-s); }
-  .days > div:first-child { background: var(--surface-2); }
+  .days { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-1); text-align: center; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+  .days > li { display: grid; gap: 2px; justify-items: center; padding: var(--space-2) 0; border-radius: var(--radius-s); }
+  .days > li:first-child { background: var(--surface-2); }
   .days .icon { width: 22px; height: 22px; color: var(--text-muted); }
   .wx-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); font-size: var(--step--1); }
   .wx-facts span { display: inline-flex; gap: 6px; align-items: center; }
@@ -100,9 +110,16 @@
   .tags-src { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
   .tags-src li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
   .hours { overflow-x: auto; }
+  .fact-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .wx-note, .wx-time-old { display: none; }
+  .wx-retry { justify-self: start; }
+  body[data-weather="old"] .wx-time-old { display: inline; }
+  body[data-weather="old"] .wx-time-ok, body[data-weather="error"] .wx-time-ok { display: none; }
+  body[data-weather="old"] .wx-old-note, body[data-weather="error"] .wx-error-note, body[data-weather="offline"] .wx-offline-note { display: grid; }
+  body[data-weather="old"] .wx-computed, body[data-weather="error"] .wx-computed, body[data-weather="error"] .wx-card { display: none; }
 </style>
 </head>
-<body data-screen="trail" data-alerts="act" data-routecolour="plain">
+<body data-screen="trail" data-alerts="act" data-weather="ok" data-routecolour="plain">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
@@ -125,7 +142,7 @@
         </span>
       </div>
       <span class="credit" id="hero-credit"></span>
-      <span class="photo-count">1 of 3</span>
+      <span class="photo-count" aria-live="polite">1 of 3</span>
     </div>
 
     <div class="newhere" role="note"><span>New here? <span data-app-name translate="no"></span> is a free, open trail app for Canberra.</span><a href="home.html">See what it does</a></div>
@@ -141,14 +158,22 @@
     </div>
 
     <div class="stats key-stats">
-      <div class="stat"><span class="value">8.2 km</span><span class="label">Length</span></div>
+      <div class="stat"><span class="value">4.1 km</span><span class="label">Length</span></div>
       <div class="stat"><span class="value">520 m</span><span class="label">Elevation gain</span></div>
-      <div class="stat"><span class="value">3 h</span><span class="label">Usual time</span></div>
-      <div class="stat"><span class="value">Out and back</span><span class="label">Route</span></div>
+      <div class="stat"><span class="value">2 h</span><span class="label">Usual time</span></div>
+      <div class="stat"><span class="value">One way</span><span class="label">Route</span></div>
     </div>
 
+    <p class="actions fact-actions">
+      <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-share"/></svg>Share</button>
+      <a class="btn" href="#getting-there"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pin"/></svg>Directions</a>
+      <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-export"/></svg>Export GPX</button>
+      <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-export"/></svg>Export KML</button>
+      <a class="btn" href="https://www.openstreetmap.org/edit?relation=7654321"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-edit"/></svg>Suggest an edit</a>
+    </p>
+
     <details class="estimate">
-      <summary>Your time: about 2 h 40 min</summary>
+      <summary>Your time: about 1 h 50 min</summary>
       <p class="meta">Based on your last 5 hikes. How we worked this out:</p>
       <ul>
         <li>Your average on climbs: 11 min per 100 m up</li>
@@ -244,20 +269,19 @@
       </div>
       <div class="notice" data-severity="ok" role="note">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-sunset"/></svg>
-        <div>Start by <strong>4:50 pm</strong> to finish before sunset at 8:02 pm at your pace.</div>
+        <div>Start by <strong>1:40 pm</strong> to be back before sunset at 8:02 pm, at the usual time there and back.</div>
       </div>
     </section>
 
     <div class="main-actions">
       <a class="btn btn-primary" href="record.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start this trail</a>
       <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download, 6.4 MB</button>
-      <button type="button" class="btn" data-open-sheet="directions-sheet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-car"/></svg>Directions</button>
       <button type="button" class="btn" data-open-sheet="more-sheet">More</button>
     </div>
   </div>
 
   <aside class="t-side" aria-label="Map and elevation">
-    <div class="map trail-map" role="region" aria-label="Map of Gibraltar Peak: an out and back route from Dalsetta car park north-east up to the summit. A text version follows the map.">
+    <div class="map trail-map" role="region" aria-label="Map of Gibraltar Peak: a one-way route from Dalsetta car park north-east up to the summit. A text version follows the map.">
       <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <use href="icons.svg#terrain" class="terrain"/>
         <use href="icons.svg#terrain-water" class="creek"/>
@@ -280,12 +304,26 @@
         <button type="button" class="btn">3D flyover</button>
         <button type="button" class="btn">Photo tour</button>
       </div>
+      <div class="map-colour">
+        <div class="segmented" role="radiogroup" aria-label="Colour the route by">
+          <label><input type="radio" name="routecolour" value="plain" checked>Plain</label>
+          <label><input type="radio" name="routecolour" value="steepness">Steepness</label>
+          <label><input type="radio" name="routecolour" value="surface">Surface</label>
+        </div>
+        <ul class="legend map-legend" id="steep-legend">
+          <li><i style="background: var(--grade-flat)"></i>Flat, under 5%</li>
+          <li><i style="background: var(--grade-moderate)"></i>Moderate, 5 to under 10%</li>
+          <li><i style="background: var(--grade-steep)"></i>Steep, 10 to under 15%</li>
+          <li><i style="background: var(--grade-very-steep)"></i>Very steep, 15% or more</li>
+        </ul>
+        <ul class="legend map-legend" id="surface-legend">
+          <li><i style="background: var(--fam-snow)"></i>Sealed</li>
+          <li><i style="background: var(--fam-technical)"></i>Gravel</li>
+          <li><i style="background: var(--fam-foot)"></i>Dirt</li>
+          <li><i style="background: var(--text-muted)"></i>Unknown</li>
+        </ul>
+      </div>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps, Mapterhorn</p>
-    </div>
-    <div class="segmented" role="group" aria-label="Colour the route by">
-      <button type="button" data-set="routecolour=plain" aria-pressed="true">Plain</button>
-      <button type="button" data-set="routecolour=steepness" aria-pressed="false">Steepness</button>
-      <button type="button" data-set="routecolour=surface" aria-pressed="false">Surface</button>
     </div>
     <details class="text-version" data-text-version>
       <summary>Route in words</summary>
@@ -294,7 +332,7 @@
         <li>Follow the fire trail north-east for 1.2 km. Water tank at 1.1 km.</li>
         <li>Turn left onto the signed Gibraltar Peak track. It climbs steadily, with some steps.</li>
         <li>From 1.6 km to 3.1 km the track climbs at 10% or more, up to 14%. Granite tors at 3.6 km.</li>
-        <li>Reach the summit lookout at 4.1 km. Return the same way.</li>
+        <li>Reach the summit lookout at 4.1 km. End of the mapped route at 4.1 km.</li>
       </ol>
       <p class="meta" style="margin-top: var(--space-2)">Along the way: parking and toilets at the start, a water tank at 1.1 km, a photo spot at 2.9 km and the lookout at 4.1 km. Points of interest are from OpenStreetMap, within 200 m of the route.</p>
     </details>
@@ -302,11 +340,11 @@
     <section class="elev" aria-labelledby="elev-h">
       <h2 id="elev-h" class="visually-hidden">Elevation profile</h2>
       <p class="elev-readout" id="elev-readout" aria-live="polite">Drag along the profile or use the arrow keys</p>
-      <svg id="elev" viewBox="0 0 400 160" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="Position along the trail" aria-valuemin="0" aria-valuemax="8.2" aria-valuenow="0" aria-valuetext="Start, 690 metres">
+      <svg id="elev" viewBox="0 0 400 160" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="Position along the trail" aria-valuemin="0" aria-valuemax="4.1" aria-valuenow="0" aria-valuetext="Start, 690 metres">
         <g id="elev-grid"></g>
+        <g id="elev-steep"></g>
         <path id="elev-area" class="area"/>
         <path id="elev-line" class="line"/>
-        <g id="elev-steep"></g>
         <line id="elev-cursor" class="cursor" y1="0" y2="140" hidden/>
       </svg>
       <details class="text-version">
@@ -314,10 +352,10 @@
         <table><thead><tr><th>Distance</th><th>Height</th><th>Grade</th></tr></thead><tbody id="elev-table"></tbody></table>
       </details>
       <p class="legend band-legend">
-        <span><i style="background: var(--text-muted)"></i>Flat, under 5%</span>
-        <span><i style="background: var(--diff-moderate)"></i>Moderate, 5 to 10%</span>
-        <span><i style="background: var(--diff-hard)"></i>Steep, 10 to 15%</span>
-        <span><i style="background: var(--diff-veryhard)"></i>Very steep, over 15%</span>
+        <span><i style="background: var(--grade-flat)"></i>Flat, under 5%</span>
+        <span><i style="background: var(--grade-moderate)"></i>Moderate, 5 to under 10%</span>
+        <span><i style="background: var(--grade-steep)"></i>Steep, 10 to under 15%</span>
+        <span><i style="background: var(--grade-very-steep)"></i>Very steep, 15% or more</span>
       </p>
     </section>
 
@@ -331,10 +369,10 @@
         <span style="width: 12%; background: var(--text-muted)"></span>
       </div>
       <p class="legend num">
-        <span><i style="background: var(--fam-snow)"></i>Sealed 0.4 km, 5%</span>
-        <span><i style="background: var(--fam-technical)"></i>Gravel 2.0 km, 24%</span>
-        <span><i style="background: var(--fam-foot)"></i>Dirt 4.8 km, 59%</span>
-        <span><i style="background: var(--text-muted)"></i>Unknown 1.0 km, 12%</span>
+        <span><i style="background: var(--fam-snow)"></i>Sealed 0.2 km, 5%</span>
+        <span><i style="background: var(--fam-technical)"></i>Gravel 1.0 km, 24%</span>
+        <span><i style="background: var(--fam-foot)"></i>Dirt 2.4 km, 59%</span>
+        <span><i style="background: var(--text-muted)"></i>Unknown 0.5 km, 12%</span>
       </p>
       <p class="meta" style="margin-top: var(--space-2)">From the surface tag on each OpenStreetMap path. "Unknown" means it isn't tagged.</p>
     </section>
@@ -343,24 +381,23 @@
   <div class="t-body">
     <section class="section prose" aria-labelledby="about-h">
       <h2 id="about-h">About this trail</h2>
-      <p>An out and back walk of 8.2 km from Dalsetta car park to the granite summit of Gibraltar Peak, climbing 520 m. The first 1.2 km follows a gravel fire trail; the rest is a dirt track that climbs at 10% or more for 1.5 km, up to 14%. Along the way it passes a water tank, granite tors and a lookout at the summit. The nearest town is Tharwa, 16 km away.</p>
-      <p class="byline">Written from map data. <a href="https://www.openstreetmap.org/relation/7654321">Suggest an edit on OpenStreetMap</a></p>
-      <h3>Getting there</h3>
-      <p>Starts at Dalsetta car park, Tidbinbilla Nature Reserve (-35.4560, 148.9417). Reserve entry needs a vehicle pass from ACT Parks. <a href="https://www.tidbinbilla.act.gov.au">Buy a pass on the official site</a>.</p>
+      <p>A one-way walk of 4.1 km in Tidbinbilla Nature Reserve, climbing 520 m. Mostly dirt. The steepest stretch is up to 14%, around 2.5 km along. It passes Mountain Creek, the granite tors and the summit lookout. The nearest town is Tharwa, 16 km away.</p>
+      <p class="byline">Written from map data. <a href="https://www.openstreetmap.org/edit?relation=7654321">Suggest an edit on OpenStreetMap</a></p>
+      <h3 id="getting-there">Getting there</h3>
       <p class="actions">
         <a class="btn" href="#"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-car"/></svg>Drive</a>
         <a class="btn" href="#"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-bus"/></svg>Public transport</a>
         <a class="btn" href="#"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-walk"/></svg>Walk</a>
       </p>
-      <p class="meta">These open the maps app on your device.</p>
+      <p class="meta">These open directions in your maps app.</p>
     </section>
 
     <section class="section sights" aria-labelledby="sights-h">
       <h2 id="sights-h">Top sights</h2>
       <div class="hscroll">
-        <article class="card"><div class="pic" aria-hidden="true"><svg><use href="icons.svg#i-view"/></svg></div><div class="body"><h3 style="font-size: var(--step-0)">Summit lookout</h3><p>Views over the Tidbinbilla valley to the Brindabella Ranges.</p><p class="meta">Viewpoint at 4.1 km. From OpenStreetMap; description from Wikidata, CC0</p></div></article>
-        <article class="card"><div class="pic" aria-hidden="true"><svg><use href="icons.svg#i-up"/></svg></div><div class="body"><h3 style="font-size: var(--step-0)">Granite tors</h3><p class="meta">Rock formations at 3.6 km. From OpenStreetMap</p></div></article>
-        <article class="card"><div class="pic" aria-hidden="true"><svg><use href="icons.svg#i-water"/></svg></div><div class="body"><h3 style="font-size: var(--step-0)">Mountain Creek</h3><p>Stream rising in the Tidbinbilla Range.</p><p class="meta">Crossing at 0.6 km. From OpenStreetMap; description from Wikidata, CC0</p></div></article>
+        <article class="card"><div class="pic" aria-hidden="true"><svg><use href="icons.svg#i-view"/></svg></div><div class="body"><h3 style="font-size: var(--step-0)">Summit lookout</h3><p>Views over the Tidbinbilla valley to the Brindabella Ranges.</p><p class="meta">Viewpoint at 4.1 km. From OpenStreetMap.</p><p class="meta">Description from <a href="https://www.wikidata.org">Wikidata</a>, CC0.</p></div></article>
+        <article class="card"><div class="pic" aria-hidden="true"><svg><use href="icons.svg#i-up"/></svg></div><div class="body"><h3 style="font-size: var(--step-0)">Granite tors</h3><p class="meta">Rock formations at 3.6 km. From OpenStreetMap.</p></div></article>
+        <article class="card"><div class="pic" aria-hidden="true"><svg><use href="icons.svg#i-water"/></svg></div><div class="body"><h3 style="font-size: var(--step-0)">Mountain Creek</h3><p>Stream rising in the Tidbinbilla Range.</p><p class="meta">Crossing at 0.6 km. From OpenStreetMap.</p><p class="meta">Description from <a href="https://www.wikidata.org">Wikidata</a>, CC0.</p></div></article>
       </div>
     </section>
 
@@ -368,7 +405,7 @@
       <h2 id="tags-h">What it's like</h2>
       <ul class="tags-src">
         <li><span class="tag">Views</span><span class="meta">Lookout mapped in OpenStreetMap at 4.1 km</span></li>
-        <li><span class="tag">Forest</span><span class="meta">Route passes through mapped woodland for 6.9 km</span></li>
+        <li><span class="tag">Forest</span><span class="meta">Route passes through mapped woodland for 3.5 km</span></li>
         <li><span class="tag">Waterfall</span><span class="meta">Mapped in OpenStreetMap 80 m from the route</span></li>
         <li><span class="tag">No dogs</span><span class="meta">Tagged on the route in OpenStreetMap</span></li>
       </ul>
@@ -376,46 +413,75 @@
     </section>
 
     <section class="section weather" aria-labelledby="wx-h">
-      <div class="section-head"><h2 id="wx-h">Weather at the trailhead</h2><span class="meta">Open-Meteo, CC BY 4.0, updated 10:00 am</span></div>
-      <div class="card card-pad weather">
-        <div class="days">
-          <div><strong>Today</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span><span>33°</span><span class="meta">14°</span></div>
-          <div><strong>Tue</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span><span>24°</span><span class="meta">12°</span></div>
-          <div><strong>Wed</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-rain"/></svg><span class="visually-hidden">Rain</span><span>19°</span><span class="meta">10°</span></div>
-          <div><strong>Thu</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-rain"/></svg><span class="visually-hidden">Rain</span><span>18°</span><span class="meta">9°</span></div>
-          <div><strong>Fri</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span><span>22°</span><span class="meta">8°</span></div>
-          <div><strong>Sat</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span><span>26°</span><span class="meta">10°</span></div>
-          <div><strong>Sun</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span><span>29°</span><span class="meta">13°</span></div>
+      <h2 id="wx-h">Weather at the trailhead</h2>
+      <noscript><p class="meta">The forecast needs JavaScript to load.</p></noscript>
+      <p class="meta">Open-Meteo, CC BY 4.0<span class="wx-time wx-time-ok">, updated 10:00 am</span><span class="wx-time wx-time-old">, updated 6:00 am yesterday</span></p>
+      <div class="mock-switch">
+        <p class="meta" id="wx-switch-h">Mock-up only. Shows the weather states.</p>
+        <div class="segmented" role="group" aria-labelledby="wx-switch-h">
+          <button type="button" data-set="weather=ok" aria-pressed="true">Fresh</button>
+          <button type="button" data-set="weather=old" aria-pressed="false">Old forecast</button>
+          <button type="button" data-set="weather=error" aria-pressed="false">Error</button>
+          <button type="button" data-set="weather=offline" aria-pressed="false">Offline</button>
         </div>
+      </div>
+      <div class="notice wx-note wx-old-note" data-severity="warning" role="status">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg>
+        <div>This forecast is from 6:00 am yesterday. Conditions aren't worked out from an old forecast.</div>
+      </div>
+      <div class="notice wx-note wx-offline-note" data-severity="warning" role="status">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud-off"/></svg>
+        <div>You're offline. Last checked 2 hours ago.</div>
+      </div>
+      <div class="notice wx-note wx-error-note" data-severity="warning" role="status">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg>
+        <div>Weather isn't available right now.</div>
+      </div>
+      <button type="button" class="btn wx-note wx-error-note wx-retry">Try again</button>
+      <div class="card card-pad weather wx-card">
+        <ul class="days" aria-label="Forecast for the next 7 days">
+          <li><strong>Today</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span><span><span class="visually-hidden">High </span>33°C</span><span class="meta"><span class="visually-hidden">low </span>14°C</span></li>
+          <li><strong>Tue</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span><span><span class="visually-hidden">High </span>24°C</span><span class="meta"><span class="visually-hidden">low </span>12°C</span></li>
+          <li><strong>Wed</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-rain"/></svg><span class="visually-hidden">Rain</span><span><span class="visually-hidden">High </span>19°C</span><span class="meta"><span class="visually-hidden">low </span>10°C</span></li>
+          <li><strong>Thu</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-rain"/></svg><span class="visually-hidden">Rain</span><span><span class="visually-hidden">High </span>18°C</span><span class="meta"><span class="visually-hidden">low </span>9°C</span></li>
+          <li><strong>Fri</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span><span><span class="visually-hidden">High </span>22°C</span><span class="meta"><span class="visually-hidden">low </span>8°C</span></li>
+          <li><strong>Sat</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span><span><span class="visually-hidden">High </span>26°C</span><span class="meta"><span class="visually-hidden">low </span>10°C</span></li>
+          <li><strong>Sun</strong><svg class="icon" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span><span><span class="visually-hidden">High </span>29°C</span><span class="meta"><span class="visually-hidden">low </span>13°C</span></li>
+        </ul>
         <p class="wx-facts">
           <span><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg>UV 11, extreme</span>
           <span><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-wind"/></svg>Wind 18 km/h NW</span>
           <span><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-rain"/></svg>Rain chance 5%</span>
-          <span><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-rain"/></svg>Rain in the last 72 hours: 14 mm</span>
+          <span><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-rain"/></svg>Rain in the last 72 hours<span class="wx-time-ok">:</span><span class="wx-time-old"> as of 6:00 am yesterday:</span> 14 mm</span>
           <span><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sunset"/></svg>Sunrise 5:48 am, sunset 8:02 pm</span>
         </p>
-        <button type="button" class="btn btn-quiet" style="justify-self: start" data-toggle="hours" aria-expanded="false" aria-controls="hours">Hour by hour</button>
-        <div class="hours" id="hours" hidden><table><caption class="visually-hidden">Weather hour by hour today</caption><thead><tr><th>Time</th><th><span class="visually-hidden">Sky</span></th><th>Temp</th><th>Rain</th><th>Wind</th></tr></thead><tbody><tr><td>10 am</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>24°</td><td>0%</td><td>12 NW km/h</td></tr><tr><td>11 am</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>26°</td><td>0%</td><td>14 NW km/h</td></tr><tr><td>12 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>28°</td><td>0%</td><td>16 NW km/h</td></tr><tr><td>1 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>30°</td><td>0%</td><td>18 NW km/h</td></tr><tr><td>2 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>32°</td><td>5%</td><td>20 NW km/h</td></tr><tr><td>3 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>33°</td><td>5%</td><td>22 NW km/h</td></tr><tr><td>4 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>32°</td><td>5%</td><td>20 W km/h</td></tr><tr><td>5 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>30°</td><td>0%</td><td>16 W km/h</td></tr><tr><td>6 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>28°</td><td>0%</td><td>12 W km/h</td></tr><tr><td>7 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>25°</td><td>0%</td><td>8 W km/h</td></tr><tr><td>8 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sunset"/></svg><span class="visually-hidden">Clear</span></td><td>22°</td><td>0%</td><td>6 SW km/h</td></tr><tr><td>9 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>20°</td><td>0%</td><td>4 SW km/h</td></tr></tbody></table></div>
+        <details class="text-version"><summary>Hour by hour</summary>
+        <div class="hours" role="region" tabindex="0" aria-label="Weather hour by hour for the next 24 hours"><table><caption class="visually-hidden">Weather hour by hour for the next 24 hours</caption><thead><tr><th>Time</th><th><span class="visually-hidden">Sky</span></th><th>Temp</th><th>Rain</th><th>Wind</th></tr></thead><tbody><tr><td>10 am</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>24°C</td><td>0%</td><td>12 km/h NW</td></tr><tr><td>11 am</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>26°C</td><td>0%</td><td>14 km/h NW</td></tr><tr><td>12 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>28°C</td><td>0%</td><td>16 km/h NW</td></tr><tr><td>1 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>30°C</td><td>0%</td><td>18 km/h NW</td></tr><tr><td>2 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>32°C</td><td>5%</td><td>20 km/h NW</td></tr><tr><td>3 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>33°C</td><td>5%</td><td>22 km/h NW</td></tr><tr><td>4 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>32°C</td><td>5%</td><td>20 km/h W</td></tr><tr><td>5 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>30°C</td><td>0%</td><td>16 km/h W</td></tr><tr><td>6 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>28°C</td><td>0%</td><td>12 km/h W</td></tr><tr><td>7 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sun"/></svg><span class="visually-hidden">Sunny</span></td><td>25°C</td><td>0%</td><td>8 km/h W</td></tr><tr><td>8 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-sunset"/></svg><span class="visually-hidden">Clear</span></td><td>22°C</td><td>0%</td><td>6 km/h SW</td></tr><tr><td>9 pm</td><td><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud"/></svg><span class="visually-hidden">Cloudy</span></td><td>20°C</td><td>0%</td><td>4 km/h SW</td></tr></tbody></table></div></details>
       </div>
     </section>
 
     <section class="section" aria-labelledby="cond-h">
       <div class="section-head"><h2 id="cond-h">Conditions</h2><button type="button" class="btn">Report conditions</button></div>
       <div class="safety">
-        <div class="notice" data-severity="warning" role="note">
+        <div class="notice wx-computed" data-severity="warning" role="note">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-rain"/></svg>
           <div><span class="computed">Computed</span><strong>Likely wet underfoot.</strong></div>
           <p class="src">Because 14 mm of rain fell in the last 72 hours. Open-Meteo, 10:00 am</p>
         </div>
-        <div class="notice" data-severity="warning" role="note">
+        <div class="notice wx-computed" data-severity="warning" role="note">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-sun"/></svg>
-          <div><span class="computed">Computed</span><strong>Hot this afternoon.</strong> Carry extra water; the summit has no shade.</div>
+          <div><span class="computed">Computed</span><strong>Hot this afternoon. Carry extra water.</strong></div>
           <p class="src">Because it reaches 33° at 3 pm, over our 32° threshold. Open-Meteo, 10:00 am</p>
         </div>
-        <div class="notice" data-severity="warning" role="note">
+        <div class="notice wx-computed" data-severity="warning" role="note">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-wind"/></svg>
-          <div><span class="computed">Computed</span><strong>Strong wind on the exposed summit</strong> on Thursday.</div>
-          <p class="src">Because gusts reach 55 km/h and the top 300 m is above the tree line. Open-Meteo, 10:00 am</p>
+          <div><span class="computed">Computed</span><strong>Strong wind on open ground on Thursday.</strong></div>
+          <p class="src">Because gusts reach 55 km/h and this trail has open views. Open-Meteo, 10:00 am</p>
+        </div>
+        <div class="notice wx-computed" data-severity="warning" role="note">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-sunset"/></svg>
+          <div><span class="computed">Computed</span><strong>Start by 1:40 pm to be back before sunset at 8:02 pm, at the usual time there and back.</strong></div>
+          <p class="src">Because the usual time there and back is 6 h 20 min. Open-Meteo, 10:00 am</p>
         </div>
         <div class="notice" data-severity="warning">
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-users"/></svg>
@@ -474,18 +540,12 @@
 
     <section class="section" aria-labelledby="near-h">
       <h2 id="near-h">Nearby trails</h2>
-      <ul class="rows">
-        <li><a class="row" href="trail.html"><span class="grow"><strong>Camel Back Fire Trail</strong><span class="meta">2 km away · 9.6 km</span></span><span class="difficulty" data-level="moderate"><svg aria-hidden="true"><use href="icons.svg#d-moderate"/></svg>Moderate</span></a></li>
-        <li><a class="row" href="trail.html"><span class="grow"><strong>Lyrebird trail</strong><span class="meta">3 km away · 2.2 km</span></span><span class="difficulty" data-level="easy"><svg aria-hidden="true"><use href="icons.svg#d-easy"/></svg>Easy</span></a></li>
-      </ul>
+      <div class="hscroll" id="near-cards"></div>
     </section>
 
     <section class="section" aria-labelledby="similar-h">
       <h2 id="similar-h">Similar trails</h2>
-      <ul class="rows">
-        <li><a class="row" href="trail.html"><span class="grow"><strong>Booroomba Rocks</strong><span class="meta">Similar length and climb · 7.4 km, 410 m climb</span></span><span class="difficulty" data-level="moderate"><svg aria-hidden="true"><use href="icons.svg#d-moderate"/></svg>Moderate</span></a></li>
-        <li><a class="row" href="trail.html"><span class="grow"><strong>Square Rock Lookout</strong><span class="meta">Similar length and climb · 8.6 km, 390 m climb</span></span><span class="difficulty" data-level="moderate"><svg aria-hidden="true"><use href="icons.svg#d-moderate"/></svg>Moderate</span></a></li>
-      </ul>
+      <div class="hscroll" id="similar-cards"></div>
     </section>
 
     <section class="section" aria-labelledby="src-h">
@@ -507,40 +567,31 @@
 </div>
 </main>
 
-<dialog class="sheet" id="directions-sheet" aria-labelledby="dir-title">
-  <div class="sheet-head"><h2 id="dir-title">Getting to the trailhead</h2><button type="button" class="btn btn-icon btn-quiet" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
-  <div class="sheet-body">
-    <ul class="rows">
-      <li><a class="row" href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-car"/></svg><span class="grow"><strong>Drive</strong><span class="meta">45 min from Civic. Vehicle pass needed.</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
-      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-bus"/></svg><span class="grow"><strong>Public transport</strong><span class="meta">No buses within 10 km of this trailhead.</span></span></div></li>
-      <li><a class="row" href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-walk"/></svg><span class="grow"><strong>Walk from the Visitor Centre</strong><span class="meta">3.4 km, about 50 min</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
-    </ul>
-  </div>
-</dialog>
-
 <dialog class="sheet" id="more-sheet" aria-labelledby="more-title">
   <div class="sheet-head"><h2 id="more-title">More for this trail</h2><button type="button" class="btn btn-icon btn-quiet" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
   <div class="sheet-body">
     <ul class="rows">
       <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><span class="grow">Customise this route</span></button></li>
       <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-saved"/></svg><span class="grow">Add to a list</span></button></li>
-      <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-export"/></svg><span class="grow">Export GPX or KML</span></button></li>
-      <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-edit"/></svg><span class="grow">Suggest an edit on OpenStreetMap</span></button></li>
       <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow">Report a problem</span></button></li>
     </ul>
   </div>
 </dialog>
 
 <script>
+  // Nearby and similar trails: the app's trail cards (drawn route or first photo), with the app's meta lines.
+  const relCard = (name, meta) => { const t = window.Dir.byName(name); return `<article class="pcard"><div class="cover drawn">${window.Dir.route(t)}</div><div><h3><a class="title-link" href="trail.html">${t.name}</a></h3><p class="meta num">${meta(t)}</p></div></article>`; };
+  document.getElementById("near-cards").innerHTML = [["Devils Gap Loop", "2 km"], ["Smokers Flat Loop", "6 km"]].map(([n, away]) => relCard(n, (t) => `${away} away · ${window.Dir.km(t)}`)).join("");
+  document.getElementById("similar-cards").innerHTML = ["Square Rock Lookout", "Bradleys Creek Walk"].map((n) => relCard(n, (t) => `${window.Dir.km(t)} · ${t.up} m climb`)).join("");
   window.Dir.fillPhotos();
   const hero = document.getElementById("hero"), heroCredit = document.getElementById("hero-credit");
   const showCredit = (i) => { heroCredit.innerHTML = window.Dir.credit(hero.querySelectorAll(".slides > img")[i].dataset.credit); };
   hero.addEventListener("slide", (e) => showCredit(e.detail));
   showCredit(0);
-  // Elevation profile: sample heights every 100 m along the out and back route.
-  const N = 82, KM = 8.2, W = 400, H = 140;
+  // Elevation profile: sample heights every 100 m along the one-way route, up to the summit.
+  const N = 41, W = 400, H = 140;
   const out = (d) => { const t = Math.min(d / 4.1, 1); return 690 + 348 * (t * t * (3 - 2 * t)) + 22 * Math.sin(t * 9) * (1 - t); };
-  const E = Array.from({ length: N + 1 }, (_, i) => { const d = i / 10; return Math.round(out(d <= 4.1 ? d : KM - d)); });
+  const E = Array.from({ length: N + 1 }, (_, i) => { const d = i / 10; return Math.round(out(d)); });
   const lo = 650, hi = 1060;
   const x = (i) => (i / N) * W, y = (e) => H - ((e - lo) / (hi - lo)) * H;
   const pts = E.map((e, i) => `${x(i).toFixed(1)},${y(e).toFixed(1)}`);
@@ -548,7 +599,10 @@
   document.getElementById("elev-area").setAttribute("d", `M0,${H} L${pts.join(" L")} L${W},${H} Z`);
   const grade = (i) => i === 0 ? 0 : Math.round(((E[i] - E[i - 1]) / 100) * 100);
   const steep = document.getElementById("elev-steep");
-  for (let i = 1; i <= N; i++) if (Math.abs(grade(i)) >= 12) steep.insertAdjacentHTML("beforeend", `<path class="steep" d="M${x(i - 1)},${y(E[i - 1])} L${x(i)},${y(E[i])}"/>`);
+  // The area under the line is coloured by steepness band, one shape per 100 m (the app merges runs of a band).
+  const bandFill = (g) => g >= 15 ? "var(--grade-very-steep)" : g >= 10 ? "var(--grade-steep)" : g >= 5 ? "var(--grade-moderate)" : "var(--grade-flat)";
+  document.getElementById("elev-area").setAttribute("fill-opacity", "0");
+  for (let i = 1; i <= N; i++) steep.insertAdjacentHTML("beforeend", `<path fill="${bandFill(Math.abs(grade(i)))}" d="M${x(i - 1)},${H} L${x(i - 1)},${y(E[i - 1])} L${x(i)},${y(E[i])} L${x(i)},${H} Z"/>`);
   const grid = document.getElementById("elev-grid");
   [700, 850, 1000].forEach((e) => grid.insertAdjacentHTML("beforeend", `<line class="grid" x1="0" x2="${W}" y1="${y(e)}" y2="${y(e)}"/>`));
   document.getElementById("elev-table").innerHTML = E.map((e, i) => (i % 5 === 0 || i === 41 || i === N) ? `<tr><td>${(i / 10).toFixed(1)} km</td><td>${e.toLocaleString("en-AU")} m</td><td>${grade(i)}%</td></tr>` : "").join("");
@@ -556,10 +610,11 @@
   // Steepest point, and how much of the way up is 10% or steeper.
   const grades = E.map((_, i) => Math.abs(grade(i)));
   const maxGrade = Math.max(...grades), steepKm = grades.slice(1, 42).filter((g) => g >= 10).length / 10;
-  document.getElementById("elev-readout").innerHTML = `Highest ${Math.max(...E).toLocaleString("en-AU")} m <span>Steepest ${maxGrade}% at ${(grades.indexOf(maxGrade) / 10).toFixed(1)} km, 10% or more for ${steepKm} km each way</span> <span>Drag or use arrow keys</span>`;
+  document.getElementById("elev-readout").innerHTML = `Highest ${Math.max(...E).toLocaleString("en-AU")} m <span>Steepest ${maxGrade}% at ${(grades.indexOf(maxGrade) / 10).toFixed(1)} km, 10% or more for ${steepKm} km</span> <span>Drag or use arrow keys</span>`;
 
   // Route colouring on the map (the drawn route is the way up, 4.1 km): one dash per 100 m stretch.
-  const band = (g) => g >= 15 ? "var(--diff-veryhard)" : g >= 10 ? "var(--diff-hard)" : g >= 5 ? "var(--diff-moderate)" : null;
+  const band = (g) => g >= 15 ? "var(--grade-very-steep)" : g >= 10 ? "var(--grade-steep)" : g >= 5 ? "var(--grade-moderate)" : null;
+  document.querySelectorAll('input[name="routecolour"]').forEach((r) => r.addEventListener("change", () => { document.body.dataset.routecolour = r.value; }));
   const segD = document.getElementById("trail-route").getAttribute("d"), UP = 41;
   const dash = (from, to, colour) => `<path class="route-band" d="${segD}" pathLength="${UP}" stroke="${colour}" stroke-dasharray="0 ${from} ${to - from} ${UP}"/>`;
   document.getElementById("steep-bands").innerHTML = grades.slice(1, UP + 1).map((g, i) => band(g) && dash(i, i + 1, band(g))).filter(Boolean).join("");
@@ -573,7 +628,7 @@
     const d = at / 10;
     cursor.hidden = false; dot.hidden = false;
     cursor.setAttribute("x1", x(at)); cursor.setAttribute("x2", x(at));
-    const p = route.getPointAtLength(len * (d <= 4.1 ? d / 4.1 : (KM - d) / 4.1));
+    const p = route.getPointAtLength(len * (d / 4.1));
     dot.setAttribute("cx", p.x); dot.setAttribute("cy", p.y);
     readout.innerHTML = `${d.toFixed(1)} km <span>${E[at].toLocaleString("en-AU")} m</span> <span>${grade(at)}% grade</span>`;
     svg.setAttribute("aria-valuenow", d.toFixed(1));

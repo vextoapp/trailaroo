@@ -1,8 +1,8 @@
 /// <reference lib="esnext" />
 /// <reference lib="webworker" />
 import { defaultCache } from "@serwist/turbopack/worker";
-import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
-import { NetworkOnly, Serwist } from "serwist";
+import type { PrecacheEntry, SerwistGlobalConfig, SerwistPlugin } from "serwist";
+import { ExpirationPlugin, NetworkFirst, NetworkOnly, Serwist } from "serwist";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -10,6 +10,14 @@ declare global {
   }
 }
 declare const self: ServiceWorkerGlobalScope;
+
+/** NetworkFirst treats a 502 as an answer; this makes it a failure, so the last good copy is served instead. */
+const failOnBadStatus: SerwistPlugin = {
+  fetchDidSucceed: async ({ response }) => {
+    if (!response.ok) throw new Error(`weather ${response.status}`);
+    return response;
+  },
+};
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
@@ -19,6 +27,15 @@ const serwist = new Serwist({
   runtimeCaching: [
     // Map tiles are read with range requests, which don't cache cleanly. Offline maps arrive in M5.
     { matcher: ({ url }) => url.pathname.endsWith(".pmtiles"), handler: new NetworkOnly() },
+    // The trailhead forecast: fresh when online, the last copy offline (the panel shows its age and hides old hints).
+    {
+      matcher: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/weather/"),
+      handler: new NetworkFirst({
+        cacheName: "weather",
+        networkTimeoutSeconds: 5,
+        plugins: [failOnBadStatus, new ExpirationPlugin({ maxEntries: 50, maxAgeSeconds: 7 * 24 * 60 * 60 })],
+      }),
+    },
     ...defaultCache,
   ],
   fallbacks: {

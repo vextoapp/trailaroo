@@ -1,7 +1,7 @@
-import { ACTIVE_REGION, HOME_AREA, LOCATION_KEY, type Position, t } from "@trailaroo/core";
+import { ACTIVE_REGION, HOME_AREA, LOCATION_KEY, type Position, t } from "@trailaroo/core/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { z } from "zod";
-import { readStored, writeStored } from "./device-store";
+import * as z from "zod/mini";
+import { coord, readStored, writeStored } from "./device-store";
 
 export type BBox = [west: number, south: number, east: number, north: number];
 
@@ -61,11 +61,16 @@ async function refreshGps(): Promise<Position | undefined> {
   }
 }
 
-const position = z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]);
-export const chosenSchema = z.discriminatedUnion("kind", [
+const position = z.tuple([coord(180), coord(90)]);
+const chosenSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("home") }),
   z.object({ kind: z.literal("gps"), at: position }),
-  z.object({ kind: z.literal("place"), name: z.string().min(1), at: position, bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional() }),
+  z.object({
+    kind: z.literal("place"),
+    name: z.string().check(z.minLength(1)),
+    at: position,
+    bbox: z.optional(z.tuple([z.number(), z.number(), z.number(), z.number()])),
+  }),
 ]);
 export type Chosen = z.infer<typeof chosenSchema>;
 

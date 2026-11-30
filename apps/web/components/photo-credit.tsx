@@ -1,4 +1,4 @@
-import { t } from "@trailaroo/core";
+import { t } from "@trailaroo/core/client";
 import type { Photo } from "./home-photos";
 
 /** Credit line every reused photo needs (author, licence, link to the original). */

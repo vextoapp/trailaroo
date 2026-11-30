@@ -1,16 +1,24 @@
-import { DEFAULT_LOCALE, LAST_VIEWED_KEY, RECENT_SEARCHES_KEY } from "@trailaroo/core";
-import { placeSchema } from "@trailaroo/core/places";
-import { z } from "zod";
-import { readStored, writeStored } from "./device-store";
+import { DEFAULT_LOCALE, LAST_VIEWED_KEY, PLACE_KINDS, RECENT_SEARCHES_KEY } from "@trailaroo/core/client";
+import * as z from "zod/mini";
+import { coord, readStored, writeStored } from "./device-store";
 
 /** Recent searches and last-viewed trails: 5 each, newest first, kept on this device only. */
 const MAX = 5;
 
-const viewedSchema = z.array(z.object({ slug: z.string().min(1), name: z.string().min(1), park: z.string().optional(), at: z.number() }));
+const nonEmpty = () => z.string().check(z.minLength(1));
+
+const viewedSchema = z.array(z.object({ slug: nonEmpty(), name: nonEmpty(), park: z.optional(z.string()), at: z.number() }));
 export type Viewed = z.infer<typeof viewedSchema>[number];
 
+const lon = coord(180);
+const lat = coord(90);
+/** The same shape as `placeSchema` in packages/core/src/places.ts (full Zod, kept out of first-load JS). Change both together. */
+const placeSchema = z.union([
+  z.tuple([nonEmpty(), z.enum(PLACE_KINDS), lon, lat]),
+  z.tuple([nonEmpty(), z.enum(PLACE_KINDS), lon, lat, z.tuple([lon, lat, lon, lat])]),
+]);
 const recentSchema = z.array(
-  z.discriminatedUnion("kind", [z.object({ kind: z.literal("q"), q: z.string().min(1) }), z.object({ kind: z.literal("place"), place: placeSchema })]),
+  z.discriminatedUnion("kind", [z.object({ kind: z.literal("q"), q: nonEmpty() }), z.object({ kind: z.literal("place"), place: placeSchema })]),
 );
 export type Recent = z.infer<typeof recentSchema>[number];
 

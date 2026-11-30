@@ -1,4 +1,4 @@
-import { type Place, placeFileSchema } from "@trailaroo/core/places";
+import type { Place } from "@trailaroo/core/places";
 
 let pending: Promise<Place[]> | undefined;
 
@@ -12,7 +12,8 @@ export function loadPlaces(): Promise<Place[]> {
       if (!r.ok) throw new Error(`places ${r.status}`);
       return r.json();
     })
-    .then((body: unknown) => placeFileSchema.parse(body).places)
+    // Zod loads with the list, not before: search is the only place that needs it.
+    .then(async (body: unknown) => (await import("@trailaroo/core/places")).placeFileSchema.parse(body).places)
     .catch((e: unknown) => {
       pending = undefined;
       throw e;

@@ -51,7 +51,7 @@ if (!existsSync(tokensPath)) {
     const hexes = [...body.matchAll(/--([\w-]+):\s*(#[0-9a-fA-F]+)\s*;/g)];
     for (const [, k, hex] of hexes) if (![4, 7].includes(hex.length)) fail("contrast", `${look}/${theme}: --${k} is ${hex}; use 3- or 6-digit hex`);
     const v = Object.fromEntries(hexes.filter((m) => [4, 7].includes(m[2].length)).map((m) => [m[1], m[2]]));
-    const extra = Object.keys(v).filter((k) => /^(diff|fam)-/.test(k)).flatMap((k) => [[k, "bg", 3], [k, "surface", 3]]);
+    const extra = Object.keys(v).filter((k) => /^(diff|fam|grade)-/.test(k)).flatMap((k) => [[k, "bg", 3], [k, "surface", 3]]);
     for (const [fg, bg, min] of [...pairs, ...extra]) {
       if (!v[fg] || !v[bg]) { fail("contrast", `${look}/${theme}: --${fg} or --${bg} missing`); continue; }
       const r = contrast(v[fg], v[bg]);

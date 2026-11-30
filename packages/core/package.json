@@ -4,8 +4,16 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./client": "./src/client.ts",
     "./trails": "./src/trails.ts",
     "./places": "./src/places.ts",
+    "./trail-i18n": "./src/trail-i18n.ts",
+    "./trail-text": "./src/trail-text.ts",
+    "./related": "./src/related.ts",
+    "./exports": "./src/exports.ts",
+    "./weather": "./src/weather.ts",
+    "./weather-cache": "./src/weather-cache.ts",
+    "./conditions": "./src/conditions.ts",
     "./data/places.json": "./data/places.json"
   },
   "scripts": {

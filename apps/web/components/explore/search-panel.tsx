@@ -1,5 +1,6 @@
 "use client";
-import { ACTIVE_REGION, type Family, formatDistance, HOME_AREA, LAST_VIEWED_KEY, type Position, RECENT_SEARCHES_KEY, rank, type SearchItem, t } from "@trailaroo/core";
+import type { Family } from "@trailaroo/core";
+import { ACTIVE_REGION, formatDistance, HOME_AREA, LAST_VIEWED_KEY, type Position, RECENT_SEARCHES_KEY, rank, type SearchItem, t } from "@trailaroo/core/client";
 import type { Place, PlaceKind } from "@trailaroo/core/places";
 import Link from "next/link";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";

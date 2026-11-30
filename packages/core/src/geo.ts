@@ -217,3 +217,47 @@ export function nearestOnLines(p: Position, lines: Position[][]): { distM: numbe
   }
   return { distM: Math.round(best), atM: Math.round(bestAt) };
 }
+
+/** The part of a line between `fromM` and `toM` along it, with the cut points interpolated. */
+function subLine(line: Position[], fromM: number, toM: number): Position[] {
+  const out: Position[] = [];
+  let at = 0;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1] as Position, b = line[i] as Position;
+    const seg = distanceM(a, b);
+    const at0 = at, at1 = at + seg;
+    at = at1;
+    if (seg === 0 || at1 <= fromM || at0 >= toM) continue;
+    const at2 = (m: number): Position => {
+      const f = (m - at0) / seg;
+      return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+    };
+    if (out.length === 0) out.push(at0 >= fromM ? a : at2(fromM));
+    out.push(at1 <= toM ? b : at2(toM));
+  }
+  return out;
+}
+
+/**
+ * Put runs measured in metres on the full route (`totalM`) onto the display lines, which are
+ * simplified and so a little shorter or longer: positions map by fraction of length. A run that
+ * crosses from one line to the next comes out as one piece per line.
+ */
+export function runsOnLines<K extends string>(lines: Position[][], runs: [K, number, number][], totalM: number): { kind: K; line: Position[] }[] {
+  const displayM = multiLineLengthM(lines);
+  if (!(totalM > 0) || !(displayM > 0)) return [];
+  const scale = displayM / totalM;
+  const out: { kind: K; line: Position[] }[] = [];
+  let start = 0;
+  for (const line of lines) {
+    const end = start + lineLengthM(line);
+    for (const [kind, from, to] of runs) {
+      const a = Math.max(from * scale, start), b = Math.min(to * scale, end);
+      if (b <= a) continue;
+      const piece = subLine(line, a - start, b - start);
+      if (piece.length >= 2) out.push({ kind, line: piece });
+    }
+    start = end;
+  }
+  return out;
+}

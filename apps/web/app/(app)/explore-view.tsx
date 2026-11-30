@@ -1,4 +1,5 @@
 "use client";
+import type { Family } from "@trailaroo/core";
 import {
   ACTIVE_REGION,
   activeCount,
@@ -7,7 +8,6 @@ import {
   type Difficulty,
   distanceM,
   type ExploreTrail,
-  type Family,
   type Filters,
   filterParams,
   formatDistance,
@@ -22,7 +22,7 @@ import {
   type Sort,
   sortTrails,
   t,
-} from "@trailaroo/core";
+} from "@trailaroo/core/client";
 import type { Place } from "@trailaroo/core/places";
 import dynamic from "next/dynamic";
 import Link from "next/link";

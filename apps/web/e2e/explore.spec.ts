@@ -1,5 +1,13 @@
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { z } from "zod";
+
+// Core's data modules import JSON without import attributes, which Playwright's ESM loader rejects, so read the files directly.
+const readJson = (path: string): unknown => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const trails = z.object({ trails: z.array(z.object({ slug: z.string(), name: z.string(), osmId: z.number() })) }).parse(readJson("../../../packages/core/data/trails.json")).trails;
+const photos = z.record(z.string(), z.array(z.unknown())).parse(readJson("../../../packages/core/data/trail-photos.json"));
+const geoSchema = z.object({ features: z.array(z.object({ properties: z.object({ slug: z.string() }) })) });
 
 const seriousViolations = async (page: Page) =>
   (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations.filter(
@@ -83,8 +91,8 @@ test("Climb chips filter trails and are kept in a shareable link", async ({ page
 });
 
 test("Someone opening a shared trail link directly gets the intro strip, and the trail first", async ({ page }) => {
-  const geo = await (await page.request.get("/trails.geojson")).json();
-  await page.goto(`/trails/${geo.features[0].properties.slug}`);
+  const geo = geoSchema.parse(await (await page.request.get("/trails.geojson")).json());
+  await page.goto(`/trails/${geo.features[0]?.properties.slug}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.getByRole("link", { name: "See what it does" })).toBeVisible();
 });
@@ -120,8 +128,8 @@ test("Difficulty chips filter trails and the sort order is shareable", async ({ 
 });
 
 test("The elevation profile scrubs by keyboard and has a text version", async ({ page }) => {
-  const geo = await (await page.request.get("/trails.geojson")).json();
-  await page.goto(`/trails/${geo.features[0].properties.slug}`);
+  const geo = geoSchema.parse(await (await page.request.get("/trails.geojson")).json());
+  await page.goto(`/trails/${geo.features[0]?.properties.slug}`);
   const slider = page.getByRole("slider").first();
   await slider.focus();
   const before = await slider.getAttribute("aria-valuetext");
@@ -468,4 +476,23 @@ test.describe("Explore map", () => {
       return Math.abs((lon ?? 0) - 150.31) < 0.2 && Math.abs((lat ?? 0) + 33.71) < 0.2;
     }).toBe(true);
   });
+});
+
+test("A card with several photos steps through them without opening the trail", async ({ page }) => {
+  const withPhotos = trails.find((t) => (photos[String(t.osmId)]?.length ?? 0) >= 2);
+  test.skip(!withPhotos, "No trail has 2 or more picked photos yet (pnpm data:photos); a card only gets the carousel with 2+.");
+  // Search for it by name: Explore shows the nearest trails first, so it may not be on the first page.
+  await page.goto(`/explore?q=${encodeURIComponent(withPhotos?.name ?? "")}`);
+  const card = page.locator(".pcard", { has: page.locator(`a.title-link[href="/trails/${withPhotos?.slug}"]`) });
+  const carousel = card.getByRole("region", { name: /^Photos of / });
+  const count = carousel.locator(".photo-count");
+  await expect(count).toHaveText(/^1 of \d+$/);
+  await expect(carousel.locator(".credit")).toHaveCount(0);
+  await expect(async () => {
+    await carousel.getByRole("button", { name: /^Next photo of / }).click();
+    await expect(count).toHaveText(/^2 of \d+$/, { timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+  await expect(page).toHaveURL(/\/explore/);
+  await card.locator(".title-link").click();
+  await expect(page).toHaveURL(new RegExp(`/trails/${withPhotos?.slug}`));
 });

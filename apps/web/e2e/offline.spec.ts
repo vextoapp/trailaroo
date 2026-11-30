@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { FIXTURE_SLUG } from "./fixtures";
 
 test("A visited trail page reopens in flight mode; an unvisited one shows the offline page", async ({ page, context }) => {
   await page.goto("/explore");
@@ -73,4 +74,23 @@ test("Search still finds places in flight mode once the place list has loaded", 
   await page.reload();
   await box.fill("katoomba");
   await expect(page.getByRole("region", { name: "Search suggestions" }).getByRole("button", { name: /^Katoomba Town or suburb/ })).toBeVisible();
+});
+
+test("A trail's weather stays readable in flight mode once seen", async ({ page, context }) => {
+  await page.goto("/explore");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await page.goto(`/trails/${FIXTURE_SLUG}`);
+  const heading = page.getByRole("heading", { name: "Weather at the trailhead", exact: true });
+  const weather = page.getByRole("region", { name: "Weather at the trailhead", exact: true });
+  await heading.scrollIntoViewIfNeeded();
+  await expect(weather).toContainText("Rain in the last 72 hours");
+  // The service worker writes the response to its cache after handing it to the page: wait for the write.
+  await page.waitForFunction(async () => (await (await caches.open("weather")).keys()).length > 0);
+
+  await context.setOffline(true);
+  await page.reload();
+  await heading.scrollIntoViewIfNeeded();
+  await expect(weather).toContainText("Rain in the last 72 hours");
+  await expect(weather).toContainText(/You're offline\. Last checked \d+ minutes? ago\./);
 });

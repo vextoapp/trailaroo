@@ -1,5 +1,10 @@
-import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, type Trail, t } from "@trailaroo/core";
+import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, windowGrades } from "@trailaroo/core";
+import placesData from "@trailaroo/core/data/places.json";
+import { placeFileSchema } from "@trailaroo/core/places";
+import { tt } from "@trailaroo/core/trail-i18n";
+import { describeTrail, nearestTown, routeInWords } from "@trailaroo/core/trail-text";
 import { getTrail, getTrailPhotos, importedAt, trailFacts, trails } from "@trailaroo/core/trails";
+import { cellOf } from "@trailaroo/core/weather";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -8,15 +13,26 @@ import { ElevationProfile } from "@/components/elevation-profile";
 import { Icon } from "@/components/icon";
 import { LazyMap } from "@/components/lazy-map";
 import { NewHere } from "@/components/new-here";
-import { PhotoCredit } from "@/components/photo-credit";
+import { PhotoCarousel } from "@/components/photo-carousel";
 import { PreviewBanner } from "@/components/preview-banner";
 import { RememberViewed } from "@/components/remember-viewed";
+import { ShareButton } from "@/components/share-button";
+import { LazyWeather } from "@/components/trail/lazy-weather";
+import { RelatedTrails } from "@/components/trail/related";
+import { Sights } from "@/components/trail/sights";
+import { SurfaceBreakdown } from "@/components/trail/surface-breakdown";
+import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
+
+/** Screen-reader cue for a link that opens a new tab. */
+const NewTab = () => <span className="visually-hidden"> {tt("trail.newTab")}</span>;
 
 type Params = { params: Promise<{ slug: string }> };
 
 const CAPAD_URL = "https://www.dcceew.gov.au/environment/land/nrs/science/capad";
+/** Towns for "the nearest town is…", read at build time; server-only, never sent to the browser. */
+const places = placeFileSchema.parse(placesData as unknown).places;
 
 export const dynamicParams = false;
 export const generateStaticParams = () => trails.map((trail) => ({ slug: trail.slug }));
@@ -36,31 +52,55 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 const metaDescription = (trail: Trail) => t("trail.metaDescription", { name: trail.name, length: formatDistance(trail.lengthM), area: HOME_AREA.name });
 
+const STEEPNESS: Steepness[] = ["flat", "moderate", "steep", "very-steep"];
+const SURFACES: SurfaceKind[] = ["sealed", "gravel", "dirt", "unknown"];
+const labelsFor = <K extends string>(keys: K[], label: (k: K) => string) => Object.fromEntries(keys.map((k) => [k, label(k)])) as Record<K, string>;
+/** Labels for the map's colour switch and legend (the map is a client chunk, so it gets them as props). */
+const mapColourLabels = {
+  group: tt("trail.colourBy"),
+  modes: { plain: tt("trail.colour.plain"), steepness: tt("trail.colour.steepness"), surface: tt("trail.colour.surface") },
+  steepness: labelsFor(STEEPNESS, (k) => tt(`trail.grade.${k}`)),
+  surface: labelsFor(SURFACES, (k) => tt(`trail.surface.${k}`)),
+};
+
+const coordFmt = new Intl.NumberFormat(DEFAULT_LOCALE, { minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const dateFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month: "long", year: "numeric" });
 
 export default async function TrailPage({ params }: Params) {
   const trail = getTrail((await params).slug);
   if (!trail) notFound();
   const [lon, lat] = trail.start;
-  const directions = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`;
+  const directions = (mode: "driving" | "transit" | "walking") => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
   const osmUrl = `https://www.openstreetmap.org/relation/${trail.osmId}`;
+  const editUrl = `https://www.openstreetmap.org/edit?relation=${trail.osmId}`;
+  const routeUrl = `/trails/${trail.slug}/route`;
   const place = trail.park ?? trail.operator ?? trail.network;
   const facts = trailFacts(trail);
+  /** Open to the wind: tagged for views, or passing a peak or viewpoint (lowers the wind threshold). */
+  const exposed = !!(trail.tags?.some((tag) => tag.tag === "views") || trail.sights?.some((s) => s.kind === "peak" || s.kind === "viewpoint"));
   const length = formatDistance(trail.lengthM);
-  const firstPhoto = getTrailPhotos(trail.osmId)[0];
-  const photo = firstPhoto && asPhoto(firstPhoto);
+  const trailPhotos = getTrailPhotos(trail.osmId);
+  const photos = trailPhotos.map(asPhoto);
+  const hasWikidata = trail.sights?.some((s) => s.description);
+  const [wikidataBefore, wikidataAfter] = tt("trail.credit.wikidata").split("{wikidata}");
   const [dataCreditBefore, dataCreditAfter] = t("credit.osmLicence").split("{osm}");
   const [capadBefore, capadAfter] = t("credit.capad").split("{capad}");
   const [elevCreditBefore, elevCreditAfter] = t("credit.elevation").split("{mapterhorn}");
   const [mapCreditBefore, mapCreditAfter] = t("credit.map", { osm: "OpenStreetMap" }).split("{protomaps}");
   const url = `${SITE_URL}/trails/${trail.slug}`;
+  const profile = trail.stats?.profile;
+  const colour = {
+    steepness: profile ? runsOnLines(trail.lines, steepRuns(profile, trail.lengthM), trail.lengthM) : [],
+    surface: trail.surface ? runsOnLines(trail.lines, trail.surface, trail.lengthM) : [],
+  };
+  const photoPins = trailPhotos.map((p) => ({ at: p.at, title: p.title }));
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "TouristAttraction",
     name: trail.name,
     description: metaDescription(trail),
     url,
-    image: `${url}/cover.png`,
+    image: [`${url}/cover.png`, ...photos.slice(0, 1).map((p) => p.src)],
     geo: { "@type": "GeoCoordinates", latitude: lat, longitude: lon },
     ...(trail.park && { containedInPlace: { "@type": "Park", name: trail.park } }),
   };
@@ -77,15 +117,7 @@ export default async function TrailPage({ params }: Params) {
         <NewHere />
         <RememberViewed slug={trail.slug} name={trail.name} park={trail.park} />
       </div>
-      {photo ? (
-        <div className="cover trail-cover">
-          {/* biome-ignore lint/performance/noImgElement: photos are pre-sized on our CDN; no image optimiser on the server keeps it small and cheap */}
-          <img src={photo.src} alt={t("photo.trailAlt", { trail: trail.name })} width={1000} height={667} fetchPriority="high" />
-          <PhotoCredit photo={photo} />
-        </div>
-      ) : (
-        <TrailCover trail={trail} className="trail-cover" />
-      )}
+      {photos.length ? <PhotoCarousel photos={photos} label={trail.name} priority /> : <TrailCover trail={trail} className="trail-cover" />}
       <div className="gh-head">
         <h1>{trail.name}</h1>
         <div className="sub">
@@ -104,28 +136,67 @@ export default async function TrailPage({ params }: Params) {
               <div className="stat"><span className="value"><DifficultyBadge level={facts.difficulty} /></span><span className="label">{t("trail.difficulty")}</span></div>
             </div>
           )}
-          <div style={{ marginBottom: "var(--space-6)" }}><PreviewBanner /></div>
-          {(trail.description || (trail.from && trail.to)) && (
-            <section aria-labelledby="love-h" style={{ marginBottom: "var(--space-7)" }}>
-              <h2 id="love-h">{t("trail.aboutWalk")}</h2>
-              {trail.from && trail.to && <p>{t("trail.from", { from: trail.from, to: trail.to })}</p>}
-              {trail.description && <p style={{ marginTop: "var(--space-2)" }}>{trail.description}</p>}
-            </section>
-          )}
-          <section aria-labelledby="route-h">
+          <div className="actions fact-actions">
+            <ShareButton title={trail.name} url={url} label={tt("trail.share")} />
+            <a className="btn" href="#getting-there"><Icon id="i-pin" small />{tt("trail.directionsShort")}</a>
+            <a className="btn" href={`${routeUrl}.gpx`} download><Icon id="i-export" small />{tt("trail.exportGpx")}</a>
+            <a className="btn" href={`${routeUrl}.kml`} download><Icon id="i-export" small />{tt("trail.exportKml")}</a>
+            <a className="btn" href={editUrl}><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
+          </div>
+          <div style={{ margin: "var(--space-6) 0" }}><PreviewBanner /></div>
+          <section aria-labelledby="route-h" style={{ marginBottom: "var(--space-7)" }}>
             <h2 id="route-h">{t("trail.route")}</h2>
             <div className="mapcard" style={{ marginTop: "var(--space-4)" }}>
               <div className="map trail-map">
-                <LazyMap mode="one" label={t("trail.mapLabel", { name: trail.name })} lines={trail.lines} bbox={trail.bbox} />
+                <LazyMap
+                  mode="one" label={t("trail.mapLabel", { name: trail.name })} lines={trail.lines} bbox={trail.bbox}
+                  start={trail.start} pois={trail.pois ?? []} photos={photoPins} colour={colour} labels={mapColourLabels}
+                />
               </div>
             </div>
+            <details className="text-version route-words">
+              <summary>{tt("trail.routeInWords")}</summary>
+              <ol className="steps">
+                {/* biome-ignore lint/suspicious/noArrayIndexKey: a fixed server-rendered list; two lines can read the same */}
+                {routeInWords(trail).map((line, i) => <li key={i}>{line}</li>)}
+              </ol>
+            </details>
             {trail.stats && (
               <div className="mapcard" style={{ marginTop: "var(--space-3)" }}>
-                <ElevationProfile profile={trail.stats.profile} lengthM={trail.lengthM} lines={trail.lines} />
+                <ElevationProfile
+                  profile={trail.stats.profile} lengthM={trail.lengthM} lines={trail.lines}
+                  grades={windowGrades(trail.stats.profile, trail.lengthM)} maxGradePct={maxGradePct(trail.stats.profile, trail.lengthM)}
+                />
+                <ul className="legend band-legend">
+                  {STEEPNESS.map((k) => <li key={k}><i style={{ background: `var(--grade-${k})` }} />{mapColourLabels.steepness[k]}</li>)}
+                </ul>
               </div>
             )}
+            {trail.surface && <SurfaceBreakdown runs={trail.surface} />}
             <p className="meta" style={{ marginTop: "var(--space-3)" }}>{t("trail.estimates")}</p>
           </section>
+          <section className="prose" aria-labelledby="trail-about-h" style={{ marginBottom: "var(--space-7)" }}>
+            <h2 id="trail-about-h">{tt("trail.aboutTrail")}</h2>
+            <p>{describeTrail(trail, nearestTown(trail.start, places))}</p>
+            {trail.from && trail.to && <p>{t("trail.from", { from: trail.from, to: trail.to })}</p>}
+            {trail.description && <p>{trail.description}</p>}
+            <p className="byline">{tt("trail.byline")} <a href={editUrl}>{tt("trail.suggestEditOsm")}</a></p>
+            <h3 id="getting-there">{tt("trail.gettingThere")}</h3>
+            <p className="actions">
+              <a className="btn" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{tt("trail.drive")}<NewTab /></a>
+              <a className="btn" href={directions("transit")} rel="noopener" target="_blank"><Icon id="i-bus" small />{tt("trail.transit")}<NewTab /></a>
+              <a className="btn" href={directions("walking")} rel="noopener" target="_blank"><Icon id="i-walk" small />{tt("trail.walk")}<NewTab /></a>
+            </p>
+            <p className="meta">{tt("trail.directionsNote")}</p>
+          </section>
+          {trail.sights && <Sights sights={trail.sights} />}
+          <Tags tags={trail.tags ?? []} lengthM={trail.lengthM} />
+          <section className="section" aria-labelledby="wx-h">
+            <h2 id="wx-h">{tt("weather.heading")}</h2>
+            <LazyWeather cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} routeType={trail.stats?.routeType} />
+            <noscript><p className="meta">{tt("weather.noscript")}</p></noscript>
+          </section>
+          <RelatedTrails trail={trail} />
           <section aria-labelledby="about-h" style={{ marginTop: "var(--space-7)" }}>
             <h2 id="about-h">{t("trail.aboutData")}</h2>
             <p style={{ marginTop: "var(--space-3)" }}>{t("trail.aboutDataBody", { id: trail.osmId, date: dateFmt.format(new Date(importedAt)) })}</p>
@@ -135,16 +206,17 @@ export default async function TrailPage({ params }: Params) {
               {mapCreditBefore}<a href="https://protomaps.com">Protomaps</a>{mapCreditAfter}{" "}
               {elevCreditBefore}<a href="https://mapterhorn.com/attribution">Mapterhorn</a>{elevCreditAfter}
               {trail.park && <> {capadBefore}<a href={CAPAD_URL}>CAPAD 2024</a>{capadAfter}</>}
+              {hasWikidata && <> {wikidataBefore}<a href="https://www.wikidata.org">Wikidata</a>{wikidataAfter}</>}
             </p>
           </section>
         </div>
         <aside className="book" aria-label={t("trail.actions")}>
           <div className="book-detail">
             <p className="num" style={{ fontWeight: 650, fontSize: "var(--step-1)" }}>{facts ? `${length} · ${formatDuration(facts.timeS)}` : length}</p>
-            <p className="meta num">{t("trail.start")}: {lat.toFixed(4)}, {lon.toFixed(4)}</p>
+            <p className="meta num">{t("trail.start")}: {coordFmt.format(lat)}, {coordFmt.format(lon)}</p>
           </div>
           <b className="book-phone num">{length}</b>
-          <a className="btn btn-primary" href={directions} rel="noopener" target="_blank"><Icon id="i-car" small />{t("trail.directions")}</a>
+          <a className="btn btn-primary" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{t("trail.directions")}<NewTab /></a>
         </aside>
       </div>
     </main>
