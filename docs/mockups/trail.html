@@ -44,7 +44,17 @@
   @media (min-width: 640px) { .main-actions { display: flex; flex-wrap: wrap; } }
 
   .trail-map { aspect-ratio: 4 / 3; }
-  .map-modes { position: absolute; left: var(--space-3); top: var(--space-3); display: flex; gap: var(--space-2); }
+  .map-modes { position: absolute; left: var(--space-3); bottom: var(--space-6); display: flex; gap: var(--space-2); }
+  /* Colour the route by: top left (zoom top right, attribution along the bottom), with a text legend. Matches the app. */
+  .map-colour { position: absolute; left: var(--space-3); top: var(--space-3); max-width: calc(100% - 2 * var(--space-3) - 44px); display: grid; gap: var(--space-2); justify-items: start; }
+  .map-colour .segmented { box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+  .map-colour .segmented label { position: relative; min-height: var(--tap); padding: 0 var(--space-3); border-radius: var(--radius-pill); color: var(--text-muted); font-weight: 650; font-size: var(--step--1); cursor: pointer; display: inline-flex; align-items: center; }
+  .map-colour .segmented label:has(:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
+  .map-colour .segmented label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .map-colour .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .map-legend { list-style: none; margin: 0; padding: 4px 10px; border-radius: var(--radius-s); background: var(--surface); font-size: 0.75rem; gap: 2px var(--space-3); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+  .legend > li { display: inline-flex; align-items: center; gap: 6px; }
+  body:not([data-routecolour="steepness"]) #steep-legend, body:not([data-routecolour="surface"]) #surface-legend { display: none; }
   .map-modes .btn { box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
   .scrub-dot { fill: var(--focus); stroke: var(--map-route-casing); stroke-width: 4; }
 
@@ -293,12 +303,26 @@
         <button type="button" class="btn">3D flyover</button>
         <button type="button" class="btn">Photo tour</button>
       </div>
+      <div class="map-colour">
+        <div class="segmented" role="radiogroup" aria-label="Colour the route by">
+          <label><input type="radio" name="routecolour" value="plain" checked>Plain</label>
+          <label><input type="radio" name="routecolour" value="steepness">Steepness</label>
+          <label><input type="radio" name="routecolour" value="surface">Surface</label>
+        </div>
+        <ul class="legend map-legend" id="steep-legend">
+          <li><i style="background: var(--grade-flat)"></i>Flat, under 5%</li>
+          <li><i style="background: var(--grade-moderate)"></i>Moderate, 5 to 10%</li>
+          <li><i style="background: var(--grade-steep)"></i>Steep, 10 to 15%</li>
+          <li><i style="background: var(--grade-very-steep)"></i>Very steep, over 15%</li>
+        </ul>
+        <ul class="legend map-legend" id="surface-legend">
+          <li><i style="background: var(--fam-snow)"></i>Sealed</li>
+          <li><i style="background: var(--fam-technical)"></i>Gravel</li>
+          <li><i style="background: var(--fam-foot)"></i>Dirt</li>
+          <li><i style="background: var(--text-muted)"></i>Unknown</li>
+        </ul>
+      </div>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps, Mapterhorn</p>
-    </div>
-    <div class="segmented" role="group" aria-label="Colour the route by">
-      <button type="button" data-set="routecolour=plain" aria-pressed="true">Plain</button>
-      <button type="button" data-set="routecolour=steepness" aria-pressed="false">Steepness</button>
-      <button type="button" data-set="routecolour=surface" aria-pressed="false">Surface</button>
     </div>
     <details class="text-version" data-text-version>
       <summary>Route in words</summary>
@@ -317,9 +341,9 @@
       <p class="elev-readout" id="elev-readout" aria-live="polite">Drag along the profile or use the arrow keys</p>
       <svg id="elev" viewBox="0 0 400 160" preserveAspectRatio="none" tabindex="0" role="slider" aria-label="Position along the trail" aria-valuemin="0" aria-valuemax="8.2" aria-valuenow="0" aria-valuetext="Start, 690 metres">
         <g id="elev-grid"></g>
+        <g id="elev-steep"></g>
         <path id="elev-area" class="area"/>
         <path id="elev-line" class="line"/>
-        <g id="elev-steep"></g>
         <line id="elev-cursor" class="cursor" y1="0" y2="140" hidden/>
       </svg>
       <details class="text-version">
@@ -327,10 +351,10 @@
         <table><thead><tr><th>Distance</th><th>Height</th><th>Grade</th></tr></thead><tbody id="elev-table"></tbody></table>
       </details>
       <p class="legend band-legend">
-        <span><i style="background: var(--text-muted)"></i>Flat, under 5%</span>
-        <span><i style="background: var(--diff-moderate)"></i>Moderate, 5 to 10%</span>
-        <span><i style="background: var(--diff-hard)"></i>Steep, 10 to 15%</span>
-        <span><i style="background: var(--diff-veryhard)"></i>Very steep, over 15%</span>
+        <span><i style="background: var(--grade-flat)"></i>Flat, under 5%</span>
+        <span><i style="background: var(--grade-moderate)"></i>Moderate, 5 to 10%</span>
+        <span><i style="background: var(--grade-steep)"></i>Steep, 10 to 15%</span>
+        <span><i style="background: var(--grade-very-steep)"></i>Very steep, over 15%</span>
       </p>
     </section>
 
@@ -561,7 +585,10 @@
   document.getElementById("elev-area").setAttribute("d", `M0,${H} L${pts.join(" L")} L${W},${H} Z`);
   const grade = (i) => i === 0 ? 0 : Math.round(((E[i] - E[i - 1]) / 100) * 100);
   const steep = document.getElementById("elev-steep");
-  for (let i = 1; i <= N; i++) if (Math.abs(grade(i)) >= 12) steep.insertAdjacentHTML("beforeend", `<path class="steep" d="M${x(i - 1)},${y(E[i - 1])} L${x(i)},${y(E[i])}"/>`);
+  // The area under the line is coloured by steepness band, one shape per 100 m (the app merges runs of a band).
+  const bandFill = (g) => g >= 15 ? "var(--grade-very-steep)" : g >= 10 ? "var(--grade-steep)" : g >= 5 ? "var(--grade-moderate)" : "var(--grade-flat)";
+  document.getElementById("elev-area").setAttribute("fill-opacity", "0");
+  for (let i = 1; i <= N; i++) steep.insertAdjacentHTML("beforeend", `<path fill="${bandFill(Math.abs(grade(i)))}" d="M${x(i - 1)},${H} L${x(i - 1)},${y(E[i - 1])} L${x(i)},${y(E[i])} L${x(i)},${H} Z"/>`);
   const grid = document.getElementById("elev-grid");
   [700, 850, 1000].forEach((e) => grid.insertAdjacentHTML("beforeend", `<line class="grid" x1="0" x2="${W}" y1="${y(e)}" y2="${y(e)}"/>`));
   document.getElementById("elev-table").innerHTML = E.map((e, i) => (i % 5 === 0 || i === 41 || i === N) ? `<tr><td>${(i / 10).toFixed(1)} km</td><td>${e.toLocaleString("en-AU")} m</td><td>${grade(i)}%</td></tr>` : "").join("");
@@ -572,7 +599,8 @@
   document.getElementById("elev-readout").innerHTML = `Highest ${Math.max(...E).toLocaleString("en-AU")} m <span>Steepest ${maxGrade}% at ${(grades.indexOf(maxGrade) / 10).toFixed(1)} km, 10% or more for ${steepKm} km each way</span> <span>Drag or use arrow keys</span>`;
 
   // Route colouring on the map (the drawn route is the way up, 4.1 km): one dash per 100 m stretch.
-  const band = (g) => g >= 15 ? "var(--diff-veryhard)" : g >= 10 ? "var(--diff-hard)" : g >= 5 ? "var(--diff-moderate)" : null;
+  const band = (g) => g >= 15 ? "var(--grade-very-steep)" : g >= 10 ? "var(--grade-steep)" : g >= 5 ? "var(--grade-moderate)" : null;
+  document.querySelectorAll('input[name="routecolour"]').forEach((r) => r.addEventListener("change", () => { document.body.dataset.routecolour = r.value; }));
   const segD = document.getElementById("trail-route").getAttribute("d"), UP = 41;
   const dash = (from, to, colour) => `<path class="route-band" d="${segD}" pathLength="${UP}" stroke="${colour}" stroke-dasharray="0 ${from} ${to - from} ${UP}"/>`;
   document.getElementById("steep-bands").innerHTML = grades.slice(1, UP + 1).map((g, i) => band(g) && dash(i, i + 1, band(g))).filter(Boolean).join("");

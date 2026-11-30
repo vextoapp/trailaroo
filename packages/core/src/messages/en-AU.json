@@ -27,7 +27,7 @@
   "trail.aboutDataBody": "This route is OpenStreetMap relation {id}, imported on {date}. Length is measured along the mapped route. Spot a mistake? You can fix it on OpenStreetMap.",
   "trail.viewOsm": "View or fix on OpenStreetMap",
   "trail.back": "All trails",
-  "trail.mapLabel": "Map of the {name} route",
+  "trail.mapLabel": "Map of the {name} route. Route in words, below the map, describes it as text.",
   "trail.metaDescription": "{name}: {length} walking route near {area}, from OpenStreetMap.",
   "og.alt": "A photo or drawn map of the trail, with its name, length and climb",
   "og.creditPhoto": "Photo: {author}, {licence}, Wikimedia Commons",
@@ -218,5 +218,8 @@
   "photo.previous": "Previous photo of {trail}",
   "photo.next": "Next photo of {trail}",
   "share.copied": "Link copied",
-  "share.copyFailed": "Couldn't copy the link."
+  "share.copyFailed": "Couldn't copy the link.",
+  "profile.maxGrade": "Max grade {grade}%",
+  "profile.grade": "Grade",
+  "profile.gradePct": "{grade}%"
 }

@@ -5,11 +5,12 @@ import { FIXTURE_SLUG } from "./fixtures";
 
 // Core's data modules import JSON without import attributes, which Playwright's ESM loader rejects, so read the files directly.
 const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
-type DataTrail = { slug: string; osmId: number; sights?: unknown[]; tags?: unknown[]; stats?: unknown };
+type DataTrail = { slug: string; osmId: number; sights?: { osm: string }[]; tags?: unknown[]; stats?: unknown; pois?: { kind: string; osm: string }[]; surface?: unknown[] };
 const trails: DataTrail[] = readJson("../../../packages/core/data/trails.json").trails;
 const photos: Record<string, unknown[]> = readJson("../../../packages/core/data/trail-photos.json");
 
 const fixtureUrl = `/trails/${FIXTURE_SLUG}`;
+const fixture = trails.find((t) => t.slug === FIXTURE_SLUG);
 const section = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
 const seriousViolations = async (page: Page) =>
@@ -146,6 +147,73 @@ test("photo carousel", async ({ page }) => {
   await next.press("Enter");
   await expect(next).toBeFocused();
   await expect(count).toHaveText(`${total} of ${total}`);
+});
+
+const trailMap = (page: Page) => page.locator(".trail-map .map-canvas");
+
+test("map modes", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  const modes = page.getByRole("radiogroup", { name: "Colour the route by" });
+  for (const name of ["Plain", "Steepness", "Surface"]) await expect(modes.getByRole("radio", { name, exact: true })).toBeVisible();
+  await expect(modes.getByRole("radio", { name: "Plain", exact: true })).toBeChecked();
+  await expect(trailMap(page)).toHaveAttribute("data-colour", "plain");
+  await modes.getByRole("radio", { name: "Surface", exact: true }).check();
+  await expect(trailMap(page)).toHaveAttribute("data-colour", "surface");
+  const legend = page.locator(".trail-map .map-legend");
+  for (const name of ["Sealed", "Gravel", "Dirt", "Unknown"]) await expect(legend).toContainText(name);
+  // Not stored: a fresh visit starts plain again.
+  await page.reload();
+  await expect(page.getByRole("radiogroup", { name: "Colour the route by" }).getByRole("radio", { name: "Plain", exact: true })).toBeChecked();
+  await expect(trailMap(page)).toHaveAttribute("data-colour", "plain");
+});
+
+test("map extras", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  await expect(trailMap(page)).toHaveAttribute("data-poi-count", String(fixture?.pois?.length ?? 0));
+  await expect(trailMap(page)).toHaveAttribute("data-arrows", "on");
+});
+
+test("route in words", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  const words = page.locator("details", { has: page.getByText("Route in words", { exact: true }) });
+  await words.getByText("Route in words", { exact: true }).click();
+  const items = words.getByRole("listitem");
+  await expect(items.first()).toHaveText(/^Start:/);
+  const kindNames: Record<string, string> = { water: "Drinking water", toilets: "Toilets", parking: "Parking", shelter: "Shelter", viewpoint: "Viewpoint" };
+  const sightIds = new Set((fixture?.sights ?? []).map((s) => s.osm));
+  const kinds = new Set((fixture?.pois ?? []).filter((p) => !sightIds.has(p.osm)).map((p) => p.kind));
+  expect(kinds.size).toBeGreaterThan(0);
+  for (const kind of kinds) await expect(items.filter({ hasText: kindNames[kind] ?? kind }).first()).toBeVisible();
+  await expect(trailMap(page)).toHaveAttribute("aria-label", /Route in words/);
+});
+
+test("steepness profile", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  const profile = page.locator(".elevation");
+  await expect(profile).toContainText(/Max grade \d+%/);
+  const legend = page.locator(".band-legend");
+  for (const band of ["Flat, under 5%", "Moderate, 5 to 10%", "Steep, 10 to 15%", "Very steep, over 15%"]) await expect(legend).toContainText(band);
+  await expect(profile.locator("th").filter({ hasText: /^Grade$/ })).toHaveCount(1);
+});
+
+test("surface breakdown", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  const surface = section(page, "Surface");
+  let total = 0;
+  for (const name of ["Sealed", "Gravel", "Dirt", "Unknown"]) {
+    const text = (await surface.getByRole("listitem").filter({ hasText: name }).textContent()) ?? "";
+    expect(text).toMatch(/\d+(\.\d)? k?m, \d+%/);
+    total += Number(text.match(/(\d+)%/)?.[1]);
+  }
+  expect(Math.abs(total - 100)).toBeLessThanOrEqual(1);
+  await expect(surface).toContainText('From the surface tag on each OpenStreetMap path. "Unknown" means it isn\'t tagged.');
+});
+
+test("surface breakdown is hidden without surface data", async ({ page }) => {
+  const bare = trails.find((t) => !t.surface);
+  test.skip(!bare, "Every imported trail has surface runs today.");
+  await page.goto(`/trails/${bare?.slug}`);
+  await expect(section(page, "Surface")).toHaveCount(0);
 });
 
 test("the trail page has no serious accessibility violations", async ({ page }) => {

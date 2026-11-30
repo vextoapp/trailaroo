@@ -1,22 +1,37 @@
 "use client";
-import { formatClimb, formatDistance, type Position, pointAlong, t } from "@trailaroo/core";
+import { formatClimb, formatDistance, type Position, pointAlong, type Steepness, steepness, t } from "@trailaroo/core";
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 
 const W = 600, H = 110, PAD = 6;
+const gradeOf = (pct: number | undefined) => (pct === undefined ? "" : t("profile.gradePct", { grade: Math.round(pct) + 0 }));
 export const SCRUB_EVENT = "trail:scrub";
 
+type Grade = { fromM: number; toM: number; gradePct: number };
+
 /**
- * The elevation profile. Drag (or use the arrow keys) along it and a dot follows the route on the
- * map (TrailMap listens for SCRUB_EVENT). The table below is the text version.
+ * The elevation profile, its area coloured by steepness band (grades come from the server). Drag (or
+ * use the arrow keys) along it and a dot follows the route on the map (TrailMap listens for
+ * SCRUB_EVENT). The table below is the text version.
  */
-export function ElevationProfile({ profile, lengthM, lines }: { profile: number[]; lengthM: number; lines: Position[][] }) {
+export function ElevationProfile({ profile, lengthM, lines, grades, maxGradePct }: { profile: number[]; lengthM: number; lines: Position[][]; grades: Grade[]; maxGradePct: number }) {
   const [at, setAt] = useState(0);
   const lo = Math.min(...profile), hi = Math.max(...profile), span = Math.max(hi - lo, 20);
-  const { line, area } = useMemo(() => {
-    const xy = profile.map((e, i) => [(i / (profile.length - 1)) * W, H - PAD - ((e - lo) / span) * (H - 2 * PAD)]);
-    const l = `M${xy.map(([x, y]) => `${x?.toFixed(1)} ${y?.toFixed(1)}`).join("L")}`;
-    return { line: l, area: `${l}L${W} ${H}L0 ${H}Z` };
-  }, [profile, lo, span]);
+  const { line, bands } = useMemo(() => {
+    const last = profile.length - 1;
+    const pts = profile.map((e, i) => `${((i / last) * W).toFixed(1)} ${(H - PAD - ((e - lo) / span) * (H - 2 * PAD)).toFixed(1)}`);
+    // One filled shape per run of windows in the same band, from the line down to the bottom edge.
+    const runs: { band: Steepness; from: number; to: number }[] = [];
+    for (const g of grades) {
+      const band = steepness(g.gradePct), from = Math.round((g.fromM / lengthM) * last), to = Math.round((g.toM / lengthM) * last);
+      const prev = runs.at(-1);
+      if (prev?.band === band) prev.to = to;
+      else runs.push({ band, from, to });
+    }
+    const x = (i: number) => ((i / last) * W).toFixed(1);
+    const area = (from: number, to: number) => `M${x(from)} ${H}L${pts.slice(from, to + 1).join("L")}L${x(to)} ${H}Z`;
+    return { line: `M${pts.join("L")}`, bands: runs.length ? runs.map((r) => ({ cls: `grade-${r.band}`, d: area(r.from, r.to) })) : [{ cls: "area", d: area(0, last) }] };
+  }, [profile, lo, span, grades, lengthM]);
+  const gradeAt = (m: number) => grades.find((g) => m <= g.toM)?.gradePct;
   const heightAt = (fraction: number) => profile[Math.round(fraction * (profile.length - 1))] ?? lo;
   const f = at / 1000;
   const elev = heightAt(f);
@@ -31,7 +46,7 @@ export function ElevationProfile({ profile, lengthM, lines }: { profile: number[
   return (
     <div className="scrub-profile elevation" style={{ "--f": f } as CSSProperties}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-        <path className="area" d={area} />
+        {bands.map((b) => <path key={b.d} className={b.cls} d={b.d} />)}
         <path className="line" d={line} />
       </svg>
       <span className="scrub-cursor" />
@@ -41,15 +56,23 @@ export function ElevationProfile({ profile, lengthM, lines }: { profile: number[
         aria-label={t("profile.label")}
         aria-valuetext={readout}
       />
-      <div className="elev-axis num" aria-hidden="true"><span>{formatClimb(lo)}–{formatClimb(hi)}</span><span>{formatDistance(lengthM)}</span></div>
+      <div className="elev-axis num">
+        <span aria-hidden="true">{formatClimb(lo)}–{formatClimb(hi)}</span>
+        <span>{t("profile.maxGrade", { grade: maxGradePct })}</span>
+        <span aria-hidden="true">{formatDistance(lengthM)}</span>
+      </div>
       <span className="scrub-readout num" aria-hidden="true">{at > 0 ? readout : t("profile.hint")}</span>
       <details className="text-version">
         <summary>{t("profile.table")}</summary>
         <table>
-          <thead><tr><th>{t("profile.distance")}</th><th>{t("profile.height")}</th></tr></thead>
+          <thead><tr><th>{t("profile.distance")}</th><th>{t("profile.height")}</th><th>{t("profile.grade")}</th></tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r}><td className="num">{formatDistance(r * lengthM)}</td><td className="num">{formatClimb(heightAt(r))}</td></tr>
+              <tr key={r}>
+                <td className="num">{formatDistance(r * lengthM)}</td>
+                <td className="num">{formatClimb(heightAt(r))}</td>
+                <td className="num">{gradeOf(gradeAt(r * lengthM))}</td>
+              </tr>
             ))}
           </tbody>
         </table>

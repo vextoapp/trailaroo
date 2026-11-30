@@ -1,8 +1,8 @@
-import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, type Trail, t } from "@trailaroo/core";
+import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, windowGrades } from "@trailaroo/core";
 import placesData from "@trailaroo/core/data/places.json";
 import { placeFileSchema } from "@trailaroo/core/places";
 import { tt } from "@trailaroo/core/trail-i18n";
-import { describeTrail, nearestTown } from "@trailaroo/core/trail-text";
+import { describeTrail, nearestTown, routeInWords } from "@trailaroo/core/trail-text";
 import { getTrail, getTrailPhotos, importedAt, trailFacts, trails } from "@trailaroo/core/trails";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -18,6 +18,7 @@ import { RememberViewed } from "@/components/remember-viewed";
 import { ShareButton } from "@/components/share-button";
 import { RelatedTrails } from "@/components/trail/related";
 import { Sights } from "@/components/trail/sights";
+import { SurfaceBreakdown } from "@/components/trail/surface-breakdown";
 import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
@@ -46,6 +47,17 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 const metaDescription = (trail: Trail) => t("trail.metaDescription", { name: trail.name, length: formatDistance(trail.lengthM), area: HOME_AREA.name });
 
+const STEEPNESS: Steepness[] = ["flat", "moderate", "steep", "very-steep"];
+const SURFACES: SurfaceKind[] = ["sealed", "gravel", "dirt", "unknown"];
+const labelsFor = <K extends string>(keys: K[], label: (k: K) => string) => Object.fromEntries(keys.map((k) => [k, label(k)])) as Record<K, string>;
+/** Labels for the map's colour switch and legend (the map is a client chunk, so it gets them as props). */
+const mapColourLabels = {
+  group: tt("trail.colourBy"),
+  modes: { plain: tt("trail.colour.plain"), steepness: tt("trail.colour.steepness"), surface: tt("trail.colour.surface") },
+  steepness: labelsFor(STEEPNESS, (k) => tt(`trail.grade.${k}`)),
+  surface: labelsFor(SURFACES, (k) => tt(`trail.surface.${k}`)),
+};
+
 const dateFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month: "long", year: "numeric" });
 
 export default async function TrailPage({ params }: Params) {
@@ -67,6 +79,12 @@ export default async function TrailPage({ params }: Params) {
   const [elevCreditBefore, elevCreditAfter] = t("credit.elevation").split("{mapterhorn}");
   const [mapCreditBefore, mapCreditAfter] = t("credit.map", { osm: "OpenStreetMap" }).split("{protomaps}");
   const url = `${SITE_URL}/trails/${trail.slug}`;
+  const profile = trail.stats?.profile;
+  const colour = {
+    steepness: profile ? runsOnLines(trail.lines, steepRuns(profile, trail.lengthM), trail.lengthM) : [],
+    surface: trail.surface ? runsOnLines(trail.lines, trail.surface, trail.lengthM) : [],
+  };
+  const photoPins = getTrailPhotos(trail.osmId).map((p) => ({ at: p.at, title: p.title }));
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "TouristAttraction",
@@ -117,6 +135,37 @@ export default async function TrailPage({ params }: Params) {
             <a className="btn" href={editUrl}><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
           </div>
           <div style={{ margin: "var(--space-6) 0" }}><PreviewBanner /></div>
+          <section aria-labelledby="route-h" style={{ marginBottom: "var(--space-7)" }}>
+            <h2 id="route-h">{t("trail.route")}</h2>
+            <div className="mapcard" style={{ marginTop: "var(--space-4)" }}>
+              <div className="map trail-map">
+                <LazyMap
+                  mode="one" label={t("trail.mapLabel", { name: trail.name })} lines={trail.lines} bbox={trail.bbox}
+                  start={trail.start} pois={trail.pois ?? []} photos={photoPins} colour={colour} labels={mapColourLabels}
+                />
+              </div>
+            </div>
+            <details className="text-version route-words">
+              <summary>{tt("trail.routeInWords")}</summary>
+              <ol className="steps">
+                {/* biome-ignore lint/suspicious/noArrayIndexKey: a fixed server-rendered list; two lines can read the same */}
+                {routeInWords(trail).map((line, i) => <li key={i}>{line}</li>)}
+              </ol>
+            </details>
+            {trail.stats && (
+              <div className="mapcard" style={{ marginTop: "var(--space-3)" }}>
+                <ElevationProfile
+                  profile={trail.stats.profile} lengthM={trail.lengthM} lines={trail.lines}
+                  grades={windowGrades(trail.stats.profile, trail.lengthM)} maxGradePct={maxGradePct(trail.stats.profile, trail.lengthM)}
+                />
+                <ul className="legend band-legend">
+                  {STEEPNESS.map((k) => <li key={k}><i style={{ background: `var(--grade-${k})` }} />{mapColourLabels.steepness[k]}</li>)}
+                </ul>
+              </div>
+            )}
+            {trail.surface && <SurfaceBreakdown runs={trail.surface} />}
+            <p className="meta" style={{ marginTop: "var(--space-3)" }}>{t("trail.estimates")}</p>
+          </section>
           <section className="prose" aria-labelledby="trail-about-h" style={{ marginBottom: "var(--space-7)" }}>
             <h2 id="trail-about-h">{tt("trail.aboutTrail")}</h2>
             <p>{describeTrail(trail, nearestTown(trail.start, places))}</p>
@@ -130,20 +179,6 @@ export default async function TrailPage({ params }: Params) {
               <a className="btn" href={directions("walking")} rel="noopener" target="_blank"><Icon id="i-walk" small />{tt("trail.walk")}</a>
             </p>
             <p className="meta">{tt("trail.directionsNote")}</p>
-          </section>
-          <section aria-labelledby="route-h">
-            <h2 id="route-h">{t("trail.route")}</h2>
-            <div className="mapcard" style={{ marginTop: "var(--space-4)" }}>
-              <div className="map trail-map">
-                <LazyMap mode="one" label={t("trail.mapLabel", { name: trail.name })} lines={trail.lines} bbox={trail.bbox} />
-              </div>
-            </div>
-            {trail.stats && (
-              <div className="mapcard" style={{ marginTop: "var(--space-3)" }}>
-                <ElevationProfile profile={trail.stats.profile} lengthM={trail.lengthM} lines={trail.lines} />
-              </div>
-            )}
-            <p className="meta" style={{ marginTop: "var(--space-3)" }}>{t("trail.estimates")}</p>
           </section>
           {trail.sights && <Sights sights={trail.sights} />}
           <Tags tags={trail.tags ?? []} lengthM={trail.lengthM} />

@@ -1,6 +1,6 @@
 "use client";
 import { layers, namedFlavor } from "@protomaps/basemaps";
-import { ACTIVE_REGION, type Position, t } from "@trailaroo/core";
+import { ACTIVE_REGION, type Poi, type Position, type Steepness, type SurfaceKind, t } from "@trailaroo/core";
 import type { FeatureCollection } from "geojson";
 import maplibregl, { type ExpressionSpecification, type LayerSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -69,7 +69,94 @@ const themeNow = (): "dark" | "light" => (document.documentElement.dataset.theme
 
 type ExploreState = { trails: readonly MapTrail[]; hl: string | null };
 
-function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, explore?: ExploreState): StyleSpecification {
+export type RouteColour = "plain" | "steepness" | "surface";
+const COLOURS: RouteColour[] = ["plain", "steepness", "surface"];
+type Run<K> = { kind: K; line: Position[] };
+/** One trail's extras, all worked out on the server (page.tsx). */
+type OneTrail = {
+  start: Position;
+  pois: Poi[];
+  photos: { at: Position; title: string }[];
+  colour: { steepness: Run<Steepness>[]; surface: Run<SurfaceKind>[] };
+};
+/** Labels from the trail page's server catalogue, so it stays out of this chunk. */
+export type MapColourLabels = { group: string; modes: Record<RouteColour, string>; steepness: Record<Steepness, string>; surface: Record<SurfaceKind, string> };
+
+const STEEPNESS_COLOUR: Record<Steepness, string> = { flat: "--grade-flat", moderate: "--grade-moderate", steep: "--grade-steep", "very-steep": "--grade-very-steep" };
+const SURFACE_COLOUR: Record<SurfaceKind, string> = { sealed: "--fam-snow", gravel: "--fam-technical", dirt: "--fam-foot", unknown: "--text-muted" };
+const POI_COLOUR: Record<Poi["kind"], string> = { water: "--fam-water", toilets: "--fam-bike", parking: "--fam-snow", shelter: "--fam-vehicle", viewpoint: "--fam-technical" };
+/** POI kinds with an icon in the basemap sprite, drawn over their circle. */
+const POI_ICON: Partial<Record<Poi["kind"], string>> = { water: "drinking_water", toilets: "toilets" };
+
+const runsFC = <K extends string>(runs: Run<K>[]): FeatureCollection => ({
+  type: "FeatureCollection",
+  features: runs.map((r) => ({ type: "Feature", properties: { kind: r.kind }, geometry: { type: "LineString", coordinates: r.line } })),
+});
+const pointsFC = (points: { at: Position; kind?: string }[]): FeatureCollection => ({
+  type: "FeatureCollection",
+  features: points.map((p) => ({ type: "Feature", properties: { kind: p.kind ?? "" }, geometry: { type: "Point", coordinates: p.at } })),
+});
+/** A `match` on the feature's kind; MapLibre's types can't follow a spread of label/output pairs. */
+const matchKind = (pairs: [string, string][], fallback: string) =>
+  ["match", ["get", "kind"], ...pairs.flat(), fallback] as unknown as ExpressionSpecification;
+/** Each kind's colour, from its CSS token. */
+const byKind = (colours: Record<string, string>) => matchKind(Object.entries(colours).map(([k, v]) => [k, cssVar(v)]), cssVar("--text-muted"));
+const visibleIf = (on: boolean) => (on ? "visible" : "none") as "visible" | "none";
+
+/** Shows the coloured route for the chosen mode (the plain route stays underneath). */
+function showColour(map: maplibregl.Map, colour: RouteColour): void {
+  for (const mode of ["steepness", "surface"] as const) {
+    if (map.getLayer(`colour-${mode}`)) map.setLayoutProperty(`colour-${mode}`, "visibility", visibleIf(colour === mode));
+  }
+}
+
+/**
+ * A chevron for the route's direction. The basemap sprite's "arrow" is a faint grey one-way marker that
+ * can't be recoloured and vanishes on the route, so draw one as an SDF icon that takes the theme's colour.
+ */
+const ROUTE_ARROW = "route-arrow";
+function addRouteArrow(map: maplibregl.Map): void {
+  const size = 32;
+  const g = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!g || map.hasImage(ROUTE_ARROW)) return;
+  g.canvas.width = g.canvas.height = size;
+  g.strokeStyle = "#000";
+  g.lineWidth = 6;
+  g.lineCap = g.lineJoin = "round";
+  g.beginPath();
+  g.moveTo(11, 7);
+  g.lineTo(21, 16);
+  g.lineTo(11, 25);
+  g.stroke();
+  map.addImage(ROUTE_ARROW, g.getImageData(0, 0, size, size), { sdf: true, pixelRatio: 2 });
+}
+
+function oneSources(one: OneTrail): StyleSpecification["sources"] {
+  return {
+    start: { type: "geojson", data: pointFC(one.start) },
+    pois: { type: "geojson", data: pointsFC(one.pois) },
+    photos: { type: "geojson", data: pointsFC(one.photos) },
+    "colour-steepness": { type: "geojson", data: runsFC(one.colour.steepness) },
+    "colour-surface": { type: "geojson", data: runsFC(one.colour.surface) },
+  };
+}
+
+function oneLayers(colour: RouteColour): LayerSpecification[] {
+  const width: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 9, 2, 15, 5];
+  const iconKinds = Object.keys(POI_ICON);
+  return [
+    { id: "colour-steepness", type: "line", source: "colour-steepness", layout: { "line-cap": "butt", "line-join": "round", visibility: visibleIf(colour === "steepness") }, paint: { "line-color": byKind(STEEPNESS_COLOUR), "line-width": width } },
+    { id: "colour-surface", type: "line", source: "colour-surface", layout: { "line-cap": "butt", "line-join": "round", visibility: visibleIf(colour === "surface") }, paint: { "line-color": byKind(SURFACE_COLOUR), "line-width": width } },
+    // Direction of travel: ROUTE_ARROW points right, which on a line is the way the line runs.
+    { id: "trail-arrows", type: "symbol", source: "trails", layout: { "symbol-placement": "line", "symbol-spacing": 120, "icon-image": ROUTE_ARROW, "icon-size": 1.25, "icon-rotation-alignment": "map", "icon-allow-overlap": true }, paint: { "icon-color": cssVar("--map-route-casing") } },
+    { id: "trail-start", type: "circle", source: "start", paint: { "circle-radius": 8, "circle-color": cssVar("--route"), "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF" } },
+    { id: "trail-pois", type: "circle", source: "pois", paint: { "circle-radius": ["match", ["get", "kind"], iconKinds, 12, 7], "circle-color": byKind(POI_COLOUR), "circle-stroke-width": 2, "circle-stroke-color": cssVar("--map-route-casing") } },
+    { id: "trail-poi-icons", type: "symbol", source: "pois", filter: ["in", ["get", "kind"], ["literal", iconKinds]], layout: { "icon-image": matchKind(Object.entries(POI_ICON), ""), "icon-allow-overlap": true } },
+    { id: "trail-photos", type: "circle", source: "photos", paint: { "circle-radius": 7, "circle-color": cssVar("--wattle"), "circle-stroke-width": 2, "circle-stroke-color": cssVar("--map-route-casing") } },
+  ];
+}
+
+function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, explore?: ExploreState, one?: { trail: OneTrail; colour: RouteColour }): StyleSpecification {
   const theme = themeNow();
   // Protomaps' light and dark flavours, with land and water from the Golden hour tokens.
   const flavor = { ...namedFlavor(theme), earth: cssVar("--map-land"), water: cssVar("--map-water") };
@@ -105,6 +192,7 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
         starts: { type: "geojson", data: startsFC(explore.trails), cluster: true, clusterMaxZoom: CLUSTER_MAX_ZOOM, clusterRadius: 50 },
         hl: { type: "geojson", data: pointFC(explore.trails.find((x) => x.slug === explore.hl)?.start) },
       }),
+      ...(one && oneSources(one.trail)),
     },
     layers: [
       ...layers("basemap", flavor).filter((l) => l.type !== "symbol"),
@@ -113,6 +201,7 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
       { id: "trail-casing", type: "line", source: "trails", ...lineZoom, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": cssVar("--map-route-casing"), "line-width": ["interpolate", ["linear"], ["zoom"], 9, 4, 15, 9] } },
       { id: "trail-line", type: "line", source: "trails", ...lineZoom, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": cssVar("--route"), "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2, 15, 5] } },
       ...exploreLayers,
+      ...(one ? oneLayers(one.colour) : []),
       { id: "scrub-dot", type: "circle", source: "scrub", paint: { "circle-radius": 8, "circle-color": cssVar("--focus"), "circle-stroke-width": 4, "circle-stroke-color": cssVar("--map-route-casing") } },
     ],
   };
@@ -120,7 +209,7 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
 
 type Props =
   | { mode: "all"; label: string; trails: readonly MapTrail[]; focus: BBox; onArea: (bbox: BBox) => void }
-  | { mode: "one"; label: string; lines: [number, number][][]; bbox: [number, number, number, number] };
+  | ({ mode: "one"; label: string; lines: [number, number][][]; bbox: [number, number, number, number]; labels: MapColourLabels } & OneTrail);
 
 /** MapLibre map of all trails (Explore) or one trail (trail page). Client-only, loaded lazily. */
 export default function TrailMap(props: Props) {
@@ -130,6 +219,10 @@ export default function TrailMap(props: Props) {
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
   const [areaButton, setAreaButton] = useState(false);
+  // Trail page: how the route is coloured. Not stored; every visit starts plain.
+  const [colour, setColour] = useState<RouteColour>("plain");
+  const colourNow = useRef(colour);
+  colourNow.current = colour;
   // Latest Explore props, read by map callbacks and the theme rebuild without re-creating the map.
   const explore = useRef<ExploreState>({ trails: props.mode === "all" ? props.trails : [], hl: null });
   const latest = useRef(props);
@@ -153,11 +246,12 @@ export default function TrailMap(props: Props) {
     const data: string | FeatureCollection = all
       ? "/trails.geojson"
       : { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: props.lines } }] };
+    const one = () => (props.mode === "one" ? { trail: props, colour: colourNow.current } : undefined);
     const map = new maplibregl.Map({
       container: node,
-      style: buildStyle(data, EMPTY, all ? explore.current : undefined),
+      style: buildStyle(data, EMPTY, all ? explore.current : undefined, one()),
       bounds: props.mode === "one" ? props.bbox : props.focus,
-      fitBoundsOptions: { padding: 40 },
+      fitBoundsOptions: { padding: all ? 40 : { top: 76, right: 40, bottom: 40, left: 40 } }, // the colour switch is top left
       maxBounds: REGION_LIMIT,
       minZoom: 8,
       maxZoom: 17,
@@ -171,6 +265,12 @@ export default function TrailMap(props: Props) {
     // The box can still be settling when the map starts (fonts, lazy load); keep the canvas matched to it.
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(node);
+    if (!all) {
+      // Our icon isn't in the sprite: add it whenever a style (first load, theme swap) asks for it.
+      map.on("styleimagemissing", (e) => { if (e.id === ROUTE_ARROW) addRouteArrow(map); });
+      // A mode chosen while the style was still loading.
+      map.on("style.load", () => showColour(map, colourNow.current));
+    }
     map.on("load", () => {
       // The list may have changed while the style loaded (also after reconnecting): draw what it shows now.
       if (all) explore.current = showTrails(map, node, explore.current);
@@ -240,7 +340,7 @@ export default function TrailMap(props: Props) {
     };
     window.addEventListener(SCRUB_EVENT, onScrub);
     if (all) window.addEventListener(HIGHLIGHT_EVENT, onHighlight);
-    const onTheme = () => map.setStyle(buildStyle(data, pointFC(scrubAt), all ? explore.current : undefined));
+    const onTheme = () => map.setStyle(buildStyle(data, pointFC(scrubAt), all ? explore.current : undefined, one()));
     window.addEventListener("themechange", onTheme);
     return () => {
       window.removeEventListener("themechange", onTheme);
@@ -252,6 +352,11 @@ export default function TrailMap(props: Props) {
       mapRef.current = null;
     };
   }, [offline]);
+
+  // Trail page: colour the route by the chosen mode.
+  useEffect(() => {
+    if (mapRef.current) showColour(mapRef.current, colour);
+  }, [colour]);
 
   // Explore: the map shows exactly the trails the list shows.
   const trails = props.mode === "all" ? props.trails : undefined;
@@ -283,7 +388,13 @@ export default function TrailMap(props: Props) {
   return (
     <>
       <link rel="preconnect" href={TILES_URL} crossOrigin="anonymous" />
-      <section ref={el} className="map-canvas" aria-label={props.label} />
+      <section
+        ref={el}
+        className="map-canvas"
+        aria-label={props.label}
+        {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-arrows": "on" })}
+      />
+      {props.mode === "one" && !offline && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} />}
       {areaButton && (
         <div className="map-top">
           <button type="button" className="btn" onClick={searchArea}>{t("map.searchArea")}</button>
@@ -291,5 +402,29 @@ export default function TrailMap(props: Props) {
       )}
       {!ready && <p className="map-status" aria-hidden={!offline}>{t(offline ? "map.offline" : "map.loading")}</p>}
     </>
+  );
+}
+
+/** Plain, Steepness or Surface, over the map's top-left corner, with a text legend for the coloured modes. */
+function ColourSwitch({ labels, colour, onChange }: { labels: MapColourLabels; colour: RouteColour; onChange: (c: RouteColour) => void }) {
+  const legend = colour === "steepness" ? Object.entries(STEEPNESS_COLOUR).map(([k, v]) => [labels.steepness[k as Steepness], v])
+    : colour === "surface" ? Object.entries(SURFACE_COLOUR).map(([k, v]) => [labels.surface[k as SurfaceKind], v])
+    : [];
+  return (
+    <div className="map-colour">
+      <div className="segmented" role="radiogroup" aria-label={labels.group}>
+        {COLOURS.map((c) => (
+          <label key={c}>
+            <input type="radio" name="route-colour" value={c} checked={colour === c} onChange={() => onChange(c)} />
+            {labels.modes[c]}
+          </label>
+        ))}
+      </div>
+      {legend.length > 0 && (
+        <ul className="legend map-legend">
+          {legend.map(([label, token]) => <li key={label}><i style={{ background: `var(${token})` }} />{label}</li>)}
+        </ul>
+      )}
+    </div>
   );
 }

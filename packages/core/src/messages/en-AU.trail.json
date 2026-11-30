@@ -84,5 +84,21 @@
   "trail.nearbyMeta": "{distance} away · {length}",
   "trail.similar": "Similar trails",
   "trail.similarMeta": "{length} · {climb} climb",
-  "trail.credit.wikidata": "Sight descriptions from {wikidata}, CC0."
+  "trail.credit.wikidata": "Sight descriptions from {wikidata}, CC0.",
+  "trail.routeInWords": "Route in words",
+  "trail.colourBy": "Colour the route by",
+  "trail.colour.plain": "Plain",
+  "trail.colour.steepness": "Steepness",
+  "trail.colour.surface": "Surface",
+  "trail.grade.flat": "Flat, under 5%",
+  "trail.grade.moderate": "Moderate, 5 to 10%",
+  "trail.grade.steep": "Steep, 10 to 15%",
+  "trail.grade.very-steep": "Very steep, over 15%",
+  "trail.surface": "Surface",
+  "trail.surface.sealed": "Sealed",
+  "trail.surface.gravel": "Gravel",
+  "trail.surface.dirt": "Dirt",
+  "trail.surface.unknown": "Unknown",
+  "trail.surfaceShare": "{kind} {distance}, {percent}%",
+  "trail.surfaceNote": "From the surface tag on each OpenStreetMap path. \"Unknown\" means it isn't tagged."
 }
