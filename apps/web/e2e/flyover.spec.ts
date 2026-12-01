@@ -72,6 +72,27 @@ test("dragging the map pauses the flyover", async ({ page }) => {
   expect(await doneM(page)).toBeGreaterThanOrEqual(paused);
 });
 
+test("Tab on the map doesn't pause the flyover; an arrow key does", async ({ page }) => {
+  await startFlyover(page);
+  const canvas = page.locator(".trail-map canvas");
+  await canvas.focus();
+  await page.keyboard.press("Tab");
+  await page.waitForTimeout(300);
+  await expect(trailMap(page)).toHaveAttribute("data-tour", "playing");
+  await canvas.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(trailMap(page)).toHaveAttribute("data-tour", "paused");
+});
+
+test("going offline mid-flyover puts focus on the map", async ({ page, context }) => {
+  await startFlyover(page);
+  await expect(bar(page).getByRole("button", { name: "Pause", exact: true })).toBeFocused();
+  await context.setOffline(true);
+  await expect(bar(page)).toHaveCount(0);
+  await expect(trailMap(page)).toBeFocused();
+  await context.setOffline(false);
+});
+
 test("the flyover button hides while offline", async ({ page, context }) => {
   await page.goto(fixtureUrl);
   await expect(flyButton(page)).toBeVisible(); // the map has loaded
@@ -109,6 +130,7 @@ test("Route in words opens the text version", async ({ page }) => {
   const details = page.locator("details#route-words");
   await expect(details).toHaveAttribute("open", "");
   await expect(details.locator("summary")).toBeFocused();
+  await expect(trailMap(page)).toHaveAttribute("data-tour", "paused");
 });
 
 test("the flyover code loads only on tap", async ({ page }) => {
@@ -174,7 +196,9 @@ test("the photo tour steps through the photos along the route", async ({ page })
   const [first, second] = ordered;
   if (!first || !second) throw new Error("needs 2 photos");
   const n = ordered.length;
-  await expect(card(page).getByRole("img", { name: first.title, exact: true })).toBeVisible();
+  // The photo is decorative (alt=""): the heading next to it carries the title.
+  await expect(card(page).locator("img")).toBeVisible();
+  await expect(card(page).locator("img")).toHaveAttribute("alt", "");
   await expect(card(page).getByRole("heading", { name: first.title, exact: true })).toBeVisible();
   await expect(card(page).getByRole("link", { name: first.author, exact: true })).toHaveAttribute("href", first.sourceUrl);
   await expect(card(page)).toContainText(`Photo 1 of ${n}`);

@@ -274,8 +274,10 @@ export default function TrailMap(props: Props) {
   const tour = useRef<{ code: FlyoverCode; still: boolean }>(null);
   const tourButton = useRef<HTMLButtonElement>(null);
   const tourCard = useRef<HTMLElement>(null);
-  /** The mode button that gets focus back when its mode ends by Stop, Close or Escape. */
-  const refocus = useRef<"fly" | "tour" | null>(null);
+  /** Where focus goes when a mode ends: its button after Stop, Close or Escape; the map after going offline. */
+  const refocus = useRef<"fly" | "tour" | "map" | null>(null);
+  /** False from a theme change until the new style has loaded (setTerrain throws on a loading style). */
+  const styleLoaded = useRef(false);
   const endFly = (focus = false) => {
     flight.current?.stop();
     flight.current = null;
@@ -297,7 +299,15 @@ export default function TrailMap(props: Props) {
   useEffect(() => {
     setOnline(navigator.onLine);
     const back = () => { setOffline(false); setOnline(true); };
-    const gone = () => { setOnline(false); endFly(); endTour(); };
+    const gone = () => {
+      // The buttons unmount: if focus was in the bar or card, put it on the map rather than lose it to the page.
+      const focused = document.activeElement;
+      const inMode = [flyBar.current, tourCard.current].some((n) => n?.contains(focused));
+      setOnline(false);
+      endFly();
+      endTour();
+      if (inMode) refocus.current = "map";
+    };
     window.addEventListener("online", back);
     window.addEventListener("offline", gone);
     return () => {
@@ -344,7 +354,10 @@ export default function TrailMap(props: Props) {
     markCenter();
     if (!all) {
       // A mode chosen while the style was still loading.
-      map.on("style.load", () => showColour(map, colourNow.current));
+      map.on("style.load", () => {
+        styleLoaded.current = true;
+        showColour(map, colourNow.current);
+      });
       map.on("moveend", markCenter);
     }
     map.on("load", () => {
@@ -416,6 +429,7 @@ export default function TrailMap(props: Props) {
     const onTheme = () => {
       endFly(); // the new style has no terrain; stop cleanly first
       endTour();
+      styleLoaded.current = false;
       map.setStyle(buildStyle(data, pointFC(scrubAt), all ? explore.current : undefined, one()));
     };
     window.addEventListener("themechange", onTheme);
@@ -443,12 +457,18 @@ export default function TrailMap(props: Props) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: endFly and endTour only touch refs, the map and state setters
   useEffect(() => {
     if (!active) {
-      if (refocus.current) (refocus.current === "fly" ? flyButton : tourButton).current?.focus();
+      if (refocus.current) ({ fly: flyButton, tour: tourButton, map: el }[refocus.current]).current?.focus();
       refocus.current = null;
       return;
     }
     (active === "fly" ? flyBar : tourCard).current?.querySelector<HTMLButtonElement>('button:not([aria-disabled="true"])')?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") (active === "fly" ? endFly : endTour)(true); };
+    // Only for Escape meant for the map: not one a dialog or menu has handled, nor one pressed elsewhere on the page.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const focused = document.activeElement;
+      if (focused !== document.body && ![el.current, flyBar.current, tourCard.current].some((n) => n?.contains(focused))) return;
+      (active === "fly" ? endFly : endTour)(true);
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [active]);
@@ -474,7 +494,7 @@ export default function TrailMap(props: Props) {
       console.error("flyover", error); // offline, or an old chunk after a deploy: the button stays, try again
       return;
     }
-    if (flight.current || mapRef.current !== map) return;
+    if (flight.current || mapRef.current !== map || !styleLoaded.current) return; // a theme change can land mid-import
     endTour(); // one mode at a time
     flight.current = startFlyover(map, { lines: props.lines, bbox: props.bbox, lengthM: props.lengthM, still, padding: ONE_PADDING, onState: setFly });
   };
@@ -490,14 +510,15 @@ export default function TrailMap(props: Props) {
       console.error("photo tour", error); // as for the flyover: the button stays
       return;
     }
-    if (tour.current || mapRef.current !== map) return;
+    if (tour.current || mapRef.current !== map || !styleLoaded.current) return;
     endFly(); // one mode at a time
     tour.current = { code, still };
     setTourAt(0);
   };
 
-  /** "Route in words" in the flyover bar opens the text version under the map and moves focus to it. */
+  /** "Route in words" in the flyover bar pauses it, opens the text version under the map and moves focus to it. */
   const toWords = (e: MouseEvent) => {
+    flight.current?.pause();
     const words = document.getElementById("route-words");
     if (!(words instanceof HTMLDetailsElement)) return;
     e.preventDefault();
@@ -543,6 +564,7 @@ export default function TrailMap(props: Props) {
         ref={el}
         className="map-canvas"
         aria-label={props.label}
+        tabIndex={-1}
         {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-arrows": "on", "data-tour": fly?.mode ?? (tourAt === null ? "off" : "tour") })}
       />
       {props.mode === "one" && !offline && !active && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} />}
@@ -553,7 +575,8 @@ export default function TrailMap(props: Props) {
         </div>
       )}
       {props.mode === "one" && fly && (
-        <div ref={flyBar} className="fly-bar">
+        // biome-ignore lint/a11y/useSemanticElements: controls and a link, not a form; a fieldset would need a visible legend
+        <div ref={flyBar} className="fly-bar" role="group" aria-label={props.tourLabels.flyover}>
           {fly.mode !== "still" && (
             <button type="button" className="btn" onClick={() => (fly.mode === "playing" ? flight.current?.pause() : flight.current?.play())}>
               <svg className="icon-s" aria-hidden="true"><use href={`/icons.svg#i-${fly.mode === "playing" ? "pause" : "play"}`} /></svg>
@@ -562,7 +585,7 @@ export default function TrailMap(props: Props) {
           )}
           <button type="button" className="btn" onClick={() => endFly(true)}><svg className="icon-s" aria-hidden="true"><use href="/icons.svg#i-stop" /></svg>{props.tourLabels.stop}</button>
           {fly.mode !== "still" && (
-            <span className="readout">{props.tourLabels.progress.replace("{done}", formatDistance(fly.distM)).replace("{total}", formatDistance(props.lengthM))}</span>
+            <span className="readout">{fill(props.tourLabels.progress, { done: formatDistance(fly.distM), total: formatDistance(props.lengthM) })}</span>
           )}
           {/* biome-ignore lint/a11y/useValidAnchor: a real in-page link (works without JS); the handler also opens the details */}
           <a className="words" href="#route-words" onClick={toWords}>{props.tourLabels.routeInWords}</a>
@@ -608,8 +631,9 @@ function PhotoCard({ ref, photo, at, total, labels, onStep, onClose }: {
   const step = (by: number) => { const i = at + by; if (i >= 0 && i < total) onStep(i); };
   return (
     <section ref={ref} className="tour-card" aria-label={labels.photoTour}>
+      {/* alt="": the heading beside it carries the title, so it isn't read twice */}
       {/* biome-ignore lint/performance/noImgElement: photos are pre-sized on our CDN, as in the photo carousel */}
-      <img src={photo.src} alt={photo.alt} width={1000} height={667} loading="eager" decoding="async" />
+      <img src={photo.src} alt="" width={1000} height={667} loading="eager" decoding="async" />
       <div>
         <h3>{photo.alt}</h3>
         <p className="meta"><PhotoCredit photo={photo} /></p>

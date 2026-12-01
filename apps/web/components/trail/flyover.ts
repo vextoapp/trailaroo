@@ -39,6 +39,8 @@ export function showPhoto(map: maplibregl.Map, at: Position, still: boolean): vo
 
 /** How often the distance readout updates while playing. */
 const READOUT_MS = 250;
+/** Keys that move MapLibre's map (its keyboard handler): these pause the flyover; Tab, Shift and the like don't. */
+const MOVE_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "+", "-", "=", "PageUp", "PageDown", "Home", "End"]);
 
 /**
  * Flies the camera along the route with terrain on (SPEC > Models in use: FLYOVER). Elapsed time only runs while
@@ -92,7 +94,7 @@ export function startFlyover(map: maplibregl.Map, { lines, bbox, lengthM, still,
     set("paused");
   };
 
-  // The person wins: touching or pressing on the map, a wheel, a key, or the zoom buttons pause it, and so does hiding the
+  // The person wins: touching or pressing on the map, a wheel, a map-moving key, or the zoom buttons pause it, and so does hiding the
   // tab. Pointer down, not dragstart: jumpTo stops MapLibre's gesture handlers every frame, so a drag never starts.
   const listeners = new AbortController();
   const byPerson = (e: { originalEvent?: unknown }) => { if (e.originalEvent) pause(); };
@@ -101,7 +103,7 @@ export function startFlyover(map: maplibregl.Map, { lines, bbox, lengthM, still,
   const node = map.getCanvasContainer();
   node.addEventListener("pointerdown", pause, { signal: listeners.signal });
   node.addEventListener("wheel", pause, { passive: true, signal: listeners.signal });
-  node.addEventListener("keydown", pause, { signal: listeners.signal });
+  node.addEventListener("keydown", (e) => { if (MOVE_KEYS.has(e.key)) pause(); }, { signal: listeners.signal });
   document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); }, { signal: listeners.signal });
 
   const stop = () => {
