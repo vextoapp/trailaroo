@@ -36,7 +36,7 @@ The browser rejects the whole file on a value it doesn't know (the schema uses s
 
 A Railway cron service (`conditions-worker`) in the VextoApps workspace's `trailaroo` project, set in the service's settings (Railway retired config-as-code files, so there is none in the repo):
 
-- Source: this repo, branch `main`, root directory empty.
+- Source: this repo, branch `main`, root directory empty, config-as-code path empty (a service set up before this pointed at `/apps/worker/railway.json`, which no longer exists, so clear that field or the next build fails).
 - Build: builder Dockerfile, Dockerfile path `apps/worker/Dockerfile`, watch paths `/apps/worker/**`, `/packages/core/**`, `/pnpm-lock.yaml`.
 - Deploy: no start command (the Dockerfile has it), cron schedule `*/30 * * * *`, restart policy Never, no domain, no healthcheck.
 - Variables: the four `R2_*` and `SENTRY_DSN` above (`WORKER_ROLES` comes from the Dockerfile). Sentry project: `trailaroo-conditions-worker` in `vexto-apps`. The image is `node:24-alpine` with no native modules, so `docker build --platform linux/arm64 -f apps/worker/Dockerfile .` also works for a Raspberry Pi 3 B+.
