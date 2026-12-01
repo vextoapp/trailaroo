@@ -51,11 +51,16 @@ export function r2Publisher(env: R2Env, onInvalid: (message: string) => void = c
   // Signed by aws4fetch, sent by our own fetch with the timeout's signal: a signal copied into a signed Request isn't
   // reliably honoured, and a failed run is simply retried by the next cron slot.
   const send = async (init: RequestInit) => fetch(await aws.sign(url, init), { signal: AbortSignal.timeout(timeoutMs) });
+  /** "HTTP 403 (SignatureDoesNotMatch)": R2's own error code says which setting is wrong; it never holds a secret. */
+  const failure = async (what: string, res: Response) => {
+    const code = /<Code>([A-Za-z]{1,64})<\/Code>/.exec(await res.text().catch(() => ""))?.[1];
+    return new Error(`R2 ${what} failed: HTTP ${res.status}${code ? ` (${code})` : ""}`);
+  };
   return {
     async read() {
       const res = await send({ method: "GET" });
       if (res.status === 404) return undefined;
-      if (!res.ok) throw new Error(`R2 read failed: HTTP ${res.status}`);
+      if (!res.ok) throw await failure("read", res);
       return validate(await res.text(), onInvalid);
     },
     async write(file) {
@@ -64,7 +69,7 @@ export function r2Publisher(env: R2Env, onInvalid: (message: string) => void = c
         headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
         body: JSON.stringify(file),
       });
-      if (!res.ok) throw new Error(`R2 write failed: HTTP ${res.status}`);
+      if (!res.ok) throw await failure("write", res);
     },
   };
 }
