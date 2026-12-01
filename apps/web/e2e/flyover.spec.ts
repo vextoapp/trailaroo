@@ -23,8 +23,8 @@ async function doneM(page: Page): Promise<number> {
   return Number((m[1] ?? "").replace(/,/g, "")) * (m[2] === "km" ? 1000 : 1);
 }
 
-async function startFlyover(page: Page) {
-  await page.goto(fixtureUrl);
+async function startFlyover(page: Page, url = fixtureUrl) {
+  await page.goto(url);
   await flyButton(page).click();
   await expect(trailMap(page)).toHaveAttribute("data-tour", "playing");
 }
@@ -53,8 +53,12 @@ test("Escape stops the flyover and returns focus", async ({ page }) => {
 
 test("dragging the map pauses the flyover", async ({ page }) => {
   // CI renders 3D terrain in software, so each mouse step waits on a slow frame: allow more than the default time.
+  // A long trail flies for the full 90 s, so the flyover can't finish before the drag lands (the fixture's 1.7 km
+  // takes only 20 s, which a slow CI runner can use up).
   test.slow();
-  await startFlyover(page);
+  const long = trails.find((t) => t.lengthM >= 15_000);
+  if (!long) throw new Error("no trail of 15 km or more");
+  await startFlyover(page, `/trails/${long.slug}`);
   await expect.poll(() => doneM(page)).toBeGreaterThan(0); // some way along, so a restart from 0 would show
   await trailMap(page).scrollIntoViewIfNeeded();
   const box = await trailMap(page).boundingBox();
@@ -171,7 +175,7 @@ test("the flyover bar has no serious accessibility violations", async ({ page })
 const readJson = (path: string): unknown => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const position = z.tuple([z.number(), z.number()]);
 const trails = z
-  .object({ trails: z.array(z.object({ slug: z.string(), osmId: z.number(), lines: z.array(z.array(position)) })) })
+  .object({ trails: z.array(z.object({ slug: z.string(), osmId: z.number(), lengthM: z.number(), lines: z.array(z.array(position)) })) })
   .parse(readJson("../../../packages/core/data/trails.json")).trails;
 const photos = z
   .record(z.string(), z.array(z.object({ title: z.string(), author: z.string(), sourceUrl: z.string(), at: position })))
