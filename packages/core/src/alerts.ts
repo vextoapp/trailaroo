@@ -66,8 +66,11 @@ export type ParkAlert = AlertsFile["parkAlerts"][number];
 type Window = { from: string; to?: string };
 
 /** Lower case, accents and punctuation removed, "&" as "and", whitespace collapsed. Nothing else: no guessing at "walk" or "track". */
+const normalised = new Map<string, string>();
 export function normaliseName(s: string): string {
-  return s
+  const hit = normalised.get(s);
+  if (hit !== undefined) return hit;
+  const out = s
     .normalize("NFD")
     .replace(/\p{M}/gu, "")
     .toLowerCase()
@@ -76,6 +79,8 @@ export function normaliseName(s: string): string {
     .replace(/[^\p{L}\p{N}\s]/gu, "")
     .replace(/\s+/g, " ")
     .trim();
+  normalised.set(s, out);
+  return out;
 }
 
 /** Inside any window; a window with no end is open-ended. */
@@ -93,8 +98,14 @@ export function nextWindow(a: ParkAlert, now: Date): Window | undefined {
 }
 
 /** The calendar date (YYYY-MM-DD) in a time zone; fire data is dated in Sydney. */
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
 export function todayIn(now: Date, tz = SYDNEY_TZ): string {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  let format = dayFormats.get(tz);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+    dayFormats.set(tz, format);
+  }
+  const parts = format.formatToParts(now);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
@@ -146,6 +157,37 @@ const order = ({ alert, upcoming, closes }: TrailSafety["alerts"][number]) =>
 function distanceToBboxM([lon, lat]: Position, [w, s, e, n]: SafetyTrail["bbox"]): number {
   const nearest: Position = [Math.min(Math.max(lon, w), e), Math.min(Math.max(lat, s), n)];
   return nearest[0] === lon && nearest[1] === lat ? 0 : distanceM([lon, lat], nearest);
+}
+
+/**
+ * Whether a point is within TRACK_NEAR_M of a bounding box. Explore asks this for every trail against every alert's
+ * tracks, so a cheap test in degrees first rules out points that are clearly further (a degree of latitude is over
+ * 110 km, and of longitude at least cos(latitude) of that); only the rest get the exact distance. Same answer as
+ * `distanceToBboxM(at, bbox) <= TRACK_NEAR_M`.
+ */
+function nearBbox(at: Position, bbox: SafetyTrail["bbox"]): boolean {
+  const [w, s, e, n] = bbox;
+  const dLat = TRACK_NEAR_M / 110_000;
+  const dLon = dLat / Math.max(0.01, Math.cos((Math.max(Math.abs(s), Math.abs(n)) + dLat) * (Math.PI / 180)));
+  if (at[1] < s - dLat || at[1] > n + dLat || at[0] < w - dLon || at[0] > e + dLon) return false;
+  return distanceToBboxM(at, bbox) <= TRACK_NEAR_M;
+}
+
+/** The alerts that are current or coming up at a moment, worked out once per file and moment (Explore asks for every trail). */
+type Live = { alert: ParkAlert; current: boolean; upcoming: boolean }[];
+const liveCache = new WeakMap<AlertsFile, { t: number; live: Live }>();
+function liveAlerts(file: AlertsFile, now: Date): Live {
+  const t = now.getTime();
+  const hit = liveCache.get(file);
+  if (hit?.t === t) return hit.live;
+  const live: Live = [];
+  for (const alert of file.parkAlerts) {
+    const current = isCurrent(alert, now);
+    const upcoming = !current && nextWindow(alert, now) !== undefined;
+    if (current || upcoming) live.push({ alert, current, upcoming });
+  }
+  liveCache.set(file, { t, live });
+  return live;
 }
 
 /**
@@ -212,12 +254,9 @@ export function trailSafety(file: AlertsFile, trail: SafetyTrail, now: Date): Tr
   const alerts: TrailSafety["alerts"] = [];
   let closed = false;
   let partClosed = false;
-  for (const alert of file.parkAlerts) {
-    const current = isCurrent(alert, now);
-    const upcoming = !current && nextWindow(alert, now) !== undefined;
-    if (!current && !upcoming) continue;
+  for (const { alert, current, upcoming } of liveAlerts(file, now)) {
     const park = trailPark === undefined ? undefined : alert.parks.find((p) => normaliseName(p.name) === trailPark);
-    const near = (t: ParkAlert["tracks"][number]) => distanceToBboxM(t.at, trail.bbox) <= TRACK_NEAR_M;
+    const near = (t: ParkAlert["tracks"][number]) => nearBbox(t.at, trail.bbox);
     const tracks = alert.tracks.filter((t) => normaliseName(t.name) === trailName && (park !== undefined || near(t)));
     // NPWS often names only a walking track. Another track this close is in the same bush: a park alert, never "Closed".
     if (!park && !tracks.length && !alert.tracks.some(near)) continue;
