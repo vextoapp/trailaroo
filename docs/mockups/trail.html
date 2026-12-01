@@ -56,6 +56,34 @@
   .legend > li { display: inline-flex; align-items: center; gap: 6px; }
   body:not([data-routecolour="steepness"]) #steep-legend, body:not([data-routecolour="surface"]) #surface-legend { display: none; }
   .map-modes .btn { box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+  /* 3D flyover and photo tour states (body[data-mapmode]): the drawing tilts, the bar or card replaces the mode buttons. */
+  .map-wrap { position: relative; display: grid; gap: var(--space-2); }
+  .trail-map > svg { transition: transform 0.4s; transform-origin: 50% 80%; }
+  body[data-mapmode="playing"] .trail-map > svg, body[data-mapmode="paused"] .trail-map > svg, body[data-mapmode="still"] .trail-map > svg { transform: perspective(520px) rotateX(38deg) scale(1.5); }
+  body[data-mapmode="photo"] .trail-map > svg { transform: perspective(520px) rotateX(30deg) scale(1.35); }
+  @media (prefers-reduced-motion: reduce) { .trail-map > svg { transition: none; } }
+  body:is([data-mapmode="playing"], [data-mapmode="paused"], [data-mapmode="still"], [data-mapmode="photo"]) .map-modes { display: none; }
+  body:not([data-mapmode="none"]) .map-colour { display: none; }
+  .fly-bar, .tour-card { display: none; }
+  /* Under 480 px the bar sits below the map (like the photo tour card), so it never covers the route; wider, over its foot. */
+  .fly-bar { flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+  .fly-bar .readout { font-size: var(--step--1); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+  .fly-bar .words { display: inline-flex; align-items: center; min-height: var(--tap); font-size: var(--step--1); font-weight: 650; }
+  .fly-bar .words-end { margin-left: auto; }
+  .fly-bar .note { flex-basis: 100%; margin: 0; font-size: var(--step--1); }
+  body:is([data-mapmode="playing"], [data-mapmode="paused"], [data-mapmode="still"]) .fly-bar { display: flex; }
+  body:not([data-mapmode="playing"]) .fly-pause, body:not([data-mapmode="paused"]) .fly-play, body:not([data-mapmode="still"]) .fly-note-s, body:is([data-mapmode="still"]) .readout { display: none; }
+  body[data-mapmode="still"] .fly-pause, body[data-mapmode="still"] .fly-play { display: none; }
+  .tour-card { grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-3); border-radius: var(--radius-m); background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+  body[data-mapmode="photo"] .tour-card { display: grid; }
+  .tour-card img { grid-row: 1 / 3; width: 96px; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-s); }
+  .tour-card h3 { margin: 0; font-size: var(--step-0); overflow-wrap: anywhere; }
+  .tour-card .meta { margin: 0; overflow-wrap: anywhere; }
+  .tour-card .tour-nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .tour-card .tour-nav .btn { padding: 0 var(--space-4); }
+  .tour-card .tour-nav .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+  .tour-card .tour-nav .count { font-size: var(--step--1); font-variant-numeric: tabular-nums; margin-right: auto; }
+  @media (min-width: 480px) { .fly-bar, .tour-card { position: absolute; left: var(--space-3); right: var(--space-3); bottom: calc(var(--space-6) + var(--space-2)); } .map-wrap:has(.tour-card:not([hidden])) { gap: 0; } }
   .scrub-dot { fill: var(--focus); stroke: var(--map-route-casing); stroke-width: 4; }
 
   .prose { max-width: 68ch; display: grid; gap: var(--space-3); }
@@ -118,7 +146,7 @@
   body[data-weather="old"] .wx-computed, body[data-weather="error"] .wx-computed, body[data-weather="error"] .wx-card { display: none; }
 </style>
 </head>
-<body data-screen="trail" data-alerts="act" data-weather="ok" data-routecolour="plain">
+<body data-screen="trail" data-alerts="act" data-mapmode="none" data-weather="ok" data-routecolour="plain">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
@@ -183,6 +211,17 @@
 
     <section class="safety" aria-labelledby="safety-h">
       <h2 id="safety-h" class="visually-hidden">Safety today</h2>
+      <div class="mock-switch">
+        <p class="meta" id="mock-map-h">Mock-up only. Map mode: what the map shows after "3D flyover" or "Photo tour" is tapped.</p>
+        <div class="segmented" role="group" aria-labelledby="mock-map-h">
+          <button type="button" data-set="mapmode=none" aria-pressed="true">Plain map</button>
+          <button type="button" data-set="mapmode=playing" aria-pressed="false">Flyover playing</button>
+          <button type="button" data-set="mapmode=paused" aria-pressed="false">Flyover paused</button>
+          <button type="button" data-set="mapmode=still" aria-pressed="false">Still 3D</button>
+          <button type="button" data-set="mapmode=photo" aria-pressed="false">Photo tour</button>
+        </div>
+      </div>
+
       <div class="mock-switch">
         <p class="meta" id="mock-switch-h">Mock-up only. Gibraltar Peak is in the ACT, so it opens on the ACT state; the others show how a NSW trail looks (Not tracked: a Jervis Bay trail).</p>
         <div class="segmented" role="group" aria-labelledby="mock-switch-h">
@@ -404,6 +443,7 @@
   </div>
 
   <aside class="t-side" aria-label="Map and elevation">
+    <div class="map-wrap">
     <div class="map trail-map" role="region" aria-label="Map of Gibraltar Peak: a one-way route from Dalsetta car park north-east up to the summit. A text version follows the map.">
       <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <use href="icons.svg#terrain" class="terrain"/>
@@ -448,7 +488,26 @@
       </div>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps, Mapterhorn</p>
     </div>
-    <details class="text-version" data-text-version>
+    <div class="fly-bar" role="group" aria-label="3D flyover">
+      <button type="button" class="btn fly-pause"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Pause</button>
+      <button type="button" class="btn fly-play"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Play</button>
+      <button type="button" class="btn" data-set="mapmode=none"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-stop"/></svg>Stop</button>
+      <span class="readout">1.2 km of 4.1 km</span>
+      <a class="words" href="#route-words">Route in words</a>
+      <p class="note fly-note-s">Reduced motion is on, so this is a still 3D view of the route.</p>
+    </div>
+    <section class="tour-card" aria-label="Photo tour">
+      <img id="tour-img" alt="">
+      <div><h3 id="tour-title"></h3><p class="meta" id="tour-credit"></p></div>
+      <div class="tour-nav">
+        <span class="count" id="tour-count">Photo 2 of 3</span>
+        <button type="button" class="btn" id="tour-prev" aria-label="Previous photo">Previous</button>
+        <button type="button" class="btn" id="tour-next" aria-label="Next photo">Next</button>
+        <button type="button" class="btn" data-set="mapmode=none" aria-label="Close photo tour">Close</button>
+      </div>
+    </section>
+    </div>
+    <details class="text-version" id="route-words" data-text-version>
       <summary>Route in words</summary>
       <ol class="steps">
         <li>Start at Dalsetta car park. Toilets are next to the car park.</li>
@@ -711,6 +770,26 @@
   const showCredit = (i) => { heroCredit.innerHTML = window.Dir.credit(hero.querySelectorAll(".slides > img")[i].dataset.credit); };
   hero.addEventListener("slide", (e) => showCredit(e.detail));
   showCredit(0);
+  // Photo tour card (mock-up): 3 photos, starts on photo 2; Previous is disabled on the first, Next on the last
+  // (aria-disabled, so a focused button keeps focus at the ends, like the app).
+  const tour = [["gibraltar-roo", "Kangaroo beside the track"], ["tidbinbilla", "Tidbinbilla valley from the ranges"], ["namadgi-trail", "Dirt track through eucalypt forest"]];
+  let tourAt = 1;
+  const showTour = () => {
+    const [id, title] = tour[tourAt];
+    document.getElementById("tour-img").src = window.Dir.photo(id);
+    document.getElementById("tour-title").textContent = title;
+    document.getElementById("tour-credit").innerHTML = window.Dir.credit(id);
+    document.getElementById("tour-count").textContent = `Photo ${tourAt + 1} of ${tour.length}`;
+    document.getElementById("tour-prev").setAttribute("aria-disabled", String(tourAt === 0));
+    document.getElementById("tour-next").setAttribute("aria-disabled", String(tourAt === tour.length - 1));
+  };
+  document.getElementById("tour-prev").addEventListener("click", () => { if (tourAt > 0) { tourAt--; showTour(); } });
+  document.getElementById("tour-next").addEventListener("click", () => { if (tourAt < tour.length - 1) { tourAt++; showTour(); } });
+  showTour();
+  // Play and Pause swap in the mock-up; the real app does it from the camera loop.
+  document.querySelector(".fly-pause").addEventListener("click", () => { document.body.dataset.mapmode = "paused"; document.querySelectorAll('[data-set^="mapmode="]').forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === "mapmode=paused"))); });
+  document.querySelector(".fly-play").addEventListener("click", () => { document.body.dataset.mapmode = "playing"; document.querySelectorAll('[data-set^="mapmode="]').forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === "mapmode=playing"))); });
+  document.querySelectorAll(".map-modes .btn").forEach((b, i) => b.addEventListener("click", () => { document.body.dataset.mapmode = i ? "photo" : "playing"; document.querySelectorAll('[data-set^="mapmode="]').forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.set === `mapmode=${document.body.dataset.mapmode}`))); }));
   // Elevation profile: sample heights every 100 m along the one-way route, up to the summit.
   const N = 41, W = 400, H = 140;
   const out = (d) => { const t = Math.min(d / 4.1, 1); return 690 + 348 * (t * t * (3 - 2 * t)) + 22 * Math.sin(t * 9) * (1 - t); };
