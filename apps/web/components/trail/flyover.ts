@@ -24,15 +24,18 @@ export function restore(map: maplibregl.Map, bbox: Options["bbox"], padding: map
   map.fitBounds(bbox, { padding, pitch: 0, bearing: 0, animate: !still });
 }
 
+/** From 480 px the bar or card covers the foot of the map (globals.css): the padding that keeps the view above it. Narrower, it sits below the map. */
+function coveredBottom(map: maplibregl.Map, narrow: number): number {
+  return matchMedia("(min-width: 480px)").matches ? Math.round(map.getContainer().clientHeight * 0.55) : narrow;
+}
+
 /**
  * Photo tour: terrain on, the camera over the photo at the tour's pitch and zoom (SPEC > Models in use: FLYOVER).
- * Reduced motion (`still`) jumps there instead of flying. From 480 px the card covers the foot of the map
- * (globals.css), so the photo sits in the part above it.
+ * Reduced motion (`still`) jumps there instead of flying. The photo sits above the card.
  */
 export function showPhoto(map: maplibregl.Map, at: Position, still: boolean): void {
   if (!map.getTerrain()) map.setTerrain({ source: "terrain", exaggeration: FLYOVER.exaggeration });
-  const bottom = matchMedia("(min-width: 480px)").matches ? Math.round(map.getContainer().clientHeight * 0.55) : 0;
-  const camera = { center: at, pitch: FLYOVER.tourPitch, zoom: FLYOVER.tourZoom, padding: { top: 0, right: 0, bottom, left: 0 } };
+  const camera = { center: at, pitch: FLYOVER.tourPitch, zoom: FLYOVER.tourZoom, padding: { top: 0, right: 0, bottom: coveredBottom(map, 0), left: 0 } };
   if (still) map.jumpTo(camera);
   else map.flyTo(camera);
 }
@@ -115,10 +118,8 @@ export function startFlyover(map: maplibregl.Map, { lines, bbox, lengthM, still,
   };
 
   if (still) {
-    // From 480 px the bar (with the still note) covers the foot of the map (globals.css): fit the route above it.
-    // Narrower, the bar sits below the map. The colour switch is hidden either way.
-    const bottom = matchMedia("(min-width: 480px)").matches ? Math.round(map.getContainer().clientHeight * 0.55) : 20;
-    map.fitBounds(bbox, { padding: { top: 20, right: 20, bottom, left: 20 }, pitch: FLYOVER.pitch, bearing: 0, animate: false });
+    // Fit the route above the bar (with the still note). The colour switch is hidden, so the top needs no room for it.
+    map.fitBounds(bbox, { padding: { top: 20, right: 20, bottom: coveredBottom(map, 20), left: 20 }, pitch: FLYOVER.pitch, bearing: 0, animate: false });
     set("still");
   } else {
     const first = path[0];

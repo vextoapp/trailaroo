@@ -487,30 +487,18 @@ export default function TrailMap(props: Props) {
     const map = mapRef.current;
     if (!map || props.mode !== "one") return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches; // read now, as the person taps
-    let startFlyover: FlyoverCode["startFlyover"];
-    try {
-      ({ startFlyover } = await import("./trail/flyover"));
-    } catch (error) {
-      console.error("flyover", error); // offline, or an old chunk after a deploy: the button stays, try again
-      return;
-    }
-    if (flight.current || mapRef.current !== map || !styleLoaded.current) return; // a theme change can land mid-import
+    const code = await loadFlyover("flyover");
+    if (!code || flight.current || mapRef.current !== map || !styleLoaded.current) return; // a theme change can land mid-import
     endTour(); // one mode at a time
-    flight.current = startFlyover(map, { lines: props.lines, bbox: props.bbox, lengthM: props.lengthM, still, padding: ONE_PADDING, onState: setFly });
+    flight.current = code.startFlyover(map, { lines: props.lines, bbox: props.bbox, lengthM: props.lengthM, still, padding: ONE_PADDING, onState: setFly });
   };
 
   const startTour = async () => {
     const map = mapRef.current;
     if (!map || props.mode !== "one") return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches; // read now, as the person taps
-    let code: FlyoverCode;
-    try {
-      code = await import("./trail/flyover");
-    } catch (error) {
-      console.error("photo tour", error); // as for the flyover: the button stays
-      return;
-    }
-    if (tour.current || mapRef.current !== map || !styleLoaded.current) return;
+    const code = await loadFlyover("photo tour");
+    if (!code || tour.current || mapRef.current !== map || !styleLoaded.current) return;
     endFly(); // one mode at a time
     tour.current = { code, still };
     setTourAt(0);
@@ -529,6 +517,10 @@ export default function TrailMap(props: Props) {
   const canFly = props.mode === "one" && props.lines.some((l) => l.length >= 2);
   const canTour = props.mode === "one" && props.photos.length >= 2;
   const shown = props.mode === "one" && tourAt !== null ? props.photos[tourAt] : undefined;
+  // Read out by the status line: the flyover's state, or the photo the tour shows.
+  let status = "";
+  if (props.mode === "one" && fly) status = props.tourLabels[fly.mode];
+  else if (props.mode === "one" && shown && tourAt !== null) status = fill(props.tourLabels.photoStatus, { n: tourAt + 1, total: props.photos.length, title: shown.alt });
 
   // Explore: the map shows exactly the trails the list shows.
   const trails = props.mode === "all" ? props.trails : undefined;
@@ -596,9 +588,7 @@ export default function TrailMap(props: Props) {
         <PhotoCard ref={tourCard} photo={shown} at={tourAt} total={props.photos.length} labels={props.tourLabels} onStep={setTourAt} onClose={() => endTour(true)} />
       )}
       {props.mode === "one" && (
-        <p role="status" className="visually-hidden">
-          {fly ? props.tourLabels[fly.mode] : shown && tourAt !== null ? fill(props.tourLabels.photoStatus, { n: tourAt + 1, total: props.photos.length, title: shown.alt }) : ""}
-        </p>
+        <p role="status" className="visually-hidden">{status}</p>
       )}
       {props.mode === "all" && !offline && props.trails.some((x) => x.closed) && (
         <ul className="map-legend-ex" aria-label={props.closedKey[0]}>
@@ -616,6 +606,16 @@ export default function TrailMap(props: Props) {
       {!ready && <p className="map-status" aria-hidden={!offline}>{t(offline ? "map.offline" : "map.loading")}</p>}
     </>
   );
+}
+
+/** The flyover and photo tour code, loaded on the first tap. Null offline, or with an old chunk after a deploy: the button stays, to try again. */
+async function loadFlyover(what: string): Promise<FlyoverCode | null> {
+  try {
+    return await import("./trail/flyover");
+  } catch (error) {
+    console.error(what, error);
+    return null;
+  }
 }
 
 /** Fills `{name}` placeholders in a label from the page's catalogue. */

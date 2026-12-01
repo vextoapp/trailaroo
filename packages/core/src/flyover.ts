@@ -51,13 +51,12 @@ export function flyoverPath(lines: Position[][]): CameraPoint[] {
     for (let s = 0; s < length - FLYOVER.stepM / 2; s += FLYOVER.stepM) stops.push(s); // a stop under half a step from the end is dropped
     stops.push(length);
     const points = stops.map((s) => pointAt(line, cum, s));
-    let lastBearing = 0;
+    let bearing = 0;
     for (let i = 0; i < stops.length; i++) {
       const from = points[i] as Position;
       const to = pointAt(line, cum, (stops[i] as number) + FLYOVER.lookAheadM);
-      const lookedAhead = distanceM(from, to) > 0;
-      const bearing = lookedAhead ? bearingDeg(from, to) : i > 0 ? bearingDeg(points[i - 1] as Position, from) : lastBearing;
-      lastBearing = bearing;
+      if (distanceM(from, to) > 0) bearing = bearingDeg(from, to);
+      else if (i > 0) bearing = bearingDeg(points[i - 1] as Position, from);
       out.push({ at: from, bearing, distM: offset + (stops[i] as number) });
     }
     offset += length;
