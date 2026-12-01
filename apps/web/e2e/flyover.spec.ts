@@ -52,8 +52,10 @@ test("Escape stops the flyover and returns focus", async ({ page }) => {
 });
 
 test("dragging the map pauses the flyover", async ({ page }) => {
+  // CI renders 3D terrain in software, so each mouse step waits on a slow frame: allow more than the default time.
+  test.slow();
   await startFlyover(page);
-  await page.waitForTimeout(1500); // let it get some way along
+  await expect.poll(() => doneM(page)).toBeGreaterThan(0); // some way along, so a restart from 0 would show
   await trailMap(page).scrollIntoViewIfNeeded();
   const box = await trailMap(page).boundingBox();
   if (!box) throw new Error("no map");
@@ -61,7 +63,7 @@ test("dragging the map pauses the flyover", async ({ page }) => {
   const y = box.y + box.height / 4; // clear of the bar, which covers the foot of the map from 480 px
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + 60, y + 30, { steps: 8 });
+  await page.mouse.move(x + 60, y + 30, { steps: 2 });
   await page.mouse.up();
   await expect(trailMap(page)).toHaveAttribute("data-tour", "paused");
   const paused = await doneM(page);
