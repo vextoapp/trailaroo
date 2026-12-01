@@ -1,18 +1,19 @@
 "use client";
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import type { Poi, SurfaceKind } from "@trailaroo/core";
-import { ACTIVE_REGION, type Position, type Steepness, t } from "@trailaroo/core/client";
+import { ACTIVE_REGION, formatDistance, type Position, type Steepness, t } from "@trailaroo/core/client";
 import type { FeatureCollection } from "geojson";
 import maplibregl, { type ExpressionSpecification, type LayerSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useRouter } from "next/navigation";
 import { Protocol } from "pmtiles";
-import { useEffect, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useRef, useState } from "react";
 import type { BBox } from "@/lib/location";
 import { HIGHLIGHT_EVENT } from "@/lib/map-events";
 import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
 import { SCRUB_EVENT } from "./elevation-profile";
+import type { Flight, FlyState } from "./trail/flyover";
 
 // Basemap (Protomaps) and terrain (Mapterhorn) extracts for the region, on R2 behind the Cloudflare CDN
 // (infra/pipelines/tiles.ts). Label fonts and icons are served by this app (public/map).
@@ -84,6 +85,13 @@ type OneTrail = {
   photos: { at: Position; title: string }[];
   colour: { steepness: Run<Steepness>[]; surface: Run<SurfaceKind>[] };
 };
+/** Labels from the trail page's server catalogue, so it stays out of this chunk. */
+export type TourLabels = {
+  flyover: string; photoTour: string; play: string; pause: string; stop: string; progress: string; routeInWords: string; still: string;
+  playing: string; paused: string; finished: string; photo: string; previous: string; next: string; close: string;
+};
+/** The trail map's fit padding: the colour switch is top left. */
+const ONE_PADDING = { top: 76, right: 40, bottom: 40, left: 40 };
 /** Labels from the trail page's server catalogue, so it stays out of this chunk. */
 export type MapColourLabels = { group: string; modes: Record<RouteColour, string>; steepness: Record<Steepness, string>; surface: Record<SurfaceKind, string> };
 
@@ -226,7 +234,7 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
 
 type Props =
   | { mode: "all"; label: string; trails: readonly MapTrail[]; focus: BBox; onArea: (bbox: BBox) => void; closedKey: [label: string, item: string] }
-  | ({ mode: "one"; label: string; lines: [number, number][][]; bbox: [number, number, number, number]; labels: MapColourLabels } & OneTrail);
+  | ({ mode: "one"; label: string; lines: [number, number][][]; bbox: [number, number, number, number]; lengthM: number; labels: MapColourLabels; tourLabels: TourLabels } & OneTrail);
 
 /** MapLibre map of all trails (Explore) or one trail (trail page). Client-only, loaded lazily. */
 export default function TrailMap(props: Props) {
@@ -245,6 +253,18 @@ export default function TrailMap(props: Props) {
   const latest = useRef(props);
   const fittedTo = useRef(""); // the focus box the map last fitted to
   latest.current = props;
+  // Trail page: the 3D flyover, its code loaded on the first tap (components/trail/flyover.ts).
+  const [fly, setFly] = useState<FlyState | null>(null);
+  const flight = useRef<Flight>(null);
+  const flyButton = useRef<HTMLButtonElement>(null);
+  const flyBar = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const endFly = (focus = false) => {
+    flight.current?.stop();
+    flight.current = null;
+    refocus.current = focus;
+    setFly(null);
+  };
 
   // Re-create the map when the connection comes back.
   useEffect(() => {
@@ -268,7 +288,7 @@ export default function TrailMap(props: Props) {
       container: node,
       style: buildStyle(data, EMPTY, all ? explore.current : undefined, one()),
       bounds: props.mode === "one" ? props.bbox : props.focus,
-      fitBoundsOptions: { padding: all ? 40 : { top: 76, right: 40, bottom: 40, left: 40 } }, // the colour switch is top left
+      fitBoundsOptions: { padding: all ? 40 : ONE_PADDING },
       maxBounds: REGION_LIMIT,
       minZoom: 8,
       maxZoom: 17,
@@ -284,9 +304,15 @@ export default function TrailMap(props: Props) {
     resize.observe(node);
     // Our icons aren't in the sprite: add them whenever a style (first load, theme swap) asks for one.
     map.on("styleimagemissing", (e) => addStrokeIcon(map, e.id));
+    const markCenter = () => {
+      const c = map.getCenter();
+      node.dataset.center = `${c.lng.toFixed(4)},${c.lat.toFixed(4)}`;
+    };
+    markCenter();
     if (!all) {
       // A mode chosen while the style was still loading.
       map.on("style.load", () => showColour(map, colourNow.current));
+      map.on("moveend", markCenter);
     }
     map.on("load", () => {
       // The list may have changed while the style loaded (also after reconnecting): draw what it shows now.
@@ -334,16 +360,11 @@ export default function TrailMap(props: Props) {
       map.on("movestart", (e) => {
         byPerson = ("originalEvent" in e && Boolean(e.originalEvent)) || pointerDown || performance.now() - lastInput < 300;
       });
-      const markCenter = () => {
-        const c = map.getCenter();
-        node.dataset.center = `${c.lng.toFixed(4)},${c.lat.toFixed(4)}`;
-      };
       map.on("moveend", () => {
         markCenter();
         if (byPerson) setAreaButton(true);
         byPerson = false;
       });
-      markCenter();
     }
 
     // The elevation profile moves a dot along the route (components/elevation-profile.tsx).
@@ -359,9 +380,13 @@ export default function TrailMap(props: Props) {
     };
     window.addEventListener(SCRUB_EVENT, onScrub);
     if (all) window.addEventListener(HIGHLIGHT_EVENT, onHighlight);
-    const onTheme = () => map.setStyle(buildStyle(data, pointFC(scrubAt), all ? explore.current : undefined, one()));
+    const onTheme = () => {
+      endFly(); // the new style has no terrain; stop cleanly first
+      map.setStyle(buildStyle(data, pointFC(scrubAt), all ? explore.current : undefined, one()));
+    };
     window.addEventListener("themechange", onTheme);
     return () => {
+      endFly();
       window.removeEventListener("themechange", onTheme);
       window.removeEventListener(SCRUB_EVENT, onScrub);
       window.removeEventListener(HIGHLIGHT_EVENT, onHighlight);
@@ -376,6 +401,45 @@ export default function TrailMap(props: Props) {
   useEffect(() => {
     if (mapRef.current) showColour(mapRef.current, colour);
   }, [colour]);
+
+  // Flyover: Escape or going offline stops it. Focus goes into the bar when it starts, and back to "3D flyover" after
+  // Stop or Escape.
+  const flying = fly !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: endFly only touches refs and a state setter
+  useEffect(() => {
+    if (!flying) {
+      if (refocus.current) flyButton.current?.focus();
+      refocus.current = false;
+      return;
+    }
+    flyBar.current?.querySelector("button")?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") endFly(true); };
+    const onOffline = () => endFly();
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [flying]);
+
+  const startFly = async () => {
+    const map = mapRef.current;
+    if (!map || props.mode !== "one") return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches; // read now, as the person taps
+    const { startFlyover } = await import("./trail/flyover");
+    if (flight.current || mapRef.current !== map) return;
+    flight.current = startFlyover(map, { lines: props.lines, bbox: props.bbox, lengthM: props.lengthM, still, padding: ONE_PADDING, onState: setFly });
+  };
+
+  /** "Route in words" in the flyover bar opens the text version under the map and moves focus to it. */
+  const toWords = (e: MouseEvent) => {
+    const words = document.getElementById("route-words");
+    if (!(words instanceof HTMLDetailsElement)) return;
+    e.preventDefault();
+    words.open = true;
+    words.querySelector("summary")?.focus();
+  };
 
   // Explore: the map shows exactly the trails the list shows.
   const trails = props.mode === "all" ? props.trails : undefined;
@@ -411,9 +475,34 @@ export default function TrailMap(props: Props) {
         ref={el}
         className="map-canvas"
         aria-label={props.label}
-        {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-arrows": "on" })}
+        {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-arrows": "on", "data-tour": fly?.mode ?? "off" })}
       />
-      {props.mode === "one" && !offline && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} />}
+      {props.mode === "one" && !offline && !fly && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} />}
+      {props.mode === "one" && ready && !offline && !fly && props.lines.some((l) => l.length >= 2) && (
+        <div className="map-modes">
+          <button ref={flyButton} type="button" className="btn" onClick={startFly}>{props.tourLabels.flyover}</button>
+        </div>
+      )}
+      {props.mode === "one" && fly && (
+        <div ref={flyBar} className="fly-bar">
+          {fly.mode !== "still" && (
+            <button type="button" className="btn" onClick={() => (fly.mode === "playing" ? flight.current?.pause() : flight.current?.play())}>
+              <svg className="icon-s" aria-hidden="true"><use href={`/icons.svg#i-${fly.mode === "playing" ? "pause" : "play"}`} /></svg>
+              {fly.mode === "playing" ? props.tourLabels.pause : props.tourLabels.play}
+            </button>
+          )}
+          <button type="button" className="btn" onClick={() => endFly(true)}><svg className="icon-s" aria-hidden="true"><use href="/icons.svg#i-stop" /></svg>{props.tourLabels.stop}</button>
+          {fly.mode !== "still" && (
+            <span className="readout">{props.tourLabels.progress.replace("{done}", formatDistance(fly.distM)).replace("{total}", formatDistance(props.lengthM))}</span>
+          )}
+          {/* biome-ignore lint/a11y/useValidAnchor: a real in-page link (works without JS); the handler also opens the details */}
+          <a className="words" href="#route-words" onClick={toWords}>{props.tourLabels.routeInWords}</a>
+          {fly.mode === "still" && <p className="note">{props.tourLabels.still}</p>}
+        </div>
+      )}
+      {props.mode === "one" && (
+        <p role="status" className="visually-hidden">{fly ? props.tourLabels[fly.mode] : ""}</p>
+      )}
       {props.mode === "all" && !offline && props.trails.some((x) => x.closed) && (
         <ul className="map-legend-ex" aria-label={props.closedKey[0]}>
           <li>

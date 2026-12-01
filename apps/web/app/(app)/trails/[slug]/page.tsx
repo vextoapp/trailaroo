@@ -65,6 +65,14 @@ const mapColourLabels = {
   surface: labelsFor(SURFACES, (k) => tt(`trail.surface.${k}`)),
 };
 
+/** Labels for the map's 3D flyover and photo tour, passed as props for the same reason. */
+const tourLabels = {
+  flyover: tt("trail.tour.flyover"), photoTour: tt("trail.tour.photoTour"), play: tt("trail.tour.play"), pause: tt("trail.tour.pause"),
+  stop: tt("trail.tour.stop"), progress: tt("trail.tour.progress"), routeInWords: tt("trail.tour.routeInWords"), still: tt("trail.tour.still"),
+  playing: tt("trail.tour.playing"), paused: tt("trail.tour.paused"), finished: tt("trail.tour.finished"), photo: tt("trail.tour.photo"),
+  previous: tt("trail.tour.previous"), next: tt("trail.tour.next"), close: tt("trail.tour.close"),
+};
+
 /** Where each feed's credit links: the agency's home page. */
 const CREDIT_HOME = { rfs: "https://www.rfs.nsw.gov.au/", esa: "https://esa.act.gov.au/", npws: "https://www.nationalparks.nsw.gov.au/" } as const;
 
@@ -196,10 +204,11 @@ export default async function TrailPage({ params }: Params) {
                 <LazyMap
                   mode="one" label={t("trail.mapLabel", { name: trail.name })} lines={trail.lines} bbox={trail.bbox}
                   start={trail.start} pois={trail.pois ?? []} photos={photoPins} colour={colour} labels={mapColourLabels}
+                  lengthM={trail.lengthM} tourLabels={tourLabels}
                 />
               </div>
             </div>
-            <details className="text-version route-words">
+            <details id="route-words" className="text-version route-words">
               <summary>{tt("trail.routeInWords")}</summary>
               <ol className="steps">
                 {/* biome-ignore lint/suspicious/noArrayIndexKey: a fixed server-rendered list; two lines can read the same */}

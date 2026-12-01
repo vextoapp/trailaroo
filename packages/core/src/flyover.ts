@@ -1,6 +1,8 @@
-import { distanceM, nearestOnLines, type Position } from "./geo";
+// Through the client barrel, not "./geo": the web app loads this in a lazy chunk, and Turbopack only reuses the map
+// chunk's geo code when it's reached the same way. Importing "./geo" directly re-split first-load chunks (+3 kB).
+import { distanceM, nearestOnLines, type Position } from "./client";
 
-/** Camera values for the 3D flyover and the photo tour. Client-safe: imports only geo.ts. */
+/** Camera values for the 3D flyover and the photo tour. Client-safe: uses only geo.ts (via client.ts). */
 export const FLYOVER = { pitch: 60, zoom: 14, exaggeration: 1.5, stepM: 25, lookAheadM: 250, sPerKm: 6, minS: 20, maxS: 90, tourPitch: 50, tourZoom: 15 } as const;
 
 /** A camera stop: where it looks from, its heading (degrees clockwise from north, 0 to under 360) and distance along the route. */
