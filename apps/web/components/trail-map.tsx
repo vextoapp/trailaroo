@@ -254,6 +254,7 @@ export default function TrailMap(props: Props) {
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
   const [online, setOnline] = useState(true); // the connection now; `offline` means the map couldn't load
+  const onlineNow = useRef(true); // the same, for checks after an await
   const [areaButton, setAreaButton] = useState(false);
   // Trail page: how the route is coloured. Not stored; every visit starts plain.
   const [colour, setColour] = useState<RouteColour>("plain");
@@ -298,12 +299,14 @@ export default function TrailMap(props: Props) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: endFly only touches refs and a state setter
   useEffect(() => {
     setOnline(navigator.onLine);
-    const back = () => { setOffline(false); setOnline(true); };
+    onlineNow.current = navigator.onLine;
+    const back = () => { setOffline(false); setOnline(true); onlineNow.current = true; };
     const gone = () => {
       // The buttons unmount: if focus was in the bar or card, put it on the map rather than lose it to the page.
       const focused = document.activeElement;
       const inMode = [flyBar.current, tourCard.current].some((n) => n?.contains(focused));
       setOnline(false);
+      onlineNow.current = false;
       endFly();
       endTour();
       if (inMode) refocus.current = "map";
@@ -443,6 +446,9 @@ export default function TrailMap(props: Props) {
       listeners.abort();
       map.remove();
       mapRef.current = null;
+      // A re-created map (after reconnecting) must load its own style before the modes show or touch terrain.
+      styleLoaded.current = false;
+      setReady(false);
     };
   }, [offline]);
 
@@ -488,7 +494,8 @@ export default function TrailMap(props: Props) {
     if (!map || props.mode !== "one") return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches; // read now, as the person taps
     const code = await loadFlyover("flyover");
-    if (!code || flight.current || mapRef.current !== map || !styleLoaded.current) return; // a theme change can land mid-import
+    // A theme change or going offline can land mid-import.
+    if (!code || flight.current || mapRef.current !== map || !styleLoaded.current || !onlineNow.current) return;
     endTour(); // one mode at a time
     flight.current = code.startFlyover(map, { lines: props.lines, bbox: props.bbox, lengthM: props.lengthM, still, padding: ONE_PADDING, onState: setFly });
   };
@@ -498,7 +505,7 @@ export default function TrailMap(props: Props) {
     if (!map || props.mode !== "one") return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches; // read now, as the person taps
     const code = await loadFlyover("photo tour");
-    if (!code || tour.current || mapRef.current !== map || !styleLoaded.current) return;
+    if (!code || tour.current || mapRef.current !== map || !styleLoaded.current || !onlineNow.current) return;
     endFly(); // one mode at a time
     tour.current = { code, still };
     setTourAt(0);

@@ -35,6 +35,12 @@ describe("flyoverPath", () => {
     expect(path).toHaveLength(2);
     expect(path[0]?.bearing).toBeCloseTo(path[1]?.bearing ?? -1, 5);
   });
+  it("keeps the start of a line shorter than half a step, facing along it", () => {
+    const path = flyoverPath([[origin, east(origin, 10)]]);
+    expect(path).toHaveLength(2);
+    expect(path[0]?.distM).toBe(0);
+    for (const p of path) expect(p.bearing).toBeCloseTo(90, 0);
+  });
   it("path across a gap keeps the bearing of the piece", () => {
     const a: Position[] = [origin, north(origin, 500)];
     const startB = east(north(origin, 500), 2000);

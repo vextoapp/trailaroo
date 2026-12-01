@@ -175,14 +175,30 @@ const photos = z
   .record(z.string(), z.array(z.object({ title: z.string(), author: z.string(), sourceUrl: z.string(), at: position })))
   .parse(readJson("../../../packages/core/data/trail-photos.json"));
 const withPhotos = trails.find((t) => (photos[String(t.osmId)]?.length ?? 0) >= 2);
-/** The trail's photos in route order, by their nearest vertex (enough for photos at different parts of the route). */
+/**
+ * The trail's photos in route order, as the page orders them (core's tourOrder): by distance along the route to the
+ * nearest point on it (core's nearestOnLines, whole metres), input order breaking ties. Replicated because core's
+ * client barrel imports JSON, which this loader rejects.
+ */
 const alongRoute = (trail: (typeof trails)[number]) => {
-  const vertices = trail.lines.flat();
-  const at = ([x, y]: [number, number]) => vertices.reduce((best, [vx, vy], i, all) => {
-    const [bx, by] = all[best] ?? [0, 0];
-    return (vx - x) ** 2 + (vy - y) ** 2 < (bx - x) ** 2 + (by - y) ** 2 ? i : best;
-  }, 0);
-  return [...(photos[String(trail.osmId)] ?? [])].map((p, i) => ({ p, i, v: at(p.at) })).sort((a, b) => a.v - b.v || a.i - b.i).map((x) => x.p);
+  const atM = ([x, y]: [number, number]) => {
+    const ky = (Math.PI / 180) * 6_371_008.8;
+    const kx = ky * Math.cos((y * Math.PI) / 180);
+    let best = Infinity, bestAt = 0, along = 0;
+    for (const line of trail.lines) {
+      for (let i = 1; i < line.length; i++) {
+        const [a0, a1] = line[i - 1] as [number, number], [b0, b1] = line[i] as [number, number];
+        const ax = (a0 - x) * kx, ay = (a1 - y) * ky, dx = (b0 - a0) * kx, dy = (b1 - a1) * ky;
+        const len2 = dx * dx + dy * dy;
+        const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+        const d = Math.hypot(ax + t * dx, ay + t * dy);
+        if (d < best) { best = d; bestAt = along + t * Math.sqrt(len2); }
+        along += Math.sqrt(len2);
+      }
+    }
+    return Math.round(bestAt);
+  };
+  return [...(photos[String(trail.osmId)] ?? [])].map((p, i) => ({ p, i, m: atM(p.at) })).sort((a, b) => a.m - b.m || a.i - b.i).map((x) => x.p);
 };
 
 async function startTour(page: Page) {
