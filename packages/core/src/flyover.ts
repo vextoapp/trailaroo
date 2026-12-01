@@ -71,6 +71,7 @@ export function flyoverDurationS(lengthM: number): number {
 
 /** The camera at `fraction` (0 to 1, clamped) of the path, linear in `distM`; bearings turn the short way round. */
 export function cameraAt(path: CameraPoint[], fraction: number): CameraPoint {
+  if (path.length < 2) return path[0] as CameraPoint;
   const first = path[0] as CameraPoint;
   const last = path[path.length - 1] as CameraPoint;
   const f = Math.min(1, Math.max(0, fraction));

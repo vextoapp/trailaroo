@@ -105,3 +105,15 @@ describe("tourOrder", () => {
     expect(tourOrder([a, b], [line]).map((p) => p.id)).toEqual(["a", "b"]);
   });
 });
+
+describe("cameraAt with a one-point path", () => {
+  it("returns that point for any fraction", () => {
+    const only: CameraPoint = { at: [149, -35], bearing: 0, distM: 0 };
+    for (const f of [0, 0.5, 1]) expect(cameraAt([only], f)).toEqual(only);
+  });
+
+  it("does not throw for a line of two identical points", () => {
+    const path = flyoverPath([[[149, -35], [149, -35]]]);
+    expect(() => cameraAt(path, 0.5)).not.toThrow();
+  });
+});

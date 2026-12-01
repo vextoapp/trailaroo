@@ -58,7 +58,8 @@ export function startFlyover(map: maplibregl.Map, { lines, bbox, lengthM, still,
   let last = 0;
   let shown = 0;
   let raf = 0;
-  const distNow = () => cameraAt(path, elapsed / durationMs).distM;
+  // Readout runs on the trail's stated length so it ends exactly at the total shown
+  const distNow = () => (elapsed / durationMs) * lengthM;
   const set = (m: FlyState["mode"]) => {
     mode = m;
     onState({ mode, distM: distNow() });
@@ -78,7 +79,7 @@ export function startFlyover(map: maplibregl.Map, { lines, bbox, lengthM, still,
     }
     if (now - shown >= READOUT_MS) {
       shown = now;
-      onState({ mode, distM: cam.distM });
+      onState({ mode, distM: distNow() });
     }
     raf = requestAnimationFrame(frame);
   };
