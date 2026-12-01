@@ -109,6 +109,14 @@ test("a theme change stops the flyover", async ({ page }) => {
   await expect(bar(page)).toHaveCount(0);
 });
 
+test("the flyover starts again after a theme change stops it", async ({ page }) => {
+  await startFlyover(page);
+  await page.getByRole("button", { name: /^Switch to (light|dark) theme$/ }).click();
+  await expect(trailMap(page)).toHaveAttribute("data-tour", "off");
+  await flyButton(page).click();
+  await expect(trailMap(page)).toHaveAttribute("data-tour", "playing");
+});
+
 test("reduced motion shows a still 3D view", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(fixtureUrl);
