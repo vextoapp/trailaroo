@@ -85,7 +85,7 @@ type OneTrail = {
   photos: { at: Position; title: string }[];
   colour: { steepness: Run<Steepness>[]; surface: Run<SurfaceKind>[] };
 };
-/** Labels from the trail page's server catalogue, so it stays out of this chunk. */
+/** Flyover and photo tour labels, from the trail page's server catalogue like MapColourLabels. */
 export type TourLabels = {
   flyover: string; photoTour: string; play: string; pause: string; stop: string; progress: string; routeInWords: string; still: string;
   playing: string; paused: string; finished: string; photo: string; previous: string; next: string; close: string;
@@ -243,6 +243,7 @@ export default function TrailMap(props: Props) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [online, setOnline] = useState(true); // the connection now; `offline` means the map couldn't load
   const [areaButton, setAreaButton] = useState(false);
   // Trail page: how the route is coloured. Not stored; every visit starts plain.
   const [colour, setColour] = useState<RouteColour>("plain");
@@ -266,11 +267,19 @@ export default function TrailMap(props: Props) {
     setFly(null);
   };
 
-  // Re-create the map when the connection comes back.
+  // Re-create the map when the connection comes back (if it couldn't load). Offline, the flyover stops and its button
+  // hides: terrain and the flyover code need the network.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: endFly only touches refs and a state setter
   useEffect(() => {
-    const back = () => setOffline(false);
+    setOnline(navigator.onLine);
+    const back = () => { setOffline(false); setOnline(true); };
+    const gone = () => { setOnline(false); endFly(); };
     window.addEventListener("online", back);
-    return () => window.removeEventListener("online", back);
+    window.addEventListener("offline", gone);
+    return () => {
+      window.removeEventListener("online", back);
+      window.removeEventListener("offline", gone);
+    };
   }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: create the map once per mount (and again after reconnecting)
@@ -402,7 +411,7 @@ export default function TrailMap(props: Props) {
     if (mapRef.current) showColour(mapRef.current, colour);
   }, [colour]);
 
-  // Flyover: Escape or going offline stops it. Focus goes into the bar when it starts, and back to "3D flyover" after
+  // Flyover: Escape stops it. Focus goes into the bar when it starts, and back to "3D flyover" after
   // Stop or Escape.
   const flying = fly !== null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: endFly only touches refs and a state setter
@@ -414,20 +423,21 @@ export default function TrailMap(props: Props) {
     }
     flyBar.current?.querySelector("button")?.focus();
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") endFly(true); };
-    const onOffline = () => endFly();
     document.addEventListener("keydown", onKey);
-    window.addEventListener("offline", onOffline);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("offline", onOffline);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [flying]);
 
   const startFly = async () => {
     const map = mapRef.current;
     if (!map || props.mode !== "one") return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches; // read now, as the person taps
-    const { startFlyover } = await import("./trail/flyover");
+    let startFlyover: typeof import("./trail/flyover").startFlyover;
+    try {
+      ({ startFlyover } = await import("./trail/flyover"));
+    } catch (error) {
+      console.error("flyover", error); // offline, or an old chunk after a deploy: the button stays, try again
+      return;
+    }
     if (flight.current || mapRef.current !== map) return;
     flight.current = startFlyover(map, { lines: props.lines, bbox: props.bbox, lengthM: props.lengthM, still, padding: ONE_PADDING, onState: setFly });
   };
@@ -478,7 +488,7 @@ export default function TrailMap(props: Props) {
         {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-arrows": "on", "data-tour": fly?.mode ?? "off" })}
       />
       {props.mode === "one" && !offline && !fly && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} />}
-      {props.mode === "one" && ready && !offline && !fly && props.lines.some((l) => l.length >= 2) && (
+      {props.mode === "one" && ready && !offline && online && !fly && props.lines.some((l) => l.length >= 2) && (
         <div className="map-modes">
           <button ref={flyButton} type="button" className="btn" onClick={startFly}>{props.tourLabels.flyover}</button>
         </div>

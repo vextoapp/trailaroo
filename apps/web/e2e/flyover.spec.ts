@@ -11,6 +11,13 @@ const trailMap = (page: Page) => page.locator(".trail-map .map-canvas");
 const flyButton = (page: Page) => page.getByRole("button", { name: "3D flyover", exact: true });
 const status = (page: Page) => page.locator(".trail-map").getByRole("status");
 const bar = (page: Page) => page.locator(".fly-bar");
+/** The readout's distance done, in metres ("350 m of 1.7 km" -> 350, "1.2 km of …" -> 1200). */
+async function doneM(page: Page): Promise<number> {
+  const text = (await bar(page).locator(".readout").textContent()) ?? "";
+  const m = text.match(/^([\d.,]+)\s*(k?m) of/);
+  if (!m) throw new Error(`readout: ${text}`);
+  return Number((m[1] ?? "").replace(/,/g, "")) * (m[2] === "km" ? 1000 : 1);
+}
 
 async function startFlyover(page: Page) {
   await page.goto(fixtureUrl);
@@ -47,19 +54,27 @@ test("dragging the map pauses the flyover", async ({ page }) => {
   const box = await trailMap(page).boundingBox();
   if (!box) throw new Error("no map");
   const x = box.x + box.width / 2;
-  const y = box.y + box.height / 4; // above the bar, which covers the lower map on a phone
+  const y = box.y + box.height / 4; // clear of the bar, which covers the foot of the map from 480 px
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 60, y + 30, { steps: 8 });
   await page.mouse.up();
   await expect(trailMap(page)).toHaveAttribute("data-tour", "paused");
-  const readout = bar(page).locator(".readout");
-  const before = (await readout.textContent()) ?? "";
-  expect(before).not.toMatch(/^0 m of/);
+  const paused = await doneM(page);
+  expect(paused).toBeGreaterThan(0);
+  // Play publishes the distance at once (then every 250 ms): read it straight away, before the loop can catch up.
   await bar(page).getByRole("button", { name: "Play", exact: true }).click();
   await expect(trailMap(page)).toHaveAttribute("data-tour", "playing");
-  await page.waitForTimeout(400);
-  expect((await readout.textContent()) ?? "").not.toMatch(/^0 m of/);
+  expect(await doneM(page)).toBeGreaterThanOrEqual(paused);
+});
+
+test("the flyover button hides while offline", async ({ page, context }) => {
+  await page.goto(fixtureUrl);
+  await expect(flyButton(page)).toBeVisible(); // the map has loaded
+  await context.setOffline(true);
+  await expect(flyButton(page)).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(flyButton(page)).toBeVisible();
 });
 
 test("a theme change stops the flyover", async ({ page }) => {

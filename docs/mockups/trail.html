@@ -65,7 +65,8 @@
   body:is([data-mapmode="playing"], [data-mapmode="paused"], [data-mapmode="still"], [data-mapmode="photo"]) .map-modes { display: none; }
   body:not([data-mapmode="none"]) .map-colour { display: none; }
   .fly-bar, .tour-card { display: none; }
-  .fly-bar { position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-6); flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+  /* Under 480 px the bar sits below the map (like the photo tour card), so it never covers the route; wider, over its foot. */
+  .fly-bar { flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
   .fly-bar .readout { font-size: var(--step--1); font-variant-numeric: tabular-nums; color: var(--text-muted); }
   .fly-bar .words { display: inline-flex; align-items: center; min-height: var(--tap); font-size: var(--step--1); font-weight: 650; }
   .fly-bar .words-end { margin-left: auto; }
@@ -82,7 +83,7 @@
   .tour-card .tour-nav .btn { padding: 0 var(--space-4); }
   .tour-card .tour-nav .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .tour-card .tour-nav .count { font-size: var(--step--1); font-variant-numeric: tabular-nums; margin-right: auto; }
-  @media (min-width: 480px) { .tour-card { position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-6); } .map-wrap:has(.tour-card:not([hidden])) { gap: 0; } }
+  @media (min-width: 480px) { .fly-bar, .tour-card { position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-6); } .map-wrap:has(.tour-card:not([hidden])) { gap: 0; } }
   .scrub-dot { fill: var(--focus); stroke: var(--map-route-casing); stroke-width: 4; }
 
   .prose { max-width: 68ch; display: grid; gap: var(--space-3); }
@@ -466,14 +467,6 @@
         <button type="button" class="btn">3D flyover</button>
         <button type="button" class="btn">Photo tour</button>
       </div>
-      <div class="fly-bar">
-        <button type="button" class="btn fly-pause"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Pause</button>
-        <button type="button" class="btn fly-play"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Play</button>
-        <button type="button" class="btn" data-set="mapmode=none"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-stop"/></svg>Stop</button>
-        <span class="readout">1.2 km of 4.1 km</span>
-        <a class="words" href="#route-words">Route in words</a>
-        <p class="note fly-note-s">Reduced motion is on, so this is a still 3D view of the route.</p>
-      </div>
       <div class="map-colour">
         <div class="segmented" role="radiogroup" aria-label="Colour the route by">
           <label><input type="radio" name="routecolour" value="plain" checked>Plain</label>
@@ -494,6 +487,14 @@
         </ul>
       </div>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps, Mapterhorn</p>
+    </div>
+    <div class="fly-bar">
+      <button type="button" class="btn fly-pause"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Pause</button>
+      <button type="button" class="btn fly-play"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Play</button>
+      <button type="button" class="btn" data-set="mapmode=none"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-stop"/></svg>Stop</button>
+      <span class="readout">1.2 km of 4.1 km</span>
+      <a class="words" href="#route-words">Route in words</a>
+      <p class="note fly-note-s">Reduced motion is on, so this is a still 3D view of the route.</p>
     </div>
     <section class="tour-card" aria-label="Photo tour">
       <img id="tour-img" alt="">

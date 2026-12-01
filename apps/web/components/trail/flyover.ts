@@ -94,8 +94,9 @@ export function startFlyover(map: maplibregl.Map, { lines, bbox, lengthM, still,
   };
 
   if (still) {
-    // The bar (with the still note) covers the lower map and the colour switch is hidden: fit the route above the bar.
-    const bottom = Math.round(map.getContainer().clientHeight * 0.55);
+    // From 480 px the bar (with the still note) covers the foot of the map (globals.css): fit the route above it.
+    // Narrower, the bar sits below the map. The colour switch is hidden either way.
+    const bottom = matchMedia("(min-width: 480px)").matches ? Math.round(map.getContainer().clientHeight * 0.55) : 20;
     map.fitBounds(bbox, { padding: { top: 20, right: 20, bottom, left: 20 }, pitch: FLYOVER.pitch, bearing: 0, animate: false });
     set("still");
   } else {
