@@ -2,7 +2,7 @@ import type { Position } from "@trailaroo/core/client";
 import { cameraAt, FLYOVER, flyoverDurationS, flyoverPath } from "@trailaroo/core/flyover";
 import type maplibregl from "maplibre-gl";
 
-/** Loaded on the first tap of "3D flyover" (trail-map.tsx), so the camera loop and its maths stay out of first load. */
+/** Loaded on the first tap of "3D flyover" or "Photo tour" (trail-map.tsx), so the camera loop and its maths stay out of first load. */
 export type FlyState = { mode: "playing" | "paused" | "finished" | "still"; distM: number };
 export type Flight = { play(): void; pause(): void; stop(): void };
 
@@ -16,6 +16,26 @@ type Options = {
   padding: maplibregl.PaddingOptions;
   onState: (s: FlyState) => void;
 };
+
+/** Back to the flat map after the flyover or the photo tour: terrain off, north up, the whole route in view. */
+export function restore(map: maplibregl.Map, bbox: Options["bbox"], padding: maplibregl.PaddingOptions, still: boolean): void {
+  map.setTerrain(null);
+  map.setPadding({ top: 0, right: 0, bottom: 0, left: 0 }); // showPhoto's padding stays on the map until reset
+  map.fitBounds(bbox, { padding, pitch: 0, bearing: 0, animate: !still });
+}
+
+/**
+ * Photo tour: terrain on, the camera over the photo at the tour's pitch and zoom (SPEC > Models in use: FLYOVER).
+ * Reduced motion (`still`) jumps there instead of flying. From 480 px the card covers the foot of the map
+ * (globals.css), so the photo sits in the part above it.
+ */
+export function showPhoto(map: maplibregl.Map, at: Position, still: boolean): void {
+  if (!map.getTerrain()) map.setTerrain({ source: "terrain", exaggeration: FLYOVER.exaggeration });
+  const bottom = matchMedia("(min-width: 480px)").matches ? Math.round(map.getContainer().clientHeight * 0.55) : 0;
+  const camera = { center: at, pitch: FLYOVER.tourPitch, zoom: FLYOVER.tourZoom, padding: { top: 0, right: 0, bottom, left: 0 } };
+  if (still) map.jumpTo(camera);
+  else map.flyTo(camera);
+}
 
 /** How often the distance readout updates while playing. */
 const READOUT_MS = 250;
@@ -89,8 +109,7 @@ export function startFlyover(map: maplibregl.Map, { lines, bbox, lengthM, still,
     raf = 0;
     listeners.abort();
     for (const name of events) map.off(name, byPerson);
-    map.setTerrain(null);
-    map.fitBounds(bbox, { padding, pitch: 0, bearing: 0, animate: !still });
+    restore(map, bbox, padding, still);
   };
 
   if (still) {

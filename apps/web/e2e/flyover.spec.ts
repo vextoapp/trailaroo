@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { z } from "zod";
 import { FIXTURE_SLUG } from "./fixtures";
 
 // Map tiles from tiles.trailaroo.com fail from localhost (the bucket only allows our domains): the flyover must still
@@ -11,6 +13,8 @@ const trailMap = (page: Page) => page.locator(".trail-map .map-canvas");
 const flyButton = (page: Page) => page.getByRole("button", { name: "3D flyover", exact: true });
 const status = (page: Page) => page.locator(".trail-map").getByRole("status");
 const bar = (page: Page) => page.locator(".fly-bar");
+const tourButton = (page: Page) => page.getByRole("button", { name: "Photo tour", exact: true });
+const card = (page: Page) => page.getByRole("region", { name: "Photo tour", exact: true });
 /** The readout's distance done, in metres ("350 m of 1.7 km" -> 350, "1.2 km of …" -> 1200). */
 async function doneM(page: Page): Promise<number> {
   const text = (await bar(page).locator(".readout").textContent()) ?? "";
@@ -124,6 +128,78 @@ test("the flyover code loads only on tap", async ({ page }) => {
 test("the flyover bar has no serious accessibility violations", async ({ page }) => {
   await startFlyover(page);
   await bar(page).getByRole("button", { name: "Pause", exact: true }).click();
+  const violations = (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations.filter(
+    (v) => v.impact === "serious" || v.impact === "critical",
+  );
+  expect(violations).toEqual([]);
+});
+
+// Photo tour. Core's data modules import JSON without import attributes, which Playwright's ESM loader rejects, so
+// read the files directly (as trail.spec.ts does). Only the fields these tests use.
+const readJson = (path: string): unknown => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
+const position = z.tuple([z.number(), z.number()]);
+const trails = z
+  .object({ trails: z.array(z.object({ slug: z.string(), osmId: z.number(), lines: z.array(z.array(position)) })) })
+  .parse(readJson("../../../packages/core/data/trails.json")).trails;
+const photos = z
+  .record(z.string(), z.array(z.object({ title: z.string(), author: z.string(), sourceUrl: z.string(), at: position })))
+  .parse(readJson("../../../packages/core/data/trail-photos.json"));
+const withPhotos = trails.find((t) => (photos[String(t.osmId)]?.length ?? 0) >= 2);
+/** The trail's photos in route order, by their nearest vertex (enough for photos at different parts of the route). */
+const alongRoute = (trail: (typeof trails)[number]) => {
+  const vertices = trail.lines.flat();
+  const at = ([x, y]: [number, number]) => vertices.reduce((best, [vx, vy], i, all) => {
+    const [bx, by] = all[best] ?? [0, 0];
+    return (vx - x) ** 2 + (vy - y) ** 2 < (bx - x) ** 2 + (by - y) ** 2 ? i : best;
+  }, 0);
+  return [...(photos[String(trail.osmId)] ?? [])].map((p, i) => ({ p, i, v: at(p.at) })).sort((a, b) => a.v - b.v || a.i - b.i).map((x) => x.p);
+};
+
+async function startTour(page: Page) {
+  test.skip(!withPhotos, "No trail has 2 or more picked photos yet (pnpm data:photos); the photo tour only shows with 2+.");
+  await page.goto(`/trails/${withPhotos?.slug}`);
+  await tourButton(page).click();
+  await expect(trailMap(page)).toHaveAttribute("data-tour", "tour");
+}
+
+test("no photo tour on a trail without photos", async ({ page }) => {
+  await page.goto(fixtureUrl);
+  await expect(flyButton(page)).toBeVisible(); // the map has loaded
+  await expect(tourButton(page)).toHaveCount(0);
+});
+
+test("the photo tour steps through the photos along the route", async ({ page }) => {
+  await startTour(page);
+  const ordered = withPhotos ? alongRoute(withPhotos) : [];
+  const [first, second] = ordered;
+  if (!first || !second) throw new Error("needs 2 photos");
+  const n = ordered.length;
+  await expect(card(page).getByRole("img", { name: first.title, exact: true })).toBeVisible();
+  await expect(card(page).getByRole("heading", { name: first.title, exact: true })).toBeVisible();
+  await expect(card(page).getByRole("link", { name: first.author, exact: true })).toHaveAttribute("href", first.sourceUrl);
+  await expect(card(page)).toContainText(`Photo 1 of ${n}`);
+  await expect(status(page)).toHaveText(`Photo 1 of ${n}: ${first.title}.`);
+  await expect(card(page).getByRole("button", { name: "Previous photo", exact: true })).toBeDisabled();
+  await card(page).getByRole("button", { name: "Next photo", exact: true }).click();
+  await expect(card(page)).toContainText(`Photo 2 of ${n}`);
+  await expect(card(page).getByRole("heading", { name: second.title, exact: true })).toBeVisible();
+  await expect(status(page)).toHaveText(`Photo 2 of ${n}: ${second.title}.`);
+  await expect(card(page).getByRole("button", { name: "Previous photo", exact: true })).toBeEnabled();
+  await card(page).getByRole("button", { name: "Close photo tour", exact: true }).click();
+  await expect(trailMap(page)).toHaveAttribute("data-tour", "off");
+  await expect(card(page)).toHaveCount(0);
+  await expect(tourButton(page)).toBeFocused();
+});
+
+test("Escape closes the photo tour and returns focus", async ({ page }) => {
+  await startTour(page);
+  await page.keyboard.press("Escape");
+  await expect(trailMap(page)).toHaveAttribute("data-tour", "off");
+  await expect(tourButton(page)).toBeFocused();
+});
+
+test("the photo tour card has no serious accessibility violations", async ({ page }) => {
+  await startTour(page);
   const violations = (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations.filter(
     (v) => v.impact === "serious" || v.impact === "critical",
   );

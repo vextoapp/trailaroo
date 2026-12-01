@@ -81,7 +81,7 @@
   .tour-card .meta { margin: 0; }
   .tour-card .tour-nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .tour-card .tour-nav .btn { padding: 0 var(--space-4); }
-  .tour-card .tour-nav .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .tour-card .tour-nav .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
   .tour-card .tour-nav .count { font-size: var(--step--1); font-variant-numeric: tabular-nums; margin-right: auto; }
   @media (min-width: 480px) { .fly-bar, .tour-card { position: absolute; left: var(--space-3); right: var(--space-3); bottom: var(--space-6); } .map-wrap:has(.tour-card:not([hidden])) { gap: 0; } }
   .scrub-dot { fill: var(--focus); stroke: var(--map-route-casing); stroke-width: 4; }
@@ -770,7 +770,8 @@
   const showCredit = (i) => { heroCredit.innerHTML = window.Dir.credit(hero.querySelectorAll(".slides > img")[i].dataset.credit); };
   hero.addEventListener("slide", (e) => showCredit(e.detail));
   showCredit(0);
-  // Photo tour card (mock-up): 3 photos, starts on photo 2; Previous is disabled on the first, Next on the last.
+  // Photo tour card (mock-up): 3 photos, starts on photo 2; Previous is disabled on the first, Next on the last
+  // (aria-disabled, so a focused button keeps focus at the ends, like the app).
   const tour = [["gibraltar-roo", "Kangaroo beside the track"], ["tidbinbilla", "Tidbinbilla valley from the ranges"], ["namadgi-trail", "Dirt track through eucalypt forest"]];
   let tourAt = 1;
   const showTour = () => {
@@ -779,11 +780,11 @@
     document.getElementById("tour-title").textContent = title;
     document.getElementById("tour-credit").innerHTML = window.Dir.credit(id);
     document.getElementById("tour-count").textContent = `Photo ${tourAt + 1} of ${tour.length}`;
-    document.getElementById("tour-prev").disabled = tourAt === 0;
-    document.getElementById("tour-next").disabled = tourAt === tour.length - 1;
+    document.getElementById("tour-prev").setAttribute("aria-disabled", String(tourAt === 0));
+    document.getElementById("tour-next").setAttribute("aria-disabled", String(tourAt === tour.length - 1));
   };
-  document.getElementById("tour-prev").addEventListener("click", () => { tourAt--; showTour(); });
-  document.getElementById("tour-next").addEventListener("click", () => { tourAt++; showTour(); });
+  document.getElementById("tour-prev").addEventListener("click", () => { if (tourAt > 0) { tourAt--; showTour(); } });
+  document.getElementById("tour-next").addEventListener("click", () => { if (tourAt < tour.length - 1) { tourAt++; showTour(); } });
   showTour();
   // Play and Pause swap in the mock-up; the real app does it from the camera loop.
   document.querySelector(".fly-pause").addEventListener("click", () => { document.body.dataset.mapmode = "paused"; document.querySelectorAll('[data-set^="mapmode="]').forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === "mapmode=paused"))); });

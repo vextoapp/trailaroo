@@ -7,12 +7,14 @@ import maplibregl, { type ExpressionSpecification, type LayerSpecification, type
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useRouter } from "next/navigation";
 import { Protocol } from "pmtiles";
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type Ref, useEffect, useRef, useState } from "react";
 import type { BBox } from "@/lib/location";
 import { HIGHLIGHT_EVENT } from "@/lib/map-events";
 import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
 import { SCRUB_EVENT } from "./elevation-profile";
+import type { Photo } from "./home-photos";
+import { PhotoCredit } from "./photo-credit";
 import type { Flight, FlyState } from "./trail/flyover";
 
 // Basemap (Protomaps) and terrain (Mapterhorn) extracts for the region, on R2 behind the Cloudflare CDN
@@ -82,14 +84,17 @@ type Run<K> = { kind: K; line: Position[] };
 type OneTrail = {
   start: Position;
   pois: Poi[];
-  photos: { at: Position; title: string }[];
+  /** In route order (page.tsx), for the photo tour. */
+  photos: (Photo & { at: Position })[];
   colour: { steepness: Run<Steepness>[]; surface: Run<SurfaceKind>[] };
 };
 /** Flyover and photo tour labels, from the trail page's server catalogue like MapColourLabels. */
 export type TourLabels = {
   flyover: string; photoTour: string; play: string; pause: string; stop: string; progress: string; routeInWords: string; still: string;
   playing: string; paused: string; finished: string; photo: string; previous: string; next: string; close: string;
+  photoStatus: string; previousShort: string; nextShort: string; closeShort: string;
 };
+type FlyoverCode = typeof import("./trail/flyover");
 /** The trail map's fit padding: the colour switch is top left. */
 const ONE_PADDING = { top: 76, right: 40, bottom: 40, left: 40 };
 /** Labels from the trail page's server catalogue, so it stays out of this chunk. */
@@ -155,11 +160,14 @@ function oneSources(one: OneTrail): StyleSpecification["sources"] {
   return {
     start: { type: "geojson", data: pointFC(one.start) },
     pois: { type: "geojson", data: pointsFC(one.pois) },
-    photos: { type: "geojson", data: pointsFC(one.photos) },
+    // Each photo's index, so the photo tour can light up the one it shows.
+    photos: { type: "geojson", data: { type: "FeatureCollection", features: one.photos.map((p, i) => ({ type: "Feature", properties: { i }, geometry: { type: "Point", coordinates: p.at } })) } },
     "colour-steepness": { type: "geojson", data: runsFC(one.colour.steepness) },
     "colour-surface": { type: "geojson", data: runsFC(one.colour.surface) },
   };
 }
+
+const photoAt = (i: number | null): ExpressionSpecification => ["==", ["get", "i"], i ?? -1];
 
 function oneLayers(colour: RouteColour): LayerSpecification[] {
   const width: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 9, 2, 15, 5];
@@ -173,6 +181,8 @@ function oneLayers(colour: RouteColour): LayerSpecification[] {
     { id: "trail-pois", type: "circle", source: "pois", paint: { "circle-radius": ["match", ["get", "kind"], iconKinds, 12, 7], "circle-color": byKind(POI_COLOUR), "circle-stroke-width": 2, "circle-stroke-color": cssVar("--map-route-casing") } },
     { id: "trail-poi-icons", type: "symbol", source: "pois", filter: ["in", ["get", "kind"], ["literal", iconKinds]], layout: { "icon-image": matchKind(Object.entries(POI_ICON), ""), "icon-allow-overlap": true } },
     { id: "trail-photos", type: "circle", source: "photos", paint: { "circle-radius": 7, "circle-color": cssVar("--wattle"), "circle-stroke-width": 2, "circle-stroke-color": cssVar("--map-route-casing") } },
+    // The photo the tour shows (filter set in TrailMap; none until it starts).
+    { id: "trail-photo-hl", type: "circle", source: "photos", filter: photoAt(null), paint: { "circle-radius": 10, "circle-color": cssVar("--wattle"), "circle-stroke-width": 4, "circle-stroke-color": cssVar("--focus") } },
   ];
 }
 
@@ -259,12 +269,26 @@ export default function TrailMap(props: Props) {
   const flight = useRef<Flight>(null);
   const flyButton = useRef<HTMLButtonElement>(null);
   const flyBar = useRef<HTMLDivElement>(null);
-  const refocus = useRef(false);
+  // Trail page: the photo tour (same lazy code). `tour` holds it while open; `tourAt` is the photo shown.
+  const [tourAt, setTourAt] = useState<number | null>(null);
+  const tour = useRef<{ code: FlyoverCode; still: boolean }>(null);
+  const tourButton = useRef<HTMLButtonElement>(null);
+  const tourCard = useRef<HTMLElement>(null);
+  /** The mode button that gets focus back when its mode ends by Stop, Close or Escape. */
+  const refocus = useRef<"fly" | "tour" | null>(null);
   const endFly = (focus = false) => {
     flight.current?.stop();
     flight.current = null;
-    refocus.current = focus;
+    if (focus) refocus.current = "fly";
     setFly(null);
+  };
+  const endTour = (focus = false) => {
+    const map = mapRef.current;
+    const p = latest.current;
+    if (tour.current && map && p.mode === "one") tour.current.code.restore(map, p.bbox, ONE_PADDING, tour.current.still);
+    tour.current = null;
+    if (focus) refocus.current = "tour";
+    setTourAt(null);
   };
 
   // Re-create the map when the connection comes back (if it couldn't load). Offline, the flyover stops and its button
@@ -273,7 +297,7 @@ export default function TrailMap(props: Props) {
   useEffect(() => {
     setOnline(navigator.onLine);
     const back = () => { setOffline(false); setOnline(true); };
-    const gone = () => { setOnline(false); endFly(); };
+    const gone = () => { setOnline(false); endFly(); endTour(); };
     window.addEventListener("online", back);
     window.addEventListener("offline", gone);
     return () => {
@@ -391,11 +415,13 @@ export default function TrailMap(props: Props) {
     if (all) window.addEventListener(HIGHLIGHT_EVENT, onHighlight);
     const onTheme = () => {
       endFly(); // the new style has no terrain; stop cleanly first
+      endTour();
       map.setStyle(buildStyle(data, pointFC(scrubAt), all ? explore.current : undefined, one()));
     };
     window.addEventListener("themechange", onTheme);
     return () => {
       endFly();
+      endTour();
       window.removeEventListener("themechange", onTheme);
       window.removeEventListener(SCRUB_EVENT, onScrub);
       window.removeEventListener(HIGHLIGHT_EVENT, onHighlight);
@@ -411,27 +437,37 @@ export default function TrailMap(props: Props) {
     if (mapRef.current) showColour(mapRef.current, colour);
   }, [colour]);
 
-  // Flyover: Escape stops it. Focus goes into the bar when it starts, and back to "3D flyover" after
-  // Stop or Escape.
-  const flying = fly !== null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: endFly only touches refs and a state setter
+  // Flyover and photo tour: Escape ends either. Focus goes into the bar or card when one starts, and back to the
+  // button that started it after Stop, Close or Escape.
+  const active = fly ? "fly" : tourAt !== null ? "tour" : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: endFly and endTour only touch refs, the map and state setters
   useEffect(() => {
-    if (!flying) {
-      if (refocus.current) flyButton.current?.focus();
-      refocus.current = false;
+    if (!active) {
+      if (refocus.current) (refocus.current === "fly" ? flyButton : tourButton).current?.focus();
+      refocus.current = null;
       return;
     }
-    flyBar.current?.querySelector("button")?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") endFly(true); };
+    (active === "fly" ? flyBar : tourCard).current?.querySelector<HTMLButtonElement>('button:not([aria-disabled="true"])')?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") (active === "fly" ? endFly : endTour)(true); };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [flying]);
+  }, [active]);
+
+  // Photo tour: move to the photo shown and light up its pin (none when the tour is closed).
+  useEffect(() => {
+    const map = mapRef.current;
+    const p = latest.current;
+    if (!map || p.mode !== "one") return;
+    if (map.getLayer("trail-photo-hl")) map.setFilter("trail-photo-hl", photoAt(tourAt));
+    const photo = tourAt === null ? undefined : p.photos[tourAt];
+    if (photo && tour.current) tour.current.code.showPhoto(map, photo.at, tour.current.still);
+  }, [tourAt]);
 
   const startFly = async () => {
     const map = mapRef.current;
     if (!map || props.mode !== "one") return;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches; // read now, as the person taps
-    let startFlyover: typeof import("./trail/flyover").startFlyover;
+    let startFlyover: FlyoverCode["startFlyover"];
     try {
       ({ startFlyover } = await import("./trail/flyover"));
     } catch (error) {
@@ -439,7 +475,25 @@ export default function TrailMap(props: Props) {
       return;
     }
     if (flight.current || mapRef.current !== map) return;
+    endTour(); // one mode at a time
     flight.current = startFlyover(map, { lines: props.lines, bbox: props.bbox, lengthM: props.lengthM, still, padding: ONE_PADDING, onState: setFly });
+  };
+
+  const startTour = async () => {
+    const map = mapRef.current;
+    if (!map || props.mode !== "one") return;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches; // read now, as the person taps
+    let code: FlyoverCode;
+    try {
+      code = await import("./trail/flyover");
+    } catch (error) {
+      console.error("photo tour", error); // as for the flyover: the button stays
+      return;
+    }
+    if (tour.current || mapRef.current !== map) return;
+    endFly(); // one mode at a time
+    tour.current = { code, still };
+    setTourAt(0);
   };
 
   /** "Route in words" in the flyover bar opens the text version under the map and moves focus to it. */
@@ -450,6 +504,10 @@ export default function TrailMap(props: Props) {
     words.open = true;
     words.querySelector("summary")?.focus();
   };
+
+  const canFly = props.mode === "one" && props.lines.some((l) => l.length >= 2);
+  const canTour = props.mode === "one" && props.photos.length >= 2;
+  const shown = props.mode === "one" && tourAt !== null ? props.photos[tourAt] : undefined;
 
   // Explore: the map shows exactly the trails the list shows.
   const trails = props.mode === "all" ? props.trails : undefined;
@@ -485,12 +543,13 @@ export default function TrailMap(props: Props) {
         ref={el}
         className="map-canvas"
         aria-label={props.label}
-        {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-arrows": "on", "data-tour": fly?.mode ?? "off" })}
+        {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-arrows": "on", "data-tour": fly?.mode ?? (tourAt === null ? "off" : "tour") })}
       />
-      {props.mode === "one" && !offline && !fly && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} />}
-      {props.mode === "one" && ready && !offline && online && !fly && props.lines.some((l) => l.length >= 2) && (
+      {props.mode === "one" && !offline && !active && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} />}
+      {props.mode === "one" && ready && !offline && online && !active && (canFly || canTour) && (
         <div className="map-modes">
-          <button ref={flyButton} type="button" className="btn" onClick={startFly}>{props.tourLabels.flyover}</button>
+          {canFly && <button ref={flyButton} type="button" className="btn" onClick={startFly}>{props.tourLabels.flyover}</button>}
+          {canTour && <button ref={tourButton} type="button" className="btn" onClick={startTour}>{props.tourLabels.photoTour}</button>}
         </div>
       )}
       {props.mode === "one" && fly && (
@@ -510,8 +569,13 @@ export default function TrailMap(props: Props) {
           {fly.mode === "still" && <p className="note">{props.tourLabels.still}</p>}
         </div>
       )}
+      {props.mode === "one" && shown && tourAt !== null && (
+        <PhotoCard ref={tourCard} photo={shown} at={tourAt} total={props.photos.length} labels={props.tourLabels} onStep={setTourAt} onClose={() => endTour(true)} />
+      )}
       {props.mode === "one" && (
-        <p role="status" className="visually-hidden">{fly ? props.tourLabels[fly.mode] : ""}</p>
+        <p role="status" className="visually-hidden">
+          {fly ? props.tourLabels[fly.mode] : shown && tourAt !== null ? fill(props.tourLabels.photoStatus, { n: tourAt + 1, total: props.photos.length, title: shown.alt }) : ""}
+        </p>
       )}
       {props.mode === "all" && !offline && props.trails.some((x) => x.closed) && (
         <ul className="map-legend-ex" aria-label={props.closedKey[0]}>
@@ -528,6 +592,35 @@ export default function TrailMap(props: Props) {
       )}
       {!ready && <p className="map-status" aria-hidden={!offline}>{t(offline ? "map.offline" : "map.loading")}</p>}
     </>
+  );
+}
+
+/** Fills `{name}` placeholders in a label from the page's catalogue. */
+const fill = (label: string, values: Record<string, string | number>) => label.replace(/\{(\w+)\}/g, (m, k: string) => String(values[k] ?? m));
+
+/**
+ * The photo tour's card, beside the canvas: the photo with its title and credit (the tour's text version), and the
+ * steps. Previous and Next stay focusable at the ends (aria-disabled), like the photo carousel, so focus isn't lost.
+ */
+function PhotoCard({ ref, photo, at, total, labels, onStep, onClose }: {
+  ref: Ref<HTMLElement>; photo: Photo; at: number; total: number; labels: TourLabels; onStep: (i: number) => void; onClose: () => void;
+}) {
+  const step = (by: number) => { const i = at + by; if (i >= 0 && i < total) onStep(i); };
+  return (
+    <section ref={ref} className="tour-card" aria-label={labels.photoTour}>
+      {/* biome-ignore lint/performance/noImgElement: photos are pre-sized on our CDN, as in the photo carousel */}
+      <img src={photo.src} alt={photo.alt} width={1000} height={667} loading="eager" decoding="async" />
+      <div>
+        <h3>{photo.alt}</h3>
+        <p className="meta"><PhotoCredit photo={photo} /></p>
+      </div>
+      <div className="tour-nav">
+        <span className="count">{fill(labels.photo, { n: at + 1, total })}</span>
+        <button type="button" className="btn" aria-label={labels.previous} aria-disabled={at === 0} onClick={() => step(-1)}>{labels.previousShort}</button>
+        <button type="button" className="btn" aria-label={labels.next} aria-disabled={at === total - 1} onClick={() => step(1)}>{labels.nextShort}</button>
+        <button type="button" className="btn" aria-label={labels.close} onClick={onClose}>{labels.closeShort}</button>
+      </div>
+    </section>
   );
 }
 
