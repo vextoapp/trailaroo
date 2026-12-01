@@ -25,8 +25,9 @@ Someone who has never seen or heard of Trailaroo and has not worked on it. Not a
 1. Hand over the phone on the home page. Say: "Open a trail near you." Say "go" and start the timer.
 2. Stop the timer when a trail page is open.
 3. Do not touch the phone. No hints.
+4. Check the trail is near them: it starts within about an hour's travel of where they are (your judgement). If unsure, ask "Is that near you?"
 
-**Pass:** a trail page is open in under 30 seconds.
+**Pass:** a trail page is open in under 30 seconds, and the trail is near them.
 
 ## Three questions afterwards
 1. What confused you?
@@ -44,4 +45,4 @@ Someone who has never seen or heard of Trailaroo and has not worked on it. Not a
 - No audio, video or screen recordings unless they say yes first. If they say no, take notes only.
 
 ## Pass for the SPEC
-All 5 people pass both tasks. If anyone doesn't, write what tripped them up on the results sheet and fix it first. Then run the test again with new people and tick the SPEC check only when all 5 pass.
+"Say what it is" is judged from the 5-second look (Task A); "within 30 seconds" is the time to open a trail near them (Task B). All 5 people pass both tasks. If anyone doesn't, write what tripped them up on the results sheet and fix it first. Then run the test again with new people and tick the SPEC check only when all 5 pass.
