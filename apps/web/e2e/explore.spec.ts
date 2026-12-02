@@ -76,6 +76,8 @@ test("Home's search bar fits on a phone", async ({ page }) => {
 test("Length chips filter trails; someone browsing Explore isn't shown the intro strip", async ({ page }) => {
   await page.goto("/explore?len=long");
   const heading = page.locator("#count");
+  // The page reads ?len=long after it loads: until then the count is every trail.
+  await expect(page.getByRole("button", { name: "Any length" })).toHaveAttribute("aria-pressed", "false");
   await expect(heading).toHaveText(/^\d+ trails?$/);
   const long = Number((await heading.textContent())?.match(/\d+/)?.[0]);
   await page.getByRole("button", { name: "Any length" }).click();
@@ -333,10 +335,18 @@ test("Explore works when device storage is blocked", async ({ page }) => {
 
 const searchBox = (page: Page) => page.getByRole("searchbox", { name: "Trails across the ACT and NSW" });
 const panel = (page: Page) => page.getByRole("region", { name: "Search suggestions" });
+/** Typing before React hydrates sets the box but opens no suggestions, so retry the first search after a page load until they show. */
+async function search(page: Page, text: string) {
+  await expect(async () => {
+    await searchBox(page).fill("");
+    await searchBox(page).fill(text);
+    await expect(panel(page)).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+}
 
 test("Search groups trails and places, and copes with a typo", async ({ page }) => {
   await page.goto("/explore");
-  await searchBox(page).fill("tidbin");
+  await search(page, "tidbin");
   await expect(panel(page).getByRole("heading", { name: "Trails" })).toBeVisible();
   await expect(panel(page).getByRole("heading", { name: "Parks" })).toBeVisible();
   await expect(panel(page).getByRole("button", { name: /^Tidbinbilla Nature Reserve/ })).toBeVisible();
@@ -350,7 +360,7 @@ test("Search groups trails and places, and copes with a typo", async ({ page }) 
 
 test("Picking a park moves the location and is kept in recent searches", async ({ page }) => {
   await page.goto("/explore");
-  await searchBox(page).fill("namadgi");
+  await search(page, "namadgi");
   await panel(page).getByRole("button", { name: /^Namadgi National Park/ }).click();
   await expect(searchBox(page)).toHaveValue("");
   await expect(page.locator(".where")).toContainText("Near Namadgi National Park");
@@ -384,7 +394,7 @@ test("Last viewed skips trails that no longer exist", async ({ page }) => {
 
 test("Search results are reachable by keyboard and Escape closes them", async ({ page }) => {
   await page.goto("/explore");
-  await searchBox(page).fill("tidbin");
+  await search(page, "tidbin");
   await expect(panel(page).getByRole("link").first()).toBeVisible();
   for (let i = 0; i < 4 && !(await panel(page).getByRole("link").first().evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
   await expect(panel(page).getByRole("link").first()).toBeFocused();
@@ -395,7 +405,7 @@ test("Search results are reachable by keyboard and Escape closes them", async ({
 
 test("Closing search suggestions with the Close button hands focus back to the box", async ({ page }) => {
   await page.goto("/explore");
-  await searchBox(page).fill("tidbin");
+  await search(page, "tidbin");
   await panel(page).getByRole("button", { name: "Close search suggestions" }).focus();
   await page.keyboard.press("Enter");
   await expect(panel(page)).toBeHidden();
@@ -406,7 +416,7 @@ test("Search runs on the device: typing only loads our own place list", async ({
   await page.goto("/explore");
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
-  await searchBox(page).fill("katoomba");
+  await search(page, "katoomba");
   await expect(panel(page).getByRole("button", { name: /^Katoomba Town or suburb/ })).toBeVisible();
   const ours = (u: URL) => u.hostname === "localhost" || u.hostname === "tiles.trailaroo.com"; // the map's tiles, on desktop
   expect(requests.map((u) => new URL(u)).filter((u) => u.protocol.startsWith("http") && !ours(u))).toEqual([]);
