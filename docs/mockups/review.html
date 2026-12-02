@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Write a review mock-up</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockups.css">
+<script src="mockups.js"></script>
+<style>
+  .stars { display: inline-flex; color: var(--diff-moderate); }
+  .stars svg { width: 15px; height: 15px; }
+  details.more summary { cursor: pointer; font-weight: 650; min-height: var(--tap); display: flex; align-items: center; }
+  .review-mini { display: grid; gap: var(--space-2); padding: var(--space-4); }
+</style>
+</head>
+<body data-screen="explore">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main"></nav>
+<main id="main" class="main">
+  <div class="page-head"><h1>Write a review</h1></div>
+  <p class="meta" style="max-width: 60ch; margin-bottom: var(--space-5)">One sheet, opened from the trail page. Only the stars are needed; photos upload while you type. Target: posted in under 30 seconds.</p>
+
+  <div class="demos">
+    <div>
+      <p class="demo-label">The sheet</p>
+      <form class="sheet-demo" aria-labelledby="wr-title" onsubmit="return false">
+        <div class="sheet-head"><h2 id="wr-title">Review Gibraltar Peak</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-body">
+          <fieldset class="field"><legend>Your rating</legend>
+            <div class="star-input">
+              <input type="radio" name="stars" id="s1" value="1"><label for="s1" class="on"><svg aria-hidden="true"><use href="icons.svg#i-star"/></svg><span class="visually-hidden">1 star</span></label>
+              <input type="radio" name="stars" id="s2" value="2"><label for="s2" class="on"><svg aria-hidden="true"><use href="icons.svg#i-star"/></svg><span class="visually-hidden">2 stars</span></label>
+              <input type="radio" name="stars" id="s3" value="3"><label for="s3" class="on"><svg aria-hidden="true"><use href="icons.svg#i-star"/></svg><span class="visually-hidden">3 stars</span></label>
+              <input type="radio" name="stars" id="s4" value="4" checked><label for="s4" class="on"><svg aria-hidden="true"><use href="icons.svg#i-star"/></svg><span class="visually-hidden">4 stars</span></label>
+              <input type="radio" name="stars" id="s5" value="5"><label for="s5"><svg aria-hidden="true"><use href="icons.svg#i-star"/></svg><span class="visually-hidden">5 stars</span></label>
+            </div>
+          </fieldset>
+          <label class="field" for="wr-body"><span>What was it like? <span class="meta">(optional)</span></span>
+            <textarea id="wr-body" placeholder="Views, mud, kangaroos, how busy it was…">Great views from the top. Muddy on the last climb after the rain.</textarea></label>
+          <div class="field"><span>Photos <span class="meta">(optional, up to 5)</span></span>
+            <div class="photo-picks">
+              <div class="photo-pick"><img src="photos/gibraltar-roo.jpg" alt="A kangaroo on the grass near the trailhead"></div>
+              <div class="photo-pick"><img src="photos/namadgi-trail.jpg" alt="Granite path climbing through snow gums"><span class="progress" style="width: 60%" aria-label="Uploading, 60%"></span></div>
+              <button type="button" class="photo-add"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-camera"/></svg>Add</button>
+            </div>
+            <p class="hint">Location and camera details are removed before anyone else sees your photos.</p>
+          </div>
+          <div class="field"><span>Tags <span class="meta">(optional)</span></span>
+            <div class="chips wrap">
+              <button type="button" class="chip" aria-pressed="true">Muddy</button><button type="button" class="chip" aria-pressed="true">Views</button><button type="button" class="chip" aria-pressed="false">Wildlife</button><button type="button" class="chip" aria-pressed="false">Wildflowers</button><button type="button" class="chip" aria-pressed="false">Busy</button><button type="button" class="chip" aria-pressed="false">Shady</button>
+            </div>
+          </div>
+          <details class="more"><summary>More details: date, difficulty, parking</summary>
+            <div style="display: grid; gap: var(--space-4); margin-top: var(--space-2)">
+              <label class="field" for="wr-date"><span>Hiked on</span><input id="wr-date" type="date" value="2026-12-02"></label>
+              <fieldset class="field"><legend>Felt</legend><div class="chips wrap"><button type="button" class="chip" aria-pressed="false">Easy</button><button type="button" class="chip" aria-pressed="true">Moderate</button><button type="button" class="chip" aria-pressed="false">Hard</button></div></fieldset>
+              <fieldset class="field"><legend>Parking</legend><div class="chips wrap"><button type="button" class="chip" aria-pressed="true">Plenty</button><button type="button" class="chip" aria-pressed="false">Filled up</button><button type="button" class="chip" aria-pressed="false">None</button></div></fieldset>
+            </div>
+          </details>
+        </div>
+        <div class="sheet-foot"><button type="submit" class="btn btn-primary">Post review</button></div>
+      </form>
+    </div>
+
+    <div style="display: grid; gap: var(--space-6)">
+      <div>
+        <p class="demo-label">Photo details, opened by tapping a photo</p>
+        <section class="sheet-demo" aria-labelledby="ph-title">
+          <div class="sheet-head"><h2 id="ph-title">Photo details</h2></div>
+          <div class="sheet-body">
+            <img src="photos/gibraltar-roo.jpg" alt="" style="border-radius: var(--radius-s); max-height: 180px; width: 100%; object-fit: cover">
+            <label class="field" for="ph-alt"><span>Describe the photo for people who can't see it</span>
+              <input id="ph-alt" type="text" value="A kangaroo on the grass near the trailhead" aria-describedby="ph-alt-hint"></label>
+            <p id="ph-alt-hint" class="hint">Suggested by AI. Check it and change anything that's wrong.</p>
+            <fieldset class="field"><legend>Licence</legend>
+              <div class="chips wrap"><button type="button" class="chip" aria-pressed="true">CC BY-SA (share alike)</button><button type="button" class="chip" aria-pressed="false">CC BY</button></div>
+              <p class="hint">Others can reuse it with credit to you. <a href="#">What this means</a></p>
+            </fieldset>
+            <label class="row" for="ph-pin" style="padding: 0"><span class="grow"><strong>Pin to the trail</strong><span class="meta">Keeps where it was taken, so it shows on the trail map. Off: the location is removed.</span></span><input id="ph-pin" class="switch" type="checkbox" role="switch"></label>
+          </div>
+        </section>
+      </div>
+
+      <div>
+        <p class="demo-label">Straight after posting, on the trail page</p>
+        <article class="card review-mini" aria-label="Your review">
+          <p class="status-line" data-state="pending" role="status"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Waiting for a moderator. New members' first 3 reviews are checked by a person.</p>
+          <p class="stars" aria-label="4 stars"><svg aria-hidden="true"><use href="icons.svg#i-star"/></svg><svg aria-hidden="true"><use href="icons.svg#i-star"/></svg><svg aria-hidden="true"><use href="icons.svg#i-star"/></svg><svg aria-hidden="true"><use href="icons.svg#i-star"/></svg></p>
+          <p>Great views from the top. Muddy on the last climb after the rain.</p>
+          <p class="meta">Only you can see it until then.</p>
+        </article>
+        <article class="card review-mini" aria-label="Your review, offline" style="margin-top: var(--space-3)">
+          <p class="status-line" data-state="pending" role="status"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-cloud-off"/></svg>Saved on this phone. Sends when you're back online.</p>
+        </article>
+        <article class="card review-mini" aria-label="Your review, posted" style="margin-top: var(--space-3)">
+          <p class="status-line" data-state="live" role="status"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Posted. Thanks for helping other hikers.</p>
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <section class="section" aria-labelledby="filters-h">
+    <h2 id="filters-h">Review search and filters (trail page, under the summary)</h2>
+    <label class="search"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-search"/></svg><span class="visually-hidden">Search reviews</span><input type="search" name="review-q" autocomplete="off" value="mud"></label>
+    <div class="chips" style="margin-top: var(--space-2)" role="group" aria-label="Filter reviews">
+      <button type="button" class="chip" aria-pressed="true">Newest</button><button type="button" class="chip" aria-pressed="false">Highest rated</button><button type="button" class="chip" aria-pressed="false">Lowest rated</button><button type="button" class="chip" aria-pressed="true">With photos</button><button type="button" class="chip" aria-pressed="false">5 stars</button><button type="button" class="chip" aria-pressed="false">1–2 stars</button>
+    </div>
+    <p class="meta" role="status" style="margin-top: var(--space-3)">3 reviews mention “mud”, with photos.</p>
+    <p class="actions" style="margin-top: var(--space-2)"><button type="button" class="btn btn-quiet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-flag"/></svg>Report this review</button></p>
+  </section>
+  <p class="sample-note">Sample data. Photos from Wikimedia Commons, credited on the trail page mock-up.</p>
+</main>
+</body>
+</html>

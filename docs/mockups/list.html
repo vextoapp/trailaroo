@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>List mock-up</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockups.css">
+<script src="mockups.js"></script>
+<style>
+  .list-hero { display: grid; gap: var(--space-2); max-width: 64ch; }
+  .vis { display: inline-flex; align-items: center; gap: 4px; font-size: var(--step--1); color: var(--text-muted); }
+  .vis svg { width: 14px; height: 14px; }
+  .check-row input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+</style>
+</head>
+<body data-screen="saved">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main"></nav>
+<main id="main" class="main">
+  <div class="list-hero">
+    <p><a href="saved.html">Saved</a></p>
+    <h1>Winter in the Brindabellas</h1>
+    <p>Trails that stay walkable in July, mostly under 800 m so the snow doesn't close them.</p>
+    <p class="meta">11 trails · by Alex Chen · <span class="vis"><svg aria-hidden="true"><use href="icons.svg#i-share"/></svg>Anyone with the link</span></p>
+    <div class="actions"><button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-share"/></svg>Copy link</button><button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-edit"/></svg>Edit list</button><button type="button" class="btn btn-quiet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-map"/></svg>Show on map</button></div>
+  </div>
+
+  <section class="section" aria-label="Trails in this list">
+    <div class="card-grid" id="list-cards"></div>
+  </section>
+
+  <div class="demos section">
+    <div>
+      <p class="demo-label">Save, from a card or the trail page</p>
+      <section class="sheet-demo" aria-labelledby="sv-title">
+        <div class="sheet-head"><h2 id="sv-title">Saved to Favourites</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-body">
+          <fieldset class="field"><legend>Also add Gibraltar Peak to</legend>
+            <ul class="rows">
+              <li><label class="row check-row"><input type="checkbox" checked><span class="grow"><strong>Favourites</strong><span class="meta">12 trails · Private</span></span></label></li>
+              <li><label class="row check-row"><input type="checkbox"><span class="grow"><strong>Summits before 40</strong><span class="meta">9 trails · Private</span></span></label></li>
+              <li><label class="row check-row"><input type="checkbox"><span class="grow"><strong>Winter in the Brindabellas</strong><span class="meta">11 trails · Anyone with the link</span></span></label></li>
+            </ul>
+          </fieldset>
+          <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-plus"/></svg>New list</button>
+        </div>
+        <div class="sheet-foot"><button type="button" class="btn btn-primary">Done</button></div>
+      </section>
+    </div>
+
+    <div>
+      <p class="demo-label">New list or Edit list</p>
+      <form class="sheet-demo" aria-labelledby="nl-title" onsubmit="return false">
+        <div class="sheet-head"><h2 id="nl-title">New list</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-body">
+          <label class="field" for="nl-name"><span>Name</span><input id="nl-name" type="text" value="Winter in the Brindabellas"></label>
+          <label class="field" for="nl-desc"><span>Description <span class="meta">(optional)</span></span><textarea id="nl-desc">Trails that stay walkable in July.</textarea></label>
+          <fieldset class="field"><legend>Who can see it</legend>
+            <ul class="rows">
+              <li><label class="row"><input type="radio" name="vis" checked><span class="grow"><strong>Only me</strong></span></label></li>
+              <li><label class="row"><input type="radio" name="vis"><span class="grow"><strong>Anyone with the link</strong><span class="meta">Not listed on your profile</span></span></label></li>
+              <li><label class="row"><input type="radio" name="vis"><span class="grow"><strong>Public</strong><span class="meta">On your profile, and anyone can find it</span></span></label></li>
+            </ul>
+          </fieldset>
+          <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-camera"/></svg>Choose a cover photo</button>
+        </div>
+        <div class="sheet-foot"><button type="submit" class="btn btn-primary">Create list</button></div>
+      </form>
+    </div>
+  </div>
+  <p class="sample-note">Sample data. Trail maps © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors.</p>
+</main>
+<script src="data.js"></script>
+<script src="trail-helpers.js"></script>
+<script>
+  document.getElementById("list-cards").innerHTML = ["Square Rock Lookout", "Bradleys Creek Walk", "Devils Gap Loop"].map((n) => {
+    const t = window.Dir.byName(n);
+    return `<article class="pcard"><div class="cover drawn">${window.Dir.route(t)}</div><div><h3><a class="title-link" href="trail.html">${t.name}</a></h3><p class="meta num">${window.Dir.km(t)} · ${t.up} m climb</p></div></article>`;
+  }).join("");
+</script>
+</body>
+</html>
