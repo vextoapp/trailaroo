@@ -1,4 +1,5 @@
 import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, trailFacts, windowGrades } from "@trailaroo/core";
+import { FORMER_MEMBER } from "@trailaroo/core/api";
 import placesData from "@trailaroo/core/data/places.json";
 import { tourOrder } from "@trailaroo/core/flyover";
 import { placeFileSchema } from "@trailaroo/core/places";
@@ -252,7 +253,7 @@ export default async function TrailPage({ params }: Params) {
                 {/* A community description replaces the one generated from map data (SPEC > AI features, used carefully). */}
                 <p style={{ whiteSpace: "pre-line" }}>{trail.description}</p>
                 <p className="byline">
-                  {tt("trail.bylineCommunity", { names: trail.descriptionBy.join(", ") })} <a href="#suggest-edit">{tt("trail.suggestEdit")}</a> · <a href="#report-description">{tt("trail.reportDescription")}</a>
+                  {tt("trail.bylineCommunity", { names: trail.descriptionBy.map((n) => (n === FORMER_MEMBER ? tt("trail.formerMember") : n)).join(", ") })} <a href="#suggest-edit">{tt("trail.suggestEdit")}</a> · <a href="#report-description">{tt("trail.reportDescription")}</a>
                 </p>
               </>
             ) : (
