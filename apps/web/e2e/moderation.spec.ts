@@ -3,8 +3,9 @@ import { expect, type Page, test } from "@playwright/test";
 import { v7 as uuidv7 } from "uuid";
 import { staffFor } from "../playwright.config";
 import { newEmail, signInByEmail } from "./auth";
-import { FIXTURE_SLUG } from "./fixtures";
 
+/** A trail no other spec reviews: this review ends up live at 3 stars, which would change other specs' ratings. */
+const SLUG = "narrow-neck-2522352";
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
 /** Posts a review the way the outbox does (same origin, with an Idempotency-Key). */
@@ -14,7 +15,7 @@ async function postReview(page: Page, body: string) {
       const res = await fetch(`/v1/trails/${slug}/reviews`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": key }, body: JSON.stringify({ rating: 3, body, hikedOn: "2026-05-02" }) });
       return res.status;
     },
-    { slug: FIXTURE_SLUG, body, key: uuidv7() },
+    { slug: SLUG, body, key: uuidv7() },
   );
   expect(status).toBe(201);
 }
