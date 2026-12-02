@@ -140,6 +140,11 @@ describe("choosePublisher", () => {
 
 describe("r2Publisher", () => {
   afterEach(() => vi.unstubAllGlobals());
+  it("names R2's error code when a request is refused", async () => {
+    vi.stubGlobal("fetch", async () => new Response("<Error><Code>SignatureDoesNotMatch</Code><Message>x</Message></Error>", { status: 403 }));
+    const r2 = r2Publisher({ R2_ACCOUNT_ID: "acc", R2_ACCESS_KEY_ID: "key", R2_SECRET_ACCESS_KEY: "secret", R2_BUCKET: "bucket" }, vi.fn());
+    await expect(r2.read()).rejects.toThrow("R2 read failed: HTTP 403 (SignatureDoesNotMatch)");
+  });
   it("gives up on a request that hangs", async () => {
     // A request that never answers: it only ends when the signal passed to fetch aborts.
     vi.stubGlobal("fetch", (_req: Request, init?: RequestInit) =>

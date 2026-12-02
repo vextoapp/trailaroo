@@ -340,3 +340,13 @@ test("the weather panel has no serious accessibility violations", async ({ page 
   await expect(weather(page).getByRole("table")).toBeVisible();
   expect(await seriousViolations(page)).toEqual([]);
 });
+
+test("no sideways scroll on a 320px phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  for (const url of [fixtureUrl, "/explore"]) {
+    await page.goto(url);
+    await expect(page.getByRole("link", { name: "Trailaroo" })).toBeVisible();
+    const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+    expect(scroll, url).toBeLessThanOrEqual(client);
+  }
+});
