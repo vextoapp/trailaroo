@@ -56,7 +56,7 @@ export const trailVersions = pgTable("trail_versions", {
 
 export * from "./auth-schema";
 export * from "./community-schema";
+export * from "./conditions-schema";
 export * from "./lists-schema";
 export * from "./ops-schema";
 export * from "./photos-schema";
-export * from "./conditions-schema";

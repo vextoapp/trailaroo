@@ -1,6 +1,6 @@
 // Server only: trails come from the API (Postgres), revalidated every 5 minutes (SPEC > M3 Community).
 import { distanceM, HOME_AREA, type Position } from "@trailaroo/core";
-import { type ApiReviewList, type ApiTrail, apiReviewListSchema, apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
+import { type ApiCondition, type ApiReviewList, type ApiTrail, apiConditionListSchema, apiReviewListSchema, apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
 
 export type { ApiTrail } from "@trailaroo/core/api";
 
@@ -38,5 +38,15 @@ export async function getReviews(slug: string): Promise<ApiReviewList> {
     return res.ok ? apiReviewListSchema.parse(await res.json()) : empty;
   } catch {
     return empty;
+  }
+}
+
+/** A trail's current community reports, for the server-rendered page; empty if the API can't be read. */
+export async function getConditions(slug: string): Promise<ApiCondition[]> {
+  try {
+    const res = await fetch(`${apiUrl()}/v1/trails/${encodeURIComponent(slug)}/conditions`, { next: { revalidate: 60, tags: [`conditions:${slug}`] } });
+    return res.ok ? apiConditionListSchema.parse(await res.json()) : [];
+  } catch {
+    return [];
   }
 }

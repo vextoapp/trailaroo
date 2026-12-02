@@ -19,6 +19,7 @@ import { Rating } from "@/components/rating";
 import { RememberViewed } from "@/components/remember-viewed";
 import { SaveButton } from "@/components/save-button";
 import { ShareButton } from "@/components/share-button";
+import { Conditions } from "@/components/trail/conditions";
 import { LazySafety } from "@/components/trail/lazy-safety";
 import { LazyWeather } from "@/components/trail/lazy-weather";
 import { RelatedTrails } from "@/components/trail/related";
@@ -29,7 +30,7 @@ import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { OFFICIAL } from "@/lib/alerts";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
-import { getReviews, getTrail, listTrails } from "@/lib/trails";
+import { getConditions, getReviews, getTrail, listTrails } from "@/lib/trails";
 
 /** Screen-reader cue for a link that opens a new tab. */
 const NewTab = () => <span className="visually-hidden"> {tt("trail.newTab")}</span>;
@@ -127,7 +128,8 @@ const dateFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month:
 export default async function TrailPage({ params }: Params) {
   const trail = await getTrail((await params).slug);
   if (!trail) notFound();
-  const [{ importedAt, trails }, reviews] = await Promise.all([listTrails(), getReviews(trail.slug)]);
+  const [{ importedAt, trails }, reviews, reports] = await Promise.all([listTrails(), getReviews(trail.slug), getConditions(trail.slug)]);
+  const waterPoints = (trail.pois ?? []).filter((p) => p.kind === "water").map((p) => ({ osm: p.osm, name: p.name }));
   const [lon, lat] = trail.start;
   const directions = (mode: "driving" | "transit" | "walking") => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
   const osmUrl = `https://www.openstreetmap.org/relation/${trail.osmId}`;
@@ -206,6 +208,7 @@ export default async function TrailPage({ params }: Params) {
             <a className="btn" href={editUrl}><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
           </div>
           <Safety trail={trail} />
+          <Conditions slug={trail.slug} trailName={trail.name} reports={reports} waterPoints={waterPoints} now={Date.now()} />
           <div style={{ margin: "var(--space-6) 0" }}><PreviewBanner /></div>
           <section aria-labelledby="route-h" style={{ marginBottom: "var(--space-7)" }}>
             <h2 id="route-h">{t("trail.route")}</h2>

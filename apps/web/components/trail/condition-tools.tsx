@@ -1,0 +1,103 @@
+"use client";
+import { type ApiCondition, apiConditionListSchema } from "@trailaroo/core/api";
+import { ct } from "@trailaroo/core/community-i18n";
+import dynamic from "next/dynamic";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Icon } from "@/components/icon";
+import { sendAndWait } from "@/lib/send";
+import { isSignedIn } from "@/lib/signed-in";
+import { ConditionItem } from "./condition-item";
+import type { WaterPoint } from "./conditions";
+
+const ReportSheet = dynamic(() => import("./report-condition-sheet"), { ssr: false });
+const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
+
+export type ConditionToolsProps = { slug: string; trailName: string; waterPoints: WaterPoint[]; initial: ReactNode };
+type Key = Parameters<typeof ct>[0];
+
+/** The interactive Reports from hikers: fresh list, Report conditions, and Still there / Gone now on each report. */
+export default function ConditionTools({ slug, trailName, waterPoints, initial }: ConditionToolsProps) {
+  const [reports, setReports] = useState<ApiCondition[]>();
+  const [sheet, setSheet] = useState<"report" | "sign-in">();
+  const [notes, setNotes] = useState<Record<string, Key>>({});
+  const [now, setNow] = useState(() => Date.now());
+
+  const refresh = useCallback(async () => {
+    const res = await fetch(`/v1/trails/${slug}/conditions`, { cache: "no-store" }).catch(() => undefined);
+    if (!res?.ok) return;
+    const parsed = apiConditionListSchema.safeParse(await res.json());
+    if (parsed.success) {
+      setReports(parsed.data);
+      setNow(Date.now());
+    }
+  }, [slug]);
+  useEffect(() => {
+    void refresh();
+    if (location.hash === "#report-conditions") {
+      setSheet(isSignedIn() ? "report" : "sign-in");
+      history.replaceState(null, "", "#conditions");
+    }
+  }, [refresh]);
+
+  const vote = async (id: string, v: "still" | "gone") => {
+    if (!isSignedIn()) return setSheet("sign-in");
+    const res = await sendAndWait({ method: "POST", path: `/v1/conditions/${id}/${v}` });
+    if (res === "queued") return setNotes((n) => ({ ...n, [id]: "cond.offline" }));
+    const cleared = res.ok && v === "gone" && (res.body as { cleared?: boolean } | null)?.cleared;
+    setNotes((n) => ({ ...n, [id]: cleared ? "cond.cleared" : "cond.thanks" }));
+    void refresh();
+  };
+
+  return (
+    <>
+      <div className="actions" style={{ marginBottom: "var(--space-3)" }}>
+        <button type="button" className="btn" onClick={() => setSheet(isSignedIn() ? "report" : "sign-in")}>
+          <Icon id="i-flag" small />
+          {ct("cond.report")}
+        </button>
+      </div>
+      {reports ? (
+        <div className="safety" aria-live="polite">
+          {reports.length === 0 && <p className="meta">{ct("cond.none")}</p>}
+          {reports.map((r) => (
+            <ConditionItem
+              key={r.id}
+              report={r}
+              waterPoints={waterPoints}
+              now={now}
+              actions={
+                r.state === "live" && (
+                  <div className="actions">
+                    {notes[r.id] ? (
+                      <p className="meta" role="status">{ct(notes[r.id] as Key)}</p>
+                    ) : (
+                      <>
+                        {!r.mine && <button type="button" className="btn" onClick={() => vote(r.id, "still")}>{ct("cond.still")}</button>}
+                        <button type="button" className="btn btn-quiet" onClick={() => vote(r.id, "gone")}>{ct("cond.gone")}</button>
+                      </>
+                    )}
+                  </div>
+                )
+              }
+            />
+          ))}
+        </div>
+      ) : (
+        initial
+      )}
+      {sheet === "report" && (
+        <ReportSheet
+          slug={slug}
+          trailName={trailName}
+          waterPoints={waterPoints}
+          onClose={() => setSheet(undefined)}
+          onPosted={() => {
+            setSheet(undefined);
+            void refresh();
+          }}
+        />
+      )}
+      {sheet === "sign-in" && <SignInSheet open reason="report" onClose={() => setSheet(undefined)} onSignedIn={() => setTimeout(() => setSheet("report"), 0)} />}
+    </>
+  );
+}
