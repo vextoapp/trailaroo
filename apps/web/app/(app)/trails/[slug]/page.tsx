@@ -20,6 +20,7 @@ import { RememberViewed } from "@/components/remember-viewed";
 import { SaveButton } from "@/components/save-button";
 import { ShareButton } from "@/components/share-button";
 import { Conditions } from "@/components/trail/conditions";
+import { HashSheets } from "@/components/trail/hash-sheets";
 import { LazySafety } from "@/components/trail/lazy-safety";
 import { LazyWeather } from "@/components/trail/lazy-weather";
 import { RelatedTrails } from "@/components/trail/related";
@@ -205,8 +206,10 @@ export default async function TrailPage({ params }: Params) {
             <a className="btn" href="#getting-there"><Icon id="i-pin" small />{tt("trail.directionsShort")}</a>
             <a className="btn" href={`${routeUrl}.gpx`} download><Icon id="i-export" small />{tt("trail.exportGpx")}</a>
             <a className="btn" href={`${routeUrl}.kml`} download><Icon id="i-export" small />{tt("trail.exportKml")}</a>
-            <a className="btn" href={editUrl}><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
+            <a className="btn" href="#suggest-edit"><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
+            <a className="btn btn-quiet" href="#report-problem"><Icon id="i-flag" small />{tt("trail.reportProblem")}</a>
           </div>
+          <HashSheets slug={trail.slug} description={trail.descriptionBy ? (trail.description ?? "") : (trail.description ?? describeTrail(trail, nearestTown(trail.start, places)))} descriptionId={trail.descriptionId} osmEditUrl={editUrl} />
           <Safety trail={trail} />
           <Conditions slug={trail.slug} trailName={trail.name} reports={reports} waterPoints={waterPoints} />
           <div style={{ margin: "var(--space-6) 0" }}><PreviewBanner /></div>
@@ -244,10 +247,22 @@ export default async function TrailPage({ params }: Params) {
           </section>
           <section className="prose" aria-labelledby="trail-about-h" style={{ marginBottom: "var(--space-7)" }}>
             <h2 id="trail-about-h">{tt("trail.aboutTrail")}</h2>
-            <p>{describeTrail(trail, nearestTown(trail.start, places))}</p>
-            {trail.from && trail.to && <p>{t("trail.from", { from: trail.from, to: trail.to })}</p>}
-            {trail.description && <p>{trail.description}</p>}
-            <p className="byline">{tt("trail.byline")} <a href={editUrl}>{tt("trail.suggestEditOsm")}</a></p>
+            {trail.descriptionBy ? (
+              <>
+                {/* A community description replaces the one generated from map data (SPEC > AI features, used carefully). */}
+                <p style={{ whiteSpace: "pre-line" }}>{trail.description}</p>
+                <p className="byline">
+                  {tt("trail.bylineCommunity", { names: trail.descriptionBy.join(", ") })} <a href="#suggest-edit">{tt("trail.suggestEdit")}</a> · <a href="#report-description">{tt("trail.reportDescription")}</a>
+                </p>
+              </>
+            ) : (
+              <>
+                <p>{describeTrail(trail, nearestTown(trail.start, places))}</p>
+                {trail.from && trail.to && <p>{t("trail.from", { from: trail.from, to: trail.to })}</p>}
+                {trail.description && <p>{trail.description}</p>}
+                <p className="byline">{tt("trail.byline")} <a href="#suggest-edit">{tt("trail.writeBetter")}</a> · <a href={editUrl}>{tt("trail.suggestEditOsm")}</a></p>
+              </>
+            )}
             <h3 id="getting-there">{tt("trail.gettingThere")}</h3>
             <p className="actions">
               <a className="btn" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{tt("trail.drive")}<NewTab /></a>

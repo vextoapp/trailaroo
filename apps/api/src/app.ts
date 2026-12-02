@@ -8,6 +8,7 @@ import { authRoutes } from "./auth/routes";
 import { type AppEnv, sessionMiddleware } from "./auth/session";
 import { reviewRoutes } from "./community/reviews";
 import { conditionRoutes } from "./conditions/routes";
+import { editRoutes } from "./edits/routes";
 import { listRoutes } from "./lists/routes";
 import type { Screener } from "./moderation/ai";
 import { photoRoutes } from "./photos/routes";
@@ -78,6 +79,7 @@ export function createApp({ db, auth, sendEmail, providers = { google: false }, 
   app.route("/", authRoutes(auth, sendEmail, providers, emailsPerNetwork, emailsPerAddress));
   app.route("/", reviewRoutes({ db, store, screener, capUsd: aiCapUsd }));
   app.route("/", listRoutes({ db }));
+  app.route("/", editRoutes({ db, store, screener, capUsd: aiCapUsd }));
   app.route("/", conditionRoutes({ db, screener, capUsd: aiCapUsd }));
   app.route("/", photoRoutes({ db, store, screener, capUsd: aiCapUsd, serveLocalFiles: store.where.startsWith("local") }));
 

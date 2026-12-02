@@ -4,6 +4,10 @@ import { trailPhotoSchema, trailSchema } from "./trail";
 /** A trail as the public API serves it: the imported record with community edits applied, plus community data. */
 export const apiTrailSchema = trailSchema.extend({
   photos: z.array(trailPhotoSchema),
+  /** Present when the description was written by the community (CC BY-SA): who wrote it. */
+  descriptionBy: z.array(z.string()).optional(),
+  /** The edit that wrote the community description, so it can be reported. */
+  descriptionId: z.string().optional(),
   rating: z.object({ avg: z.number().min(1).max(5).nullable(), count: z.number().int().nonnegative() }),
   communityTags: z.array(z.object({ tag: z.string(), count: z.number().int().positive() })),
 });

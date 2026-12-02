@@ -33,6 +33,7 @@ test("save a trail to Favourites and a new list, then find both under Saved", as
   await page.getByRole("link", { name: /Harbour walks/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Harbour walks" })).toBeVisible();
   await expect(page.locator(".pcard")).toHaveCount(1);
+  await expect(page).toHaveTitle(/\S/); // client navigation sets the title just after the content
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
 });
 
