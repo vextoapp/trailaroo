@@ -19,7 +19,7 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 .app-header .brand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; font: 600 var(--step-1) var(--font-display); font-variation-settings: "SOFT" 100; min-height: var(--tap); }
 .brand-mark { width: 36px; height: 36px; padding: 7px; border-radius: 50%; background: var(--wattle); color: var(--on-wattle); }
 /* Under 380px the full header (wordmark, nav, theme toggle) is wider than the screen: keep the mark, hide the wordmark visually (it stays the link's name). */
-@media (max-width: 379px) { .app-header .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@media (width < 380px) { .app-header .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 .app-header nav { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
 .app-header nav a { padding: 10px 16px; border-radius: var(--radius-pill); color: var(--text-muted); text-decoration: none; font-weight: 600; }
 .app-header nav a:hover, .app-header nav a[aria-current="page"] { background: var(--surface); color: var(--text); }
