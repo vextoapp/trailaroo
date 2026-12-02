@@ -56,6 +56,17 @@ export const apiReviewListSchema = z.object({
   nextCursor: z.number().int().nullable(),
   /** The signed-in person's own reviews of this trail that aren't live yet. */
   mine: z.array(apiReviewSchema),
+  /** The weekly AI summary: only with 10+ live reviews, and only while every review it cites is still live. */
+  aiSummary: z
+    .object({
+      sentences: z.array(z.object({ text: z.string(), sources: z.array(z.number().int()) })),
+      /** Numbered from 1 in the order they're first cited. */
+      sources: z.array(z.object({ id: z.string(), author: z.string(), rating: z.number().int(), excerpt: z.string() })),
+      reviewCount: z.number().int(),
+      updatedAt: z.string(),
+    })
+    .nullable()
+    .default(null),
 });
 export type ApiReviewList = z.infer<typeof apiReviewListSchema>;
 
