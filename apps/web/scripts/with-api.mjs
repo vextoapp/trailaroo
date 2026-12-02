@@ -25,15 +25,20 @@ if (!apiUrl || !(await healthy(apiUrl))) {
     env: { ...process.env, DATABASE_URL: "pglite://memory", PORT: port, NODE_ENV: "development" },
     stdio: ["ignore", "inherit", "inherit"],
   });
+}
+
+// The API this script started is always stopped, whether the command ran or the API never got ready.
+let code = 1;
+try {
   const deadline = Date.now() + 120_000;
-  while (!(await healthy(apiUrl))) {
+  while (api && !(await healthy(apiUrl))) {
     if (api.exitCode !== null) throw new Error("with-api: the local API exited before it was ready");
     if (Date.now() > deadline) throw new Error("with-api: the local API wasn't ready within 2 minutes");
     await new Promise((r) => setTimeout(r, 500));
   }
+  const child = spawn(cmd, args, { env: { ...process.env, API_URL: apiUrl }, stdio: "inherit" });
+  code = await new Promise((resolve) => child.on("exit", (c) => resolve(c ?? 1)));
+} finally {
+  api?.kill("SIGTERM");
 }
-
-const child = spawn(cmd, args, { env: { ...process.env, API_URL: apiUrl }, stdio: "inherit" });
-const code = await new Promise((resolve) => child.on("exit", (c) => resolve(c ?? 1)));
-api?.kill("SIGTERM");
 process.exit(code);
