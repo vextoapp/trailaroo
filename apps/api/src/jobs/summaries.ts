@@ -88,7 +88,14 @@ const live = and(eq(reviews.moderationState, "live"), isNull(reviews.deletedAt))
 export async function runSummaries({ db, summariser, capUsd, now = () => new Date() }: SummaryDeps): Promise<SummaryRun> {
   const run: SummaryRun = { written: 0, skipped: 0, rejected: 0, capReached: false };
   const due = await db
-    .select({ trailId: reviews.trailId, count: sql<number>`count(*)::int`, newest: max(reviews.createdAt), name: sql<string>`${trails.data}->>'name'`, summarisedUpTo: reviewSummaries.newestReviewAt, summarisedCount: reviewSummaries.reviewCount })
+    .select({
+      trailId: reviews.trailId,
+      name: sql<string>`${trails.data}->>'name'`,
+      count: sql<number>`count(*)::int`,
+      newest: max(reviews.createdAt),
+      summarisedUpTo: reviewSummaries.newestReviewAt,
+      summarisedCount: reviewSummaries.reviewCount,
+    })
     .from(reviews)
     .innerJoin(trails, eq(trails.id, reviews.trailId))
     .leftJoin(reviewSummaries, eq(reviewSummaries.trailId, reviews.trailId))
@@ -116,7 +123,8 @@ export async function runSummaries({ db, summariser, capUsd, now = () => new Dat
     }
     const month = monthOf(now());
     if (!(await reserveAi(db, month, capUsd))) return { ...run, capReached: true };
-    const { output, costUsd } = await summariser({ trailName: t.name, reviews: withText.map((r, i) => ({ n: i + 1, rating: r.rating, text: (r.body ?? "").slice(0, EXCERPT) })) });
+    const given = withText.map((r, i) => ({ n: i + 1, rating: r.rating, text: (r.body ?? "").slice(0, EXCERPT) }));
+    const { output, costUsd } = await summariser({ trailName: t.name, reviews: given });
     await settleAi(db, month, costUsd);
     const sentences = output && checkCitations(output, withText.map((r) => r.id));
     if (!sentences) {

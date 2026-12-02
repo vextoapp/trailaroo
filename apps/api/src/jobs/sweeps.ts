@@ -31,8 +31,9 @@ export async function runSweeps({ db, store, now = () => new Date() }: SweepDeps
   const ago = (ms: number) => new Date(at.getTime() - ms);
 
   // Idempotency keys and rate-limit counts past their use.
-  const keys = await db.delete(idempotencyKeys).where(lt(idempotencyKeys.createdAt, ago(KEEP_KEYS_DAYS * DAY_MS))).returning({ key: idempotencyKeys.key });
-  const rate = await db.delete(rateEvents).where(lt(rateEvents.createdAt, ago(KEEP_KEYS_DAYS * DAY_MS))).returning({ id: rateEvents.userId });
+  const keysExpired = ago(KEEP_KEYS_DAYS * DAY_MS);
+  const keys = await db.delete(idempotencyKeys).where(lt(idempotencyKeys.createdAt, keysExpired)).returning({ key: idempotencyKeys.key });
+  const rate = await db.delete(rateEvents).where(lt(rateEvents.createdAt, keysExpired)).returning({ id: rateEvents.userId });
 
   // Steps that delete photo files need a store that can delete them. Without one (R2 not set up for this run),
   // they wait: deleting the rows would leave the files public with nothing pointing at them.
@@ -40,10 +41,12 @@ export async function runSweeps({ db, store, now = () => new Date() }: SweepDeps
   if (!canDeleteFiles) console.warn("sweep: no photo storage set up, so unposted photos and deleted accounts wait for a run that has it");
 
   // Photos uploaded but never posted: their location-free copies still shouldn't sit around.
-  const orphans = !canDeleteFiles ? [] : await db
-    .select({ id: photos.id })
-    .from(photos)
-    .where(and(isNull(photos.parentId), isNull(photos.deletedAt), lt(photos.createdAt, ago(UNATTACHED_PHOTO_HOURS * 3_600_000))));
+  const orphans = canDeleteFiles
+    ? await db
+        .select({ id: photos.id })
+        .from(photos)
+        .where(and(isNull(photos.parentId), isNull(photos.deletedAt), lt(photos.createdAt, ago(UNATTACHED_PHOTO_HOURS * 3_600_000))))
+    : [];
   for (const p of orphans) await deletePhoto(db, store, p.id);
 
   // A Trusted member's description edit is live for 48 hours of review; after that nobody objected, so it's accepted.
@@ -55,7 +58,9 @@ export async function runSweeps({ db, store, now = () => new Date() }: SweepDeps
   for (const s of closed) await db.insert(reputationEvents).values({ id: uuidv7(), userId: s.userId, kind: "approved", ref: { type: "suggestion", id: s.id } }).onConflictDoNothing();
 
   // Accounts deleted 30+ days ago: their photo files first (rows cascade with the account, files don't), then the account.
-  const gone = !canDeleteFiles ? [] : await db.select({ id: user.id }).from(user).where(and(isNotNull(user.deletedAt), lt(user.deletedAt, ago(DELETED_ACCOUNT_DAYS * DAY_MS))));
+  const gone = canDeleteFiles
+    ? await db.select({ id: user.id }).from(user).where(and(isNotNull(user.deletedAt), lt(user.deletedAt, ago(DELETED_ACCOUNT_DAYS * DAY_MS))))
+    : [];
   for (const u of gone) {
     const theirs = await db.select({ id: photos.id }).from(photos).where(eq(photos.ownerId, u.id));
     for (const p of theirs) await deletePhoto(db, store, p.id);
