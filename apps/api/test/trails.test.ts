@@ -1,7 +1,6 @@
 import { apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
 import { trailFile, trailPhotos } from "@trailaroo/core/trails";
-import { type Database, trails } from "@trailaroo/db";
-import { eq } from "@trailaroo/db";
+import { type Database, eq, trails } from "@trailaroo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { testApi } from "./helpers";
 

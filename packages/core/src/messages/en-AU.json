@@ -222,5 +222,6 @@
   "share.copyFailed": "Couldn't copy the link.",
   "profile.maxGrade": "Max grade {grade}%",
   "profile.grade": "Grade",
-  "profile.gradePct": "{grade}%"
+  "profile.gradePct": "{grade}%",
+  "nav.you": "You"
 }

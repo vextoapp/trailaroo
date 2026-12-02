@@ -15,6 +15,8 @@ export const envSchema = z
     EMAIL_FROM: z.string().default("Trailaroo <no-reply@trailaroo.com>"),
     /** Where emails go when RESEND_API_KEY is unset (dev and e2e): one JSON file per email. */
     EMAIL_OUTBOX_DIR: z.string().default(".data/outbox"),
+    /** Sign-in emails allowed per network (IP) every 10 minutes. e2e raises it: every test shares one address. */
+    EMAIL_LIMIT_PER_NETWORK: z.coerce.number().int().positive().default(10),
     /** Comma-separated emails that get the staff role when they first sign in. */
     STAFF_EMAILS: z.string().default(""),
   })

@@ -35,7 +35,7 @@ const meRoute = createRoute({
   },
 });
 
-/** A small fixed-window limiter in memory (one API instance): 3 emails per address and 10 per network every 10 minutes. */
+/** A small sliding-window limiter in memory (one API instance): 3 emails per address and, by default, 10 per network every 10 minutes. */
 function limiter(max: number, windowMs: number) {
   const hits = new Map<string, number[]>();
   return (key: string, now = Date.now()) => {
@@ -47,10 +47,17 @@ function limiter(max: number, windowMs: number) {
   };
 }
 
-export function authRoutes(auth: Auth, sendEmail: SendEmail) {
+const providersRoute = createRoute({
+  method: "get",
+  path: "/v1/auth/providers",
+  summary: "Which sign-in methods this server offers besides passkeys and email",
+  responses: { 200: { description: "Available providers", content: { "application/json": { schema: z.object({ google: z.boolean() }) } } } },
+});
+
+export function authRoutes(auth: Auth, sendEmail: SendEmail, providers: { google: boolean }, perNetwork = 10) {
   const app = new OpenAPIHono<AppEnv>();
   const perEmail = limiter(3, 10 * 60_000);
-  const perIp = limiter(10, 10 * 60_000);
+  const perIp = limiter(perNetwork, 10 * 60_000);
 
   app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
@@ -67,6 +74,8 @@ export function authRoutes(auth: Auth, sendEmail: SendEmail) {
     await sendEmail(pending);
     return c.body(null, 204);
   });
+
+  app.openapi(providersRoute, (c) => c.json(providers, 200));
 
   app.openapi(meRoute, (c) => {
     const u = c.get("user");

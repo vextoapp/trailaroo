@@ -8,7 +8,7 @@ import { authRoutes } from "./auth/routes";
 import { type AppEnv, sessionMiddleware } from "./auth/session";
 import { getTrail, listTrails } from "./trails";
 
-export type Deps = { db: Db; auth: Auth; sendEmail: SendEmail };
+export type Deps = { db: Db; auth: Auth; sendEmail: SendEmail; providers?: { google: boolean }; emailsPerNetwork?: number };
 
 /** Public reads are cached for 5 minutes by browsers, the CDN and the web app's revalidation. */
 const PUBLIC_CACHE = "public, max-age=300";
@@ -31,7 +31,7 @@ const trailRoute = createRoute({
   },
 });
 
-export function createApp({ db, auth, sendEmail }: Deps) {
+export function createApp({ db, auth, sendEmail, providers = { google: false }, emailsPerNetwork }: Deps) {
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) return c.json({ error: "invalid_request" }, 400);
@@ -40,7 +40,7 @@ export function createApp({ db, auth, sendEmail }: Deps) {
 
   app.use(compress());
   app.use(sessionMiddleware(auth));
-  app.route("/", authRoutes(auth, sendEmail));
+  app.route("/", authRoutes(auth, sendEmail, providers, emailsPerNetwork));
 
   app.get("/health", async (c) => {
     const ok = await db.execute(sql`select 1`).then(

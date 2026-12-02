@@ -1,0 +1,119 @@
+"use client";
+import { ct } from "@trailaroo/core/community-i18n";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useState } from "react";
+import { Icon } from "@/components/icon";
+import { authClient } from "@/lib/auth-client";
+import { markSignedIn } from "@/lib/signed-in";
+
+const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
+
+type Me = { id: string; name: string; handle: string; image: string | null; trustLevel: number; role: "member" | "steward" | "staff" };
+type State = { kind: "loading" } | { kind: "signed-out" } | { kind: "signed-in"; me: Me } | { kind: "offline" };
+type Note = "you.signedInLink" | "you.linkError" | "auth.passkeyOffer.added" | "auth.error.passkey";
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((w) => w[0] ?? "")
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+/** The You tab: sign in, or who you are, your contributions and account (docs/mockups/profile.html). */
+export function YouView() {
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const [sheet, setSheet] = useState(false);
+  const [note, setNote] = useState<Note>();
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/v1/me", { cache: "no-store" });
+      if (res.ok) {
+        markSignedIn(true);
+        setState({ kind: "signed-in", me: (await res.json()) as Me });
+      } else {
+        markSignedIn(false);
+        setState({ kind: "signed-out" });
+      }
+    } catch {
+      setState({ kind: "offline" });
+    }
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.has("signed-in")) setNote("you.signedInLink");
+    if (params.has("sign-in-error") || params.has("error")) setNote("you.linkError");
+    if (params.size) history.replaceState(null, "", "/you");
+    void load();
+  }, [load]);
+
+  const signOut = async () => {
+    await authClient.signOut();
+    markSignedIn(false);
+    setState({ kind: "signed-out" });
+  };
+  const addPasskey = async () => {
+    const res = await authClient.passkey.addPasskey();
+    setNote(res?.error ? "auth.error.passkey" : "auth.passkeyOffer.added");
+  };
+
+  return (
+    <>
+      <h1 className="visually-hidden">{ct("you.title")}</h1>
+      {note && (
+        <p className="status-line" data-state={note === "you.linkError" || note === "auth.error.passkey" ? "removed" : "live"} role="status" style={{ marginBottom: "var(--space-4)" }}>
+          {ct(note)}
+        </p>
+      )}
+      {state.kind === "loading" && <p className="meta" aria-busy="true">…</p>}
+      {state.kind === "offline" && <p className="notice">{ct("auth.error.offline")}</p>}
+      {state.kind === "signed-out" && (
+        <section className="card card-pad" style={{ display: "grid", gap: "var(--space-4)", maxWidth: "60ch" }}>
+          <p>{ct("you.signedOut")}</p>
+          <div>
+            <button type="button" className="btn btn-primary" onClick={() => setSheet(true)}>{ct("auth.signIn")}</button>
+          </div>
+        </section>
+      )}
+      {state.kind === "signed-in" && (
+        <>
+          <div className="profile-head">
+            <span className="avatar l" aria-hidden="true">{initials(state.me.name)}</span>
+            <div className="who">
+              <p className="display" style={{ fontSize: "var(--step-3)" }}>{state.me.name}</p>
+              <p className="meta">
+                {ct("you.handle", { handle: state.me.handle })} · {state.me.role === "member" ? ct(`you.level.${Math.min(state.me.trustLevel, 2) as 0 | 1 | 2}`) : ct(`you.role.${state.me.role}`)}
+              </p>
+            </div>
+          </div>
+          <div className="settings section">
+            <section aria-labelledby="contrib-h">
+              <h2 id="contrib-h">{ct("you.contributions")}</h2>
+              <div className="card card-pad"><p className="meta">{ct("you.contributionsEmpty")}</p></div>
+              {state.me.trustLevel === 0 && state.me.role === "member" && <p className="meta" style={{ marginTop: "var(--space-2)" }}>{ct("you.newMemberNote")}</p>}
+            </section>
+            <section aria-labelledby="acct-h">
+              <h2 id="acct-h">{ct("you.account")}</h2>
+              <ul className="rows">
+                <li>
+                  <button type="button" className="row" onClick={addPasskey}>
+                    <Icon id="i-key" />
+                    <span className="grow"><strong>{ct("you.addPasskey")}</strong><span className="meta">{ct("you.addPasskeyMeta")}</span></span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" className="row" onClick={signOut}>
+                    <span className="grow"><strong>{ct("you.signOut")}</strong></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </>
+      )}
+      <SignInSheet open={sheet} onClose={() => setSheet(false)} onSignedIn={load} />
+    </>
+  );
+}

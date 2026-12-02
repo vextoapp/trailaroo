@@ -1,4 +1,8 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+
+/** Where the e2e API writes sign-in emails instead of sending them (e2e/auth.ts reads them). */
+export const OUTBOX_DIR = fileURLToPath(new URL(".data/e2e-outbox", import.meta.url)); // not test-results/, which Playwright clears while the API writes
 
 const port = 3100;
 const openMeteoPort = 3199;
@@ -24,7 +28,7 @@ export default defineConfig({
     { command: `PORT=${port} API_URL=http://127.0.0.1:${apiProxyPort} OPEN_METEO_URL=http://127.0.0.1:${openMeteoPort} ALERTS_URL=http://127.0.0.1:${alertsPort}/conditions/alerts.json pnpm start`, port, reuseExistingServer: false, // always ours, so it always gets the stand-in URLs
       timeout: 60_000 },
     // The trail API on a fresh in-memory database, filled from the repo's trails.json.
-    { command: `pnpm --filter @trailaroo/api exec tsx src/main.ts`, env: { DATABASE_URL: "pglite://memory", PORT: String(apiPort) }, url: `http://127.0.0.1:${apiPort}/health`, reuseExistingServer: !process.env.CI, timeout: 120_000 },
+    { command: `pnpm --filter @trailaroo/api exec tsx src/main.ts`, env: { DATABASE_URL: "pglite://memory", PORT: String(apiPort), BETTER_AUTH_URL: `http://localhost:${port}`, EMAIL_OUTBOX_DIR: OUTBOX_DIR, EMAIL_LIMIT_PER_NETWORK: "10000" }, url: `http://127.0.0.1:${apiPort}/health`, reuseExistingServer: !process.env.CI, timeout: 120_000 },
     { command: "node e2e/api-proxy-fixture.mjs", url: `http://127.0.0.1:${apiProxyPort}/health`, reuseExistingServer: !process.env.CI, timeout: 10_000 },
     { command: "node e2e/open-meteo-fixture.mjs", url: `http://127.0.0.1:${openMeteoPort}/count`, reuseExistingServer: !process.env.CI, timeout: 10_000 },
     { command: "node e2e/alerts-fixture.mjs", url: `http://127.0.0.1:${alertsPort}/conditions/alerts.json`, reuseExistingServer: !process.env.CI, timeout: 10_000 },

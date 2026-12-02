@@ -1,11 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { passkey } from "@better-auth/passkey";
 import { APP_NAME } from "@trailaroo/core";
-import { type Db, account, passkey as passkeyTable, session, user, verification } from "@trailaroo/db";
+import { account, type Db, eq, passkey as passkeyTable, session, user, verification } from "@trailaroo/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { emailOTP, magicLink } from "better-auth/plugins";
-import { eq } from "@trailaroo/db";
 import { v7 as uuidv7 } from "uuid";
 import { type Env, staffEmails } from "../env";
 import type { SendEmail, SignInEmail } from "./email";

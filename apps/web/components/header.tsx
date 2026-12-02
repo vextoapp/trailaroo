@@ -14,6 +14,7 @@ export function Header() {
       </Link>
       <nav aria-label={t("nav.main")}>
         <Link href="/explore" aria-current={path.startsWith("/explore") ? "page" : undefined}>{t("nav.explore")}</Link>
+        <Link href="/you" prefetch={false} aria-current={path.startsWith("/you") ? "page" : undefined}>{t("nav.you")}</Link>
         <Link href="/">{t("nav.about")}</Link>
       </nav>
       <ThemeToggle />

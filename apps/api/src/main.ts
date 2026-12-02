@@ -22,7 +22,7 @@ const port = Number(process.env.PORT ?? 3200);
 const env = envSchema.parse(process.env);
 const sendEmail = emailSender(env);
 const auth = createAuth({ db: database.db, env, sendEmail });
-const server = serve({ fetch: createApp({ db: database.db, auth, sendEmail }).fetch, port }, () => console.log(`api listening on http://localhost:${port}`));
+const server = serve({ fetch: createApp({ db: database.db, auth, sendEmail, providers: { google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) }, emailsPerNetwork: env.EMAIL_LIMIT_PER_NETWORK }).fetch, port }, () => console.log(`api listening on http://localhost:${port}`));
 const stop = () => {
   server.close(() => void database.close().then(() => process.exit(0)));
   // Keep-alive sockets from the web app would otherwise hold the process open until the platform kills it.
