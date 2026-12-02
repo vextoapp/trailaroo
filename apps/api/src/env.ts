@@ -21,11 +21,15 @@ export const envSchema = z
     STAFF_EMAILS: z.string().default(""),
   })
   .superRefine((env, ctx) => {
-    if (env.NODE_ENV !== "production") return;
+    // A public https site counts as production even if NODE_ENV was forgotten.
+    if (env.NODE_ENV !== "production" && !env.BETTER_AUTH_URL.startsWith("https://")) return;
     if (env.BETTER_AUTH_SECRET === DEV_SECRET) ctx.addIssue({ code: "custom", path: ["BETTER_AUTH_SECRET"], message: "set a real secret in production" });
     if (!env.RESEND_API_KEY) ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "production needs Resend to send sign-in emails" });
   });
 export type Env = z.infer<typeof envSchema>;
+
+/** Better Auth's own rate limits: on for any real (https) site, off on localhost so dev and e2e aren't throttled. */
+export const isPublicSite = (env: Env) => env.NODE_ENV === "production" || env.BETTER_AUTH_URL.startsWith("https://");
 
 export const staffEmails = (env: Env) =>
   new Set(

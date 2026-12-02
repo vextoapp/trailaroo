@@ -39,6 +39,11 @@ export function createApp({ db, auth, sendEmail, providers = { google: false }, 
   });
 
   app.use(compress());
+  // Anything not explicitly public is personal or a write: never cache it anywhere (a CDN, the browser, the service worker).
+  app.use(async (c, next) => {
+    await next();
+    if (!c.res.headers.has("Cache-Control")) c.res.headers.set("Cache-Control", "private, no-store");
+  });
   app.use(sessionMiddleware(auth));
   app.route("/", authRoutes(auth, sendEmail, providers, emailsPerNetwork));
 

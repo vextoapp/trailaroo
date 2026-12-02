@@ -6,7 +6,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { emailOTP, magicLink } from "better-auth/plugins";
 import { v7 as uuidv7 } from "uuid";
-import { type Env, staffEmails } from "../env";
+import { type Env, isPublicSite, staffEmails } from "../env";
 import type { SendEmail, SignInEmail } from "./email";
 
 /** Codes and links last 10 minutes; 3 wrong codes and that code is spent. */
@@ -49,6 +49,7 @@ export function createAuth({ db, env, sendEmail }: { db: Db; env: Env; sendEmail
     database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification, passkey: passkeyTable } }),
     // Origin and CSRF checks stay on everywhere, tests included (Better Auth skips them under Vitest by default).
     advanced: { cookiePrefix: "ta", disableOriginCheck: false, disableCSRFCheck: false, database: { generateId: () => uuidv7() } },
+    rateLimit: { enabled: isPublicSite(env) },
     session: { expiresIn: 60 * 60 * 24 * 60, updateAge: 60 * 60 * 24 },
     user: {
       additionalFields: {
@@ -65,7 +66,9 @@ export function createAuth({ db, env, sendEmail }: { db: Db; env: Env; sendEmail
           before: async (u) => {
             const email = u.email.toLowerCase();
             const name = u.name?.trim() || email.split("@")[0] || "";
-            return { data: { ...u, name: name || "Hiker", handle: await uniqueHandle(db, name), role: staff.has(email) ? "staff" : "member" } };
+            // Staff only for a verified address, so nobody can pre-claim a staff email through an unverified provider.
+            const role = u.emailVerified && staff.has(email) ? "staff" : "member";
+            return { data: { ...u, name: name || "Hiker", handle: await uniqueHandle(db, name), role } };
           },
         },
       },

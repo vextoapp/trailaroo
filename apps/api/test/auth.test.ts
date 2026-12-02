@@ -1,5 +1,7 @@
 import { eq, user } from "@trailaroo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { limiter, networkOf } from "../src/auth/routes";
+import { envSchema } from "../src/env";
 import { browser, signIn, testApi } from "./helpers";
 
 let api: Awaited<ReturnType<typeof testApi>>;
@@ -89,5 +91,38 @@ describe("sessions", () => {
     const res = await api.app.request("/api/auth/sign-out", { method: "POST", headers: { "Content-Type": "application/json", Origin: "https://evil.example", cookie }, body: "{}" });
     expect(res.status).toBe(403);
     expect((await api.app.request("/v1/me", { headers: { cookie } })).status).toBe(200);
+  });
+});
+
+describe("hardening", () => {
+  it("blocks Better Auth's own email endpoints, so every sign-in email goes through the limited route", async () => {
+    for (const path of ["/api/auth/email-otp/send-verification-otp", "/api/auth/sign-in/magic-link"]) {
+      const res = await api.app.request(path, { method: "POST", headers: browser(), body: JSON.stringify({ email: "x@example.com", type: "sign-in" }) });
+      expect(res.status).toBe(404);
+    }
+  });
+
+  it("marks personal responses private and uncacheable, and keeps trail reads public", async () => {
+    const cookie = await signIn(api, "cache@example.com", "203.0.113.54");
+    expect((await api.app.request("/v1/me", { headers: { cookie } })).headers.get("cache-control")).toBe("private, no-store");
+    expect((await api.app.request("/v1/me")).headers.get("cache-control")).toBe("private, no-store");
+    expect((await api.app.request("/v1/trails")).headers.get("cache-control")).toBe("public, max-age=300");
+  });
+
+  it("counts IPv6 by /64 and IPv4 as is", () => {
+    expect(networkOf("2001:db8:1:2:3:4:5:6")).toBe("2001:db8:1:2::/64");
+    expect(networkOf("2001:DB8:1:2::9")).toBe("2001:db8:1:2::/64");
+    expect(networkOf("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    expect(networkOf("203.0.113.9")).toBe("203.0.113.9");
+  });
+
+  it("forgets old keys instead of growing without bound", () => {
+    const allow = limiter(1, 1000);
+    for (let i = 0; i < 50_002; i++) allow(`k${i}`, 0);
+    expect(allow("k0", 5000)).toBe(true); // pruned and its window long gone
+  });
+
+  it("refuses the dev secret on any https site, even without NODE_ENV=production", () => {
+    expect(() => envSchema.parse({ BETTER_AUTH_URL: "https://trailaroo.com", RESEND_API_KEY: "re_x" })).toThrow(/BETTER_AUTH_SECRET/);
   });
 });
