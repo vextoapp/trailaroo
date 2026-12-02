@@ -1,4 +1,4 @@
-import { aiUsage, eq, reputationEvents, user } from "@trailaroo/db";
+import { aiUsage, eq, idempotencyKeys, reputationEvents, sql, user } from "@trailaroo/db";
 import { Hono } from "hono";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -22,6 +22,8 @@ beforeAll(async () => {
     created++;
     return c.json({ n: created }, 201);
   });
+  let flaky = 0;
+  app.post("/later", idempotent(api.database.db), (c) => (++flaky === 1 ? c.json({ error: "too_many_requests" }, 429) : c.json({ ok: true }, 201)));
   app.post("/boom", idempotent(api.database.db), () => {
     throw new Error("boom");
   });
@@ -68,7 +70,31 @@ describe("idempotent writes", () => {
   });
 });
 
+describe("idempotent writes: recovery", () => {
+  it("never stores a 429, so the same key runs again later", async () => {
+    const cookie = await signIn(api, "later@example.com", "198.51.100.16");
+    const key = uuidv7();
+    expect((await post(cookie, key, "/later")).status).toBe(429);
+    expect((await post(cookie, key, "/later")).status).toBe(201);
+  });
+
+  it("takes over a claim whose request died more than a minute ago", async () => {
+    const cookie = await signIn(api, "crash@example.com", "198.51.100.17");
+    const key = uuidv7();
+    const id = (await api.database.db.select({ id: user.id }).from(user).where(eq(user.email, "crash@example.com")))[0]?.id ?? "";
+    await api.database.db.insert(idempotencyKeys).values({ key, userId: id, method: "POST", path: "/t", status: 0, createdAt: sql`now() - interval '2 minutes'` });
+    expect((await post(cookie, key)).status).toBe(201);
+  });
+});
+
 describe("rate limits", () => {
+  it("holds under parallel requests: exactly the limit get through", async () => {
+    const cookie = await signIn(api, "flood@example.com", "198.51.100.18");
+    const allowed = Math.ceil(PER_HOUR.review / 2);
+    const results = await Promise.all(Array.from({ length: allowed + 3 }, () => post(cookie, uuidv7())));
+    expect(results.filter((r) => r.status === 201)).toHaveLength(allowed);
+  });
+
   it("lets a New member write half the hourly limit, then answers 429 with Retry-After", async () => {
     const cookie = await signIn(api, "busy@example.com", "198.51.100.14");
     const allowed = Math.ceil(PER_HOUR.review / 2);
@@ -92,8 +118,8 @@ describe("trust levels", () => {
 });
 
 describe("screening", () => {
-  const member = { trustLevel: 1, role: "member" as const };
-  const newbie = { trustLevel: 0, role: "member" as const };
+  const member = { trustLevel: 1, role: "member" as const, approved: 5 };
+  const newbie = { trustLevel: 0, role: "member" as const, approved: 0 };
   const ok: Screener = async () => ({ verdict: "ok", reasons: [], altText: "A kangaroo by the path", costUsd: 0.001 });
 
   it("catches links, spam phrases, phone numbers and emails without AI", () => {
@@ -126,6 +152,24 @@ describe("screening", () => {
     expect((await screenPost({ db, screener: spy, capUsd: 5, now }, { kind: "review", text: "Nice" }, member)).state).toBe("live");
     expect((await screenPost({ db, screener: spy, capUsd: 5, now }, { kind: "review", text: "Nice" }, newbie)).state).toBe("pending");
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("never spends past the cap when posts are screened in parallel", async () => {
+    const db = api.database.db;
+    const now = () => new Date("2027-03-01T00:00:00Z");
+    const spy = vi.fn(ok);
+    await Promise.all(Array.from({ length: 5 }, () => screenPost({ db, screener: spy, capUsd: 0.004, now }, { kind: "review", text: "Nice" }, member)));
+    expect(spy).toHaveBeenCalledTimes(2); // 2 × the 0.002 estimate fits under 0.004
+  });
+
+  it("lets a New member's condition report go live, and stops holding after 3 approved posts", async () => {
+    const deps = { db: api.database.db, screener: ok, capUsd: 5 };
+    expect((await screenPost(deps, { kind: "condition", text: "Muddy near the top" }, newbie)).state).toBe("live");
+    expect((await screenPost(deps, { kind: "review", text: "Lovely" }, { ...newbie, approved: 3 })).state).toBe("live");
+  });
+
+  it("never publishes a photo unchecked: with no AI it waits for a person, even from a Member", async () => {
+    expect(await screenPost({ db: api.database.db, capUsd: 5 }, { kind: "photo", imageWebpBase64: "AA" }, member)).toMatchObject({ state: "pending", reasons: ["ai_unavailable"] });
   });
 
   it("adds each call's cost to the month's spend", async () => {

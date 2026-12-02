@@ -15,14 +15,20 @@ export const rateLimit = (db: Db, kind: WriteKind) =>
     const user = c.get("user");
     if (!user) return c.json({ error: "sign_in_required" }, 401);
     const limit = publishesInstantly(user.trustLevel as 0 | 1 | 2, user.role) ? PER_HOUR[kind] : Math.ceil(PER_HOUR[kind] / 2);
-    const [row] = await db
-      .select({ n: count() })
-      .from(rateEvents)
-      .where(and(eq(rateEvents.userId, user.id), eq(rateEvents.kind, kind), gt(rateEvents.createdAt, sql`now() - interval '1 hour'`)));
-    if ((row?.n ?? 0) >= limit) {
+    // Count and record under a per-person lock, so writes sent in parallel can't all slip under the limit.
+    const allowed = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`rate:${user.id}:${kind}`}))`);
+      const [row] = await tx
+        .select({ n: count() })
+        .from(rateEvents)
+        .where(and(eq(rateEvents.userId, user.id), eq(rateEvents.kind, kind), gt(rateEvents.createdAt, sql`now() - interval '1 hour'`)));
+      if ((row?.n ?? 0) >= limit) return false;
+      await tx.insert(rateEvents).values({ id: uuidv7(), userId: user.id, kind });
+      return true;
+    });
+    if (!allowed) {
       c.header("Retry-After", "3600");
       return c.json({ error: "too_many_requests" }, 429);
     }
-    await db.insert(rateEvents).values({ id: uuidv7(), userId: user.id, kind });
     await next();
   });

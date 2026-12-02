@@ -1,6 +1,11 @@
 import { type TrustLevel, trustLevel } from "@trailaroo/core/trust";
 import { and, count, type Db, eq, reputationEvents, user } from "@trailaroo/db";
 
+/** How many of this person's contributions a moderator approved (or that went live). */
+export async function approvedCount(db: Db, userId: string): Promise<number> {
+  return (await db.select({ n: count() }).from(reputationEvents).where(and(eq(reputationEvents.userId, userId), eq(reputationEvents.kind, "approved"))))[0]?.n ?? 0;
+}
+
 /** Recomputes a person's trust level from their account and reputation, saves it if it changed, and returns it. */
 export async function refreshTrust(db: Db, userId: string, now = new Date()): Promise<TrustLevel> {
   const [u] = await db.select({ emailVerified: user.emailVerified, createdAt: user.createdAt, trustLevel: user.trustLevel }).from(user).where(eq(user.id, userId));
