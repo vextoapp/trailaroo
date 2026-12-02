@@ -47,5 +47,13 @@
   "you.addPasskeyMeta": "Sign in with your face, fingerprint or phone PIN",
   "you.signOut": "Sign out",
   "you.signedInLink": "You're signed in.",
-  "you.linkError": "That sign-in link didn't work. It may be used or more than 10 minutes old. Sign in again to get a new one."
+  "you.linkError": "That sign-in link didn't work. It may be used or more than 10 minutes old. Sign in again to get a new one.",
+  "email.subjectCode": "{code} is your {app} sign-in code",
+  "email.subjectLink": "Sign in to {app}",
+  "email.code": "Your sign-in code is {code}. Type it into {app} within 10 minutes.",
+  "email.codeLead": "Your sign-in code is",
+  "email.codeAfter": "Type it into {app} within 10 minutes.",
+  "email.link": "Or open this link on this device to sign in:",
+  "email.linkHtml": "Or sign in with this link on this device.",
+  "email.ignore": "If you didn't ask to sign in, ignore this email. Nobody can sign in without the code or the link."
 }

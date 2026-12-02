@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { APP_NAME } from "@trailaroo/core";
+import { ct } from "@trailaroo/core/community-i18n";
 import type { Env } from "../env";
 
 export type SignInEmail = { to: string; url?: string; code?: string };
@@ -8,21 +9,18 @@ export type SendEmail = (email: SignInEmail) => Promise<void>;
 
 /** The sign-in email: the link and the 6-digit code together, because a link from Mail opens Safari, not the installed iPhone app. */
 export function signInText({ url, code }: SignInEmail): { subject: string; text: string; html: string } {
-  const subject = code ? `${code} is your ${APP_NAME} sign-in code` : `Sign in to ${APP_NAME}`;
-  const lines = [
-    code && `Your sign-in code is ${code}. Type it into ${APP_NAME} within 10 minutes.`,
-    url && `Or open this link on this device to sign in:\n${url}`,
-    `If you didn't ask to sign in, ignore this email. Nobody can sign in without the code or the link.`,
-  ].filter(Boolean);
+  const app = APP_NAME;
+  const subject = code ? ct("email.subjectCode", { code, app }) : ct("email.subjectLink", { app });
+  const text = [code && ct("email.code", { code, app }), url && `${ct("email.link")}\n${url}`, ct("email.ignore")].filter(Boolean).join("\n\n");
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
   const html = [
-    code && `<p>Your sign-in code is</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${esc(code)}</p><p>Type it into ${APP_NAME} within 10 minutes.</p>`,
-    url && `<p>Or <a href="${esc(url)}">sign in with this link</a> on this device.</p>`,
-    `<p style="color:#666">If you didn't ask to sign in, ignore this email. Nobody can sign in without the code or the link.</p>`,
+    code && `<p>${esc(ct("email.codeLead"))}</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${esc(code)}</p><p>${esc(ct("email.codeAfter", { app }))}</p>`,
+    url && `<p><a href="${esc(url)}">${esc(ct("email.linkHtml"))}</a></p>`,
+    `<p style="color:#666">${esc(ct("email.ignore"))}</p>`,
   ]
     .filter(Boolean)
     .join("\n");
-  return { subject, text: lines.join("\n\n"), html };
+  return { subject, text, html };
 }
 
 /** Sends through Resend in production; in dev and tests writes each email to EMAIL_OUTBOX_DIR instead. */

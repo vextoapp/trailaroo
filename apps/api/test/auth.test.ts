@@ -126,3 +126,15 @@ describe("hardening", () => {
     expect(() => envSchema.parse({ BETTER_AUTH_URL: "https://trailaroo.com", RESEND_API_KEY: "re_x" })).toThrow(/BETTER_AUTH_SECRET/);
   });
 });
+
+describe("sign-in email text", () => {
+  it("carries the code and the link, escapes them in HTML, and names the app from config", async () => {
+    const { signInText } = await import("../src/auth/email");
+    const { APP_NAME } = await import("@trailaroo/core");
+    const out = signInText({ to: "a@example.com", code: "123456", url: "https://x.example/verify?token=a&b=<c>" });
+    expect(out.subject).toBe(`123456 is your ${APP_NAME} sign-in code`);
+    expect(out.text).toContain("https://x.example/verify?token=a&b=<c>");
+    expect(out.html).toContain("token=a&amp;b=&lt;c>");
+    expect(out.html).not.toContain("<c>");
+  });
+});

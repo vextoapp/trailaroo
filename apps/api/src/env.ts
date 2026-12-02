@@ -1,3 +1,4 @@
+import { APP_NAME } from "@trailaroo/core";
 import { z } from "zod";
 
 const DEV_SECRET = "dev-only-secret-change-me-in-production-0000";
@@ -12,7 +13,7 @@ export const envSchema = z
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
     RESEND_API_KEY: z.string().optional(),
-    EMAIL_FROM: z.string().default("Trailaroo <no-reply@trailaroo.com>"),
+    EMAIL_FROM: z.string().default("").transform((v) => v || `${APP_NAME} <no-reply@trailaroo.com>`),
     /** Where emails go when RESEND_API_KEY is unset (dev and e2e): one JSON file per email. */
     EMAIL_OUTBOX_DIR: z.string().default(".data/outbox"),
     /** Sign-in emails allowed per network (IP) every 10 minutes. e2e raises it: every test shares one address. */

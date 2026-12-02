@@ -11,9 +11,9 @@ export async function proxyToApi(request: Request): Promise<Response> {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  // The client's address, for the API's rate limits: the one the edge saw (x-real-ip, else the last x-forwarded-for
-  // entry, which the edge appended). The browser's own x-forwarded-for entries are never trusted. Locally there's none.
-  const client = request.headers.get("x-real-ip")?.trim() || request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
+  // The client's address, for the API's rate limits: the last x-forwarded-for entry, which the edge appended.
+  // Anything earlier in that header, and x-real-ip, can come from the browser and is never trusted. Locally there's none.
+  const client = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
   if (client) headers.set("x-forwarded-for", client);
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   let upstream: Response;

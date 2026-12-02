@@ -38,6 +38,8 @@ export default function SignInSheet({ open, onClose, reason = "default", onSigne
   }, [open]);
 
   const close = () => {
+    // Closing the passkey offer still counts as signed in: the session already exists.
+    if (step === "passkey-offer") onSignedIn?.();
     setStep("choose");
     setCode("");
     setError(undefined);

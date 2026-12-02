@@ -31,7 +31,10 @@ const cache = createForecastCache(process.env.OPEN_METEO_URL ?? "https://api.ope
 /** The forecast for a trail's weather cell (Open-Meteo, CC BY 4.0). Reads nothing from the request but the cell. */
 export async function GET(_request: Request, { params }: { params: Promise<{ cell: string }> }) {
   const { cell } = await params;
-  if (!(await weatherCells()).has(cell)) return Response.json({ error: "unknown-cell" }, { status: 404 });
+  const cells = await weatherCells();
+  // Never loaded (the API was down since this server started): say "unavailable" so the app keeps its last forecast.
+  if (cells.size === 0) return Response.json({ error: "unavailable" }, { status: 503 });
+  if (!cells.has(cell)) return Response.json({ error: "unknown-cell" }, { status: 404 });
   try {
     const forecast = await cache.get(cell, Math.floor(Date.now() / 1000));
     return Response.json(forecast, { headers: { "Cache-Control": "public, max-age=600" } });
