@@ -106,18 +106,6 @@
   .busy span.now { background: var(--focus); opacity: 1; }
   .busy-axis { display: grid; grid-template-columns: repeat(4, 1fr); font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; }
 
-  .review-summary { display: grid; gap: var(--space-4); grid-template-columns: auto minmax(0, 1fr); align-items: center; }
-  .big-rating { font-size: var(--step-4); font-weight: 750; line-height: 1; }
-  .dist { display: grid; gap: 4px; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
-  .dist div { display: grid; grid-template-columns: 1ch minmax(0, 1fr) 3ch; gap: var(--space-2); align-items: center; }
-  .dist i { display: block; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
-  .dist i::before { content: ""; display: block; height: 100%; width: var(--w); background: var(--diff-moderate); }
-  .ai-summary { padding: var(--space-4); border-radius: var(--radius-m); background: var(--surface); display: grid; gap: var(--space-2); }
-  .ai-summary sup a { font-weight: 650; text-decoration: none; padding: 0 2px; }
-  .review { padding: var(--space-4) 0; border-top: 1px solid var(--divider); display: grid; gap: var(--space-2); }
-  .review header { display: flex; gap: var(--space-3); align-items: center; }
-  .stars { display: inline-flex; color: var(--diff-moderate); }
-  .stars svg { width: 15px; height: 15px; }
   .sources { font-size: var(--step--1); }
   .sources li { padding: var(--space-2) 0; }
   table { border-collapse: collapse; width: 100%; font-size: var(--step--1); font-variant-numeric: tabular-nums; }

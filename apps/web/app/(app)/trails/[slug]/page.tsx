@@ -15,18 +15,20 @@ import { LazyMap } from "@/components/lazy-map";
 import { NewHere } from "@/components/new-here";
 import { PhotoCarousel } from "@/components/photo-carousel";
 import { PreviewBanner } from "@/components/preview-banner";
+import { Rating } from "@/components/rating";
 import { RememberViewed } from "@/components/remember-viewed";
 import { ShareButton } from "@/components/share-button";
 import { LazySafety } from "@/components/trail/lazy-safety";
 import { LazyWeather } from "@/components/trail/lazy-weather";
 import { RelatedTrails } from "@/components/trail/related";
+import { Reviews } from "@/components/trail/reviews";
 import { Sights } from "@/components/trail/sights";
 import { SurfaceBreakdown } from "@/components/trail/surface-breakdown";
 import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { OFFICIAL } from "@/lib/alerts";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
-import { getTrail, listTrails } from "@/lib/trails";
+import { getReviews, getTrail, listTrails } from "@/lib/trails";
 
 /** Screen-reader cue for a link that opens a new tab. */
 const NewTab = () => <span className="visually-hidden"> {tt("trail.newTab")}</span>;
@@ -124,7 +126,7 @@ const dateFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month:
 export default async function TrailPage({ params }: Params) {
   const trail = await getTrail((await params).slug);
   if (!trail) notFound();
-  const { importedAt, trails } = await listTrails();
+  const [{ importedAt, trails }, reviews] = await Promise.all([listTrails(), getReviews(trail.slug)]);
   const [lon, lat] = trail.start;
   const directions = (mode: "driving" | "transit" | "walking") => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
   const osmUrl = `https://www.openstreetmap.org/relation/${trail.osmId}`;
@@ -179,6 +181,7 @@ export default async function TrailPage({ params }: Params) {
         <h1>{trail.name}</h1>
         <div className="sub">
           {place && <span>{place}</span>}
+          {trail.rating.avg !== null && trail.rating.count > 0 && <Rating avg={trail.rating.avg} count={trail.rating.count} />}
           <span className="pill-tag num">{length}</span>
           <span>{t(trail.family === "bike" ? "trail.kindBike" : "trail.kindFoot")}</span>
         </div>
@@ -255,6 +258,7 @@ export default async function TrailPage({ params }: Params) {
             <LazyWeather cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} routeType={trail.stats?.routeType} />
             <noscript><p className="meta">{tt("weather.noscript")}</p></noscript>
           </section>
+          <Reviews slug={trail.slug} trailName={trail.name} list={reviews} />
           <RelatedTrails trail={trail} trails={trails} />
           <section aria-labelledby="about-h" style={{ marginTop: "var(--space-7)" }}>
             <h2 id="about-h">{t("trail.aboutData")}</h2>

@@ -477,3 +477,18 @@ fieldset.field { border: 0; padding: 0; margin: 0; }
 .settings { display: grid; gap: var(--space-5); }
 @media (min-width: 1024px) { .settings { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
 .settings h2 { font-size: var(--step-0); color: var(--text-muted); font-weight: 650; margin-bottom: var(--space-2); }
+
+/* Reviews (trail.html, review.html): shared with the app */
+.review-summary { display: grid; gap: var(--space-4); grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.big-rating { font-size: var(--step-4); font-weight: 750; line-height: 1; }
+.dist { display: grid; gap: 4px; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.dist div { display: grid; grid-template-columns: 1ch minmax(0, 1fr) 3ch; gap: var(--space-2); align-items: center; }
+.dist i { display: block; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.dist i::before { content: ""; display: block; height: 100%; width: var(--w); background: var(--diff-moderate); }
+.ai-summary { padding: var(--space-4); border-radius: var(--radius-m); background: var(--surface); display: grid; gap: var(--space-2); }
+.ai-summary sup a { font-weight: 650; text-decoration: none; padding: 0 2px; }
+.review { padding: var(--space-4) 0; border-top: 1px solid var(--divider); display: grid; gap: var(--space-2); }
+.review header { display: flex; gap: var(--space-3); align-items: center; }
+.stars { display: inline-flex; color: var(--diff-moderate); }
+.stars svg { width: 15px; height: 15px; }
+details.more summary { cursor: pointer; font-weight: 650; min-height: var(--tap); display: flex; align-items: center; }

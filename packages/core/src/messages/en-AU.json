@@ -96,7 +96,7 @@
   "trail.time": "About",
   "trail.timeOneWay": "About, one way",
   "trail.difficulty": "Difficulty",
-  "trail.estimates": "Time and difficulty are estimates from distance and climb. Photos and reviews arrive in later updates.",
+  "trail.estimates": "Time and difficulty are estimates from distance and climb. Photos from hikers arrive in a later update.",
   "credit.elevation": "Elevation © {mapterhorn}.",
   "difficulty.easy": "Easy",
   "difficulty.moderate": "Moderate",
@@ -223,5 +223,15 @@
   "profile.maxGrade": "Max grade {grade}%",
   "profile.grade": "Grade",
   "profile.gradePct": "{grade}%",
-  "nav.you": "You"
+  "nav.you": "You",
+  "sort.rated": "Highest rated",
+  "sort.reviewed": "Most reviewed",
+  "feat.wildflowers": "Wildflowers",
+  "feat.wildlife": "Wildlife",
+  "filters.rating": "Rating",
+  "filters.ratingAtLeast": "{rating} and up",
+  "filters.ratingNote": "Trails without reviews yet are hidden by a rating filter.",
+  "card.rating": "{avg} ({count})",
+  "card.ratingLabel": "Rated {avg} out of 5 from {count} reviews",
+  "card.ratingLabelOne": "Rated {avg} out of 5 from 1 review"
 }

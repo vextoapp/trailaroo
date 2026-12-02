@@ -1,5 +1,5 @@
 import { type ApiTrail, apiTrailSchema } from "@trailaroo/core/api";
-import { and, asc, type Db, eq, max, trails } from "@trailaroo/db";
+import { and, asc, type Db, eq, max, or, sql, trails } from "@trailaroo/db";
 
 const columns = {
   data: trails.data,
@@ -33,4 +33,13 @@ export async function getTrail(db: Db, slug: string): Promise<ApiTrail | undefin
     .from(trails)
     .where(and(eq(trails.slug, slug), eq(trails.status, "published")));
   return row && toApi(row);
+}
+
+/** Ratings and community tags of every trail that has any: small, so Explore can fetch it fresh on each visit. */
+export async function listRatings(db: Db): Promise<{ slug: string; avg: number | null; count: number; tags: string[] }[]> {
+  const rows = await db
+    .select({ slug: trails.slug, avg: trails.ratingAvg, count: trails.ratingCount, tags: trails.communityTags })
+    .from(trails)
+    .where(and(eq(trails.status, "published"), or(sql`${trails.ratingCount} > 0`, sql`jsonb_array_length(${trails.communityTags}) > 0`)));
+  return rows.map((r) => ({ slug: r.slug, avg: r.avg === null ? null : Math.round(r.avg * 10) / 10, count: r.count, tags: r.tags.map((t) => t.tag) }));
 }

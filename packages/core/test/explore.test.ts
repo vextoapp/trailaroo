@@ -166,8 +166,9 @@ describe("sortTrails", () => {
 
 describe("chipsWithData and activeCount", () => {
   it("offers only chips some trail matches", () => {
-    expect(chipsWithData([et({ tags: ["views"] })])).toEqual({ feat: ["views"], suit: [], surf: [] });
-    expect(chipsWithData([et({ tags: ["dogs-leashed", "kid-friendly"], surfaces: ["dirt"] })])).toEqual({ feat: [], suit: ["dogs", "kids"], surf: ["dirt"] });
+    expect(chipsWithData([et({ tags: ["views"] })])).toEqual({ feat: ["views"], suit: [], surf: [], rated: false });
+    expect(chipsWithData([et({ tags: ["dogs-leashed", "kid-friendly"], surfaces: ["dirt"] })])).toEqual({ feat: [], suit: ["dogs", "kids"], surf: ["dirt"], rated: false });
+    expect(chipsWithData([et({ tags: ["wildlife"], rating: { avg: 4, count: 3 } })])).toMatchObject({ feat: ["wildlife"], rated: true });
   });
   it("counts the chips chosen in the filters sheet", () => {
     expect(activeCount(NO_FILTERS)).toBe(0);

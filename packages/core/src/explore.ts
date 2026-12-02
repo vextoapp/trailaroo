@@ -6,9 +6,9 @@ import * as z from "zod/mini";
 import type { Difficulty } from "./difficulty";
 import type { FireDistrict } from "./fire-districts";
 import { distanceM, type Position } from "./geo";
+import { bayesian, type CommunityTagKind } from "./ratings";
 import type { TagKind } from "./suitability";
 import type { SurfaceKind } from "./surface";
-import { bayesian, type CommunityTagKind } from "./ratings";
 import type { Family } from "./trail";
 
 /** What Explore needs to know about a trail to filter and sort it. */
@@ -162,13 +162,15 @@ export function filterParams(f: Filters, sort: Sort): URLSearchParams {
 }
 
 /** The feature, suitability and surface chips at least one trail would match; the rest are hidden. */
-export function chipsWithData(trails: readonly ExploreTrail[]): { feat: FeatureChip[]; suit: SuitChip[]; surf: SurfaceChip[] } {
+export function chipsWithData(trails: readonly ExploreTrail[]): { feat: FeatureChip[]; suit: SuitChip[]; surf: SurfaceChip[]; rated: boolean } {
   const tags = new Set(trails.flatMap((t) => t.tags));
   const surfaces = new Set(trails.flatMap((t) => t.surfaces));
   return {
     feat: FEATURE_CHIPS.filter((c) => tags.has(c)),
     suit: SUIT_CHIPS.filter((c) => SUIT_TAGS[c].some((tag) => tags.has(tag))),
     surf: SURFACE_CHIPS.filter((c) => surfaces.has(c)),
+    /** Whether any trail has a rating yet: the rating filter and rating sorts hide until one does. */
+    rated: trails.some((t) => t.rating),
   };
 }
 
