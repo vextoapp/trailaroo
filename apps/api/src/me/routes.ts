@@ -130,11 +130,16 @@ export function meRoutes({ db, store }: MeDeps) {
       const [taken] = await db.select({ id: user.id }).from(user).where(and(eq(user.handle, input.handle), ne(user.id, me.id)));
       if (taken) return c.json({ error: "handle_taken" }, 422);
     }
-    const [saved] = await db
+    if (input.name && input.name !== me.name) await renameCredits(db, me.id, me.name, input.name);
+    const saved = await db
       .update(user)
       .set({ ...(input.name ? { name: input.name } : {}), ...(input.handle ? { handle: input.handle } : {}), ...(input.bio !== undefined ? { bio: input.bio || null } : {}), updatedAt: new Date() })
       .where(eq(user.id, me.id))
-      .returning({ name: user.name, handle: user.handle, bio: user.bio });
+      .returning({ name: user.name, handle: user.handle, bio: user.bio })
+      .then(([row]) => row)
+      // Two people taking the same free handle at once: the database's unique index decides.
+      .catch((error: unknown) => (isUniqueViolation(error) ? ("taken" as const) : Promise.reject(error)));
+    if (saved === "taken") return c.json({ error: "handle_taken" }, 422);
     if (!saved) return c.json({ error: "sign_in_required" }, 401);
     return c.json(saved, 200);
   });
@@ -150,12 +155,18 @@ export function meRoutes({ db, store }: MeDeps) {
         .where(and(eq(photos.ownerId, me.id), isNull(photos.deletedAt))),
       db.select().from(lists).where(and(eq(lists.ownerId, me.id), isNull(lists.deletedAt))),
       db.select({ listId: listItems.listId, trailId: listItems.trailId, createdAt: listItems.createdAt }).from(listItems).innerJoin(lists, eq(lists.id, listItems.listId)).where(eq(lists.ownerId, me.id)),
-      db.select().from(conditionReports).where(and(eq(conditionReports.userId, me.id), isNull(conditionReports.deletedAt))),
-      db.select().from(editSuggestions).where(eq(editSuggestions.userId, me.id)),
+      // Explicit columns: no one else's ids (who cleared a report, which moderator decided a suggestion).
+      db
+        .select({ id: conditionReports.id, trailId: conditionReports.trailId, kind: conditionReports.kind, type: conditionReports.type, note: conditionReports.note, waterPoi: conditionReports.waterPoi, moderationState: conditionReports.moderationState, createdAt: conditionReports.createdAt, expiresAt: conditionReports.expiresAt, clearedAt: conditionReports.clearedAt })
+        .from(conditionReports)
+        .where(and(eq(conditionReports.userId, me.id), isNull(conditionReports.deletedAt))),
+      db
+        .select({ id: editSuggestions.id, trailId: editSuggestions.trailId, field: editSuggestions.field, value: editSuggestions.value, reason: editSuggestions.reason, state: editSuggestions.state, createdAt: editSuggestions.createdAt, decidedAt: editSuggestions.decidedAt })
+        .from(editSuggestions)
+        .where(eq(editSuggestions.userId, me.id)),
       db.select({ targetType: reports.targetType, targetId: reports.targetId, reason: reports.reason, note: reports.note, state: reports.state, createdAt: reports.createdAt }).from(reports).where(eq(reports.reporterId, me.id)),
       db.select({ targetType: appeals.targetType, targetId: appeals.targetId, message: appeals.message, state: appeals.state, createdAt: appeals.createdAt }).from(appeals).where(eq(appeals.userId, me.id)),
     ]);
-    const base = new URL(c.req.url).origin;
     c.header("Cache-Control", "private, no-store");
     c.header("Content-Disposition", `attachment; filename="trailaroo-${me.handle}.json"`);
     return c.json(
@@ -164,7 +175,7 @@ export function meRoutes({ db, store }: MeDeps) {
         licence: "Reviews, photos and descriptions you posted are licensed CC BY-SA 4.0 (photos: as you chose).",
         account: account[0] ?? null,
         reviews: rv,
-        photos: ph.map((p) => ({ ...p, original: `${base}/v1/me/photos/${p.id}/original` })),
+        photos: ph.map((p) => ({ ...p, original: `/v1/me/photos/${p.id}/original` })),
         lists: ls.map((l) => ({ ...l, linkToken: undefined, trails: items.filter((i) => i.listId === l.id) })),
         conditionReports: cr,
         suggestions: sg,
@@ -193,6 +204,32 @@ export function meRoutes({ db, store }: MeDeps) {
   return app;
 }
 
+/** Postgres "unique_violation" (23505), however the driver wraps it. */
+const isUniqueViolation = (error: unknown): boolean => {
+  const e = error as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
+};
+
+/**
+ * Changes how a person is credited on the community descriptions they helped write: to their new name when they
+ * rename, to "a former member" when they leave. Credits are names, so they follow the person this way.
+ */
+async function renameCredits(db: Db, userId: string, from: string, to: string): Promise<void> {
+  const described = await db
+    .selectDistinct({ trailId: editSuggestions.trailId })
+    .from(editSuggestions)
+    .where(and(eq(editSuggestions.userId, userId), eq(editSuggestions.field, "description"), inArray(editSuggestions.state, ["live", "accepted"])));
+  for (const { trailId } of described) {
+    const [t] = await db.select({ overrides: trails.overrides }).from(trails).where(eq(trails.id, trailId));
+    const by = t?.overrides.descriptionBy;
+    if (!t || !by?.includes(from)) continue;
+    await db
+      .update(trails)
+      .set({ overrides: { ...t.overrides, descriptionBy: [...new Set(by.map((n) => (n === from ? to : n)))] }, updatedAt: sql`now()` })
+      .where(eq(trails.id, trailId));
+  }
+}
+
 /**
  * Soft-deletes an account (design doc > Account deletion). At once: reviews, photos, condition reports and lists are
  * deleted, ratings are recounted, open suggestions are withdrawn, every session ends, and published descriptions
@@ -212,19 +249,7 @@ export async function deleteAccount({ db, store }: MeDeps, me: Pick<SessionUser,
   await db.update(editSuggestions).set({ state: "rejected", decidedAt: now }).where(and(eq(editSuggestions.userId, me.id), eq(editSuggestions.state, "pending")));
 
   // Published descriptions they helped write keep their open licence, credited to a former member.
-  const described = await db
-    .selectDistinct({ trailId: editSuggestions.trailId })
-    .from(editSuggestions)
-    .where(and(eq(editSuggestions.userId, me.id), eq(editSuggestions.field, "description"), inArray(editSuggestions.state, ["live", "accepted"])));
-  for (const { trailId } of described) {
-    const [t] = await db.select({ overrides: trails.overrides }).from(trails).where(eq(trails.id, trailId));
-    const by = t?.overrides.descriptionBy;
-    if (!t || !by?.includes(me.name)) continue;
-    await db
-      .update(trails)
-      .set({ overrides: { ...t.overrides, descriptionBy: [...new Set(by.map((n) => (n === me.name ? FORMER_MEMBER : n)))] }, updatedAt: now })
-      .where(eq(trails.id, trailId));
-  }
+  await renameCredits(db, me.id, me.name, FORMER_MEMBER);
 
   await db.update(user).set({ deletedAt: now, updatedAt: now }).where(eq(user.id, me.id));
   await db.delete(session).where(eq(session.userId, me.id));

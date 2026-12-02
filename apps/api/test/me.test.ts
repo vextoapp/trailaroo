@@ -77,6 +77,7 @@ describe("export", () => {
     expect(data.conditionReports?.map((r) => r.type)).toEqual(["muddy"]);
     expect(data.photos?.[0]?.original).toMatch(new RegExp(`/v1/me/photos/${photo}/original$`));
     expect(JSON.stringify(data)).not.toContain("Not mine.");
+    expect(JSON.stringify(data)).not.toMatch(/decidedBy|clearedBy/);
 
     const original = await api.app.request(`/v1/me/photos/${photo}/original`, { headers: browser({ cookie: me.cookie }) });
     expect([...new Uint8Array(await original.arrayBuffer())]).toEqual([7, 7]);
@@ -96,6 +97,9 @@ describe("delete account", () => {
     const s = await send(me.cookie, "POST", `/v1/trails/${slug}/suggestions`, { field: "description", value: "A description by the leaver." });
     const { id: sid } = (await s.json()) as { id: string };
     await send(staff, "POST", `/v1/moderation/suggestion/${sid}`, { action: "accept" });
+    // Renamed after writing it: the credit follows the new name, so leaving still removes it.
+    await send(me.cookie, "PATCH", "/v1/me", { name: "Renamed Leaver" });
+    expect(apiTrailSchema.parse(await (await api.app.request(`/v1/trails/${slug}`)).json()).descriptionBy).toEqual(["Renamed Leaver"]);
     const before = await api.database.db.select({ n: trails.ratingCount }).from(trails).where(eq(trails.slug, slug));
 
     expect((await send(me.cookie, "DELETE", "/v1/me", {})).status).toBe(400);
