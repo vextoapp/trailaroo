@@ -27,8 +27,11 @@ export default function Home() {
       <SeenHome />
       <main id="main">
         <div className="home-hero">
-          {/* biome-ignore lint/performance/noImgElement: photos are pre-sized static files; no image optimiser on the server keeps it small and cheap */}
-          <img src={HOME_PHOTOS.hero.src} alt={HOME_PHOTOS.hero.alt} width={1000} height={667} fetchPriority="high" />
+          {/* Phones get a portrait crop: the hero is taller than wide there, so the sides would be cropped away anyway. */}
+          <picture>
+            <source media="(max-width: 599px)" srcSet={HOME_PHOTOS.hero.portrait} width={444} height={666} />
+            <img src={HOME_PHOTOS.hero.src} alt={HOME_PHOTOS.hero.alt} width={1000} height={666} fetchPriority="high" />
+          </picture>
           <div className="hero-bar">
             <Link className="brand" href="/"><svg className="brand-mark" aria-hidden="true"><use href="/icons.svg#i-mark" /></svg><span translate="no">{APP_NAME}</span></Link>
             <span style={{ display: "flex", gap: "var(--space-2)" }}><Link className="glass" href="/explore">{t("home.explore")}</Link><span className="glass-toggle"><ThemeToggle /></span></span>
@@ -62,7 +65,7 @@ export default function Home() {
               {MOODS.map((m) => (
                 <Link key={m.label} className="mood" href={m.key ? `/explore?len=${m.key}` : "/explore"}>
                   {/* biome-ignore lint/performance/noImgElement: photos are pre-sized static files; no image optimiser on the server keeps it small and cheap */}
-                  <img src={m.photo.src} alt="" width={1000} height={667} loading="lazy" />
+                  <img src={m.photo.src} srcSet={`${m.photo.src.replace("-480.", "-320.")} 320w, ${m.photo.src} 480w`} sizes="(min-width: 900px) 25vw, calc(50vw - 30px)" alt="" width={480} height={600} loading="lazy" />
                   <span>{t(m.label)}</span>
                 </Link>
               ))}
