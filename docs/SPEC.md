@@ -598,12 +598,12 @@ Each gate is a hands-on test on a real phone. The next phase starts only once th
 
 **M3 Community**
 
-- [ ] Sign-in with passkey, magic link and Google works in the browser and the installed app on iPhone and Android
-- [ ] Trails move into Postgres + PostGIS behind the Hono API (needed once users write reviews, lists and reports); the web app reads from the API
-- [ ] A new user posts a review with photos in under 30 seconds
-- [ ] Moderation queue, reports, trust levels and appeals work; location data is removed from public photos
-- [ ] Official alerts appear on the matching trails within 30 minutes
-- [ ] Explore and trail page items moved from M2: ratings and the "highest rated" and "most reviewed" sorts, rating on cards and the rating filter, reviews and the AI review summary, save to a list, report a problem, community condition reports and community descriptions
+- [ ] Sign-in with passkey, magic link and Google works in the browser and the installed app on iPhone and Android (built 2 Dec 2026, M3 plan 4, with e2e for the emailed code and link; ticked once the maintainer has set up Google OAuth and Resend and signed in on an iPhone and an Android phone, in the browser and the installed app)
+- [ ] Trails move into Postgres + PostGIS behind the Hono API (needed once users write reviews, lists and reports); the web app reads from the API (built 2 Dec 2026, M3 plans 2 and 3, tested on PostGIS in CI and with an API-outage e2e; ticked once the Postgres and API services run on Railway and trailaroo.com reads from them)
+- [ ] A new user posts a review with photos in under 30 seconds (built 2 Dec 2026, M3 plans 6 and 7; the e2e times a new member from the open review sheet to the "waiting for a moderator" receipt, under 30 seconds at desktop and phone sizes (without a photo); ticked once timed on a real phone with a photo, after R2 is set up)
+- [ ] Moderation queue, reports, trust levels and appeals work; location data is removed from public photos (built 2 Dec 2026, M3 plans 5, 7, 10 and 11: API tests for every rule, an e2e of remove, appeal and restore by a second moderator, and metadata stripping tested on GPS-tagged JPEG and HEIC files; ticked once merged and tried on the live site)
+- [ ] Official alerts appear on the matching trails within 30 minutes (the app side is tested: matched alerts show on trail pages with source and time, and a newer alerts file shows within 5 minutes on an open page. Worst case is the worker's 30-minute poll plus the 60-second cache, so a little over 30 minutes; a 25-minute poll would meet it. Ticked once the Railway conditions cron is running and a live alert has been seen on its trail in time)
+- [ ] Explore and trail page items moved from M2: ratings and the "highest rated" and "most reviewed" sorts, rating on cards and the rating filter, reviews and the AI review summary, save to a list, report a problem, community condition reports and community descriptions (all built 2 Dec 2026, M3 plans 6 to 12; the AI summary needs the Anthropic key and the weekly cron; ticked once merged and live. Known gap: water reports are listed in text but not yet marked on the map's water points, and trail pages are 11 kB over the first-load JS budget, see docs/perf)
 
 **M4 Record and navigate**
 
