@@ -170,7 +170,7 @@ export function listRoutes({ db }: { db: Db }) {
     // Names and descriptions of shared lists are public text: the same rules as posts.
     if (input.visibility !== "private" && ruleReasons(`${input.name} ${input.description ?? ""}`).length) return c.json({ error: "text_not_allowed" }, 400);
     const id = uuidv7();
-    await db.insert(lists).values({ id, ownerId: owner, name: input.name, description: input.description ?? null, visibility: input.visibility, linkToken: input.visibility === "link" ? newToken() : null });
+    await db.insert(lists).values({ id, ownerId: owner, name: input.name, description: input.description || null, visibility: input.visibility, linkToken: input.visibility === "link" ? newToken() : null });
     return c.json(await toApi(id, owner), 201);
   });
 
@@ -183,7 +183,8 @@ export function listRoutes({ db }: { db: Db }) {
     if (l.system && (input.name || input.description !== undefined)) return c.json({ error: "favourites_fixed" }, 400);
     const visibility = input.visibility ?? l.visibility;
     const name = input.name ?? l.name;
-    const description = input.description ?? l.description;
+    // An empty description clears it; leaving it out keeps it.
+    const description = input.description === undefined ? l.description : input.description || null;
     if (visibility !== "private" && ruleReasons(`${name} ${description ?? ""}`).length) return c.json({ error: "text_not_allowed" }, 400);
     await db
       .update(lists)
@@ -223,6 +224,8 @@ export function listRoutes({ db }: { db: Db }) {
     const found = await target(id, slug, meId(c));
     if (!found) return c.json({ error: "not_found" }, 404);
     const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(listItems).where(eq(listItems.listId, id));
+    const [already] = await db.select({ listId: listItems.listId }).from(listItems).where(and(eq(listItems.listId, id), eq(listItems.trailId, found.trailId)));
+    if (already) return c.json({ ok: true as const }, 200);
     if (n >= MAX_ITEMS) return c.json({ error: "list_full" }, 400);
     await db.insert(listItems).values({ listId: id, trailId: found.trailId, position: n }).onConflictDoNothing();
     await db.update(lists).set({ updatedAt: sql`now()` }).where(eq(lists.id, id));

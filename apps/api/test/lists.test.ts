@@ -72,6 +72,12 @@ describe("lists", () => {
     expect((await myLists(sam, b?.slug))[0]).toMatchObject({ system: "favourites", count: 1, contains: true });
   });
 
+  it("clears a description sent empty, and keeps it when left out", async () => {
+    const l = apiListSchema.parse(await (await call(alex, "POST", "/v1/lists", { name: "Notes", description: "Old" })).json());
+    expect(apiListSchema.parse(await (await call(alex, "PATCH", `/v1/lists/${l.id}`, { visibility: "private" })).json()).description).toBe("Old");
+    expect(apiListSchema.parse(await (await call(alex, "PATCH", `/v1/lists/${l.id}`, { description: "" })).json()).description).toBeNull();
+  });
+
   it("refuses spammy names on shared lists", async () => {
     expect((await call(alex, "POST", "/v1/lists", { name: "Buy now www.cheap.shop", visibility: "public" })).status).toBe(400);
   });
