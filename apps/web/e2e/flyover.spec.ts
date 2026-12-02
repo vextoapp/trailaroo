@@ -23,7 +23,20 @@ async function doneM(page: Page): Promise<number> {
   return Number((m[1] ?? "").replace(/,/g, "")) * (m[2] === "km" ? 1000 : 1);
 }
 
-async function startFlyover(page: Page, url = fixtureUrl) {
+// CI renders 3D terrain in software, about 1 s per step: give every test triple time.
+test.beforeEach(() => test.slow());
+
+/**
+ * A trail of 15 km or more flies for the full 90 s. The fixture's 1.7 km takes only 20 s, which a slow CI runner can
+ * use up before the test acts: Pause then turns into Play as the click lands, and the click starts it again.
+ */
+const longUrl = () => {
+  const long = trails.find((t) => t.lengthM >= 15_000);
+  if (!long) throw new Error("no trail of 15 km or more");
+  return `/trails/${long.slug}`;
+};
+
+async function startFlyover(page: Page, url = longUrl()) {
   await page.goto(url);
   await flyButton(page).click();
   await expect(trailMap(page)).toHaveAttribute("data-tour", "playing");
@@ -52,13 +65,7 @@ test("Escape stops the flyover and returns focus", async ({ page }) => {
 });
 
 test("dragging the map pauses the flyover", async ({ page }) => {
-  // CI renders 3D terrain in software, so each mouse step waits on a slow frame: allow more than the default time.
-  // A long trail flies for the full 90 s, so the flyover can't finish before the drag lands (the fixture's 1.7 km
-  // takes only 20 s, which a slow CI runner can use up).
-  test.slow();
-  const long = trails.find((t) => t.lengthM >= 15_000);
-  if (!long) throw new Error("no trail of 15 km or more");
-  await startFlyover(page, `/trails/${long.slug}`);
+  await startFlyover(page);
   await expect.poll(() => doneM(page)).toBeGreaterThan(0); // some way along, so a restart from 0 would show
   await trailMap(page).scrollIntoViewIfNeeded();
   const box = await trailMap(page).boundingBox();

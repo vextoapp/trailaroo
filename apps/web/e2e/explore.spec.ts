@@ -65,6 +65,8 @@ test("Home explains the app and leads to Explore", async ({ page }) => {
 test("Length chips filter trails; someone browsing Explore isn't shown the intro strip", async ({ page }) => {
   await page.goto("/explore?len=long");
   const heading = page.locator("#count");
+  // The page reads ?len=long after it loads: until then the count is every trail.
+  await expect(page.getByRole("button", { name: "Any length" })).toHaveAttribute("aria-pressed", "false");
   await expect(heading).toHaveText(/^\d+ trails?$/);
   const long = Number((await heading.textContent())?.match(/\d+/)?.[0]);
   await page.getByRole("button", { name: "Any length" }).click();
