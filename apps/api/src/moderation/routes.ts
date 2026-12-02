@@ -365,7 +365,7 @@ const routes = {
     method: "get",
     path: "/v1/moderation/log",
     summary: "Recent moderation decisions (stewards and staff)",
-    responses: { 200: json("Newest first", apiModLogSchema), 403: err("Not a moderator") },
+    responses: { 200: json("Newest first", apiModLogSchema), 401: err("Not signed in"), 403: err("Not a moderator") },
   }),
   photo: createRoute({
     method: "get",

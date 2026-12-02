@@ -13,7 +13,9 @@ type Decision = "approve" | "remove" | "restore" | "confirm" | "clear" | "accept
 
 /** Steward and staff moderation (docs/mockups/moderation.html): the queue in tabs, decisions, and the log. */
 export function ModerationView() {
-  const [tab, setTab] = useState<ModTab>("held");
+  // Unknown until the URL is read on the client, so the queue is fetched once, for the right tab.
+  const [asked, setTab] = useState<ModTab>();
+  const tab = asked ?? "held";
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [removing, setRemoving] = useState<ApiModItem>();
   const [note, setNote] = useState<Key>();
@@ -33,13 +35,14 @@ export function ModerationView() {
   }, []);
   // The tab lives in the URL, so a moderator can link to "Appeals" or reload without losing their place.
   useEffect(() => {
-    const asked = new URLSearchParams(location.search).get("tab");
-    if (asked && (MOD_TABS as readonly string[]).includes(asked)) setTab(asked as ModTab);
+    const fromUrl = new URLSearchParams(location.search).get("tab") ?? "";
+    setTab((MOD_TABS as readonly string[]).includes(fromUrl) ? (fromUrl as ModTab) : "held");
   }, []);
   useEffect(() => {
+    if (!asked) return;
     history.replaceState(null, "", tab === "held" ? "/moderation" : `/moderation?tab=${tab}`);
     void refresh(tab);
-  }, [refresh, tab]);
+  }, [refresh, asked, tab]);
 
   const send = async (path: string, body: object) => {
     setBusy(true);
