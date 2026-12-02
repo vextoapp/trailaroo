@@ -6,7 +6,7 @@
     "predev": "node scripts/sync-assets.mjs",
     "dev": "next dev",
     "prebuild": "node scripts/sync-assets.mjs",
-    "build": "next build",
+    "build": "node scripts/with-api.mjs next build",
     "start": "node .next/standalone/apps/web/server.js",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",

@@ -3,6 +3,9 @@ import { defineConfig, devices } from "@playwright/test";
 const port = 3100;
 const openMeteoPort = 3199;
 const alertsPort = 3198;
+const apiPort = 3196;
+/** The web server reads the API through this switchable proxy (e2e/api-proxy-fixture.mjs). */
+const apiProxyPort = 3195;
 
 export default defineConfig({
   testDir: "e2e",
@@ -18,8 +21,11 @@ export default defineConfig({
   webServer: [
     // Tests run against the production build, so the service worker behaves as it will live.
     // Weather and alerts come from local stand-ins: no third-party calls in tests.
-    { command: `PORT=${port} OPEN_METEO_URL=http://127.0.0.1:${openMeteoPort} ALERTS_URL=http://127.0.0.1:${alertsPort}/conditions/alerts.json pnpm start`, port, reuseExistingServer: false, // always ours, so it always gets the stand-in URLs
+    { command: `PORT=${port} API_URL=http://127.0.0.1:${apiProxyPort} OPEN_METEO_URL=http://127.0.0.1:${openMeteoPort} ALERTS_URL=http://127.0.0.1:${alertsPort}/conditions/alerts.json pnpm start`, port, reuseExistingServer: false, // always ours, so it always gets the stand-in URLs
       timeout: 60_000 },
+    // The trail API on a fresh in-memory database, filled from the repo's trails.json.
+    { command: `pnpm --filter @trailaroo/api exec tsx src/main.ts`, env: { DATABASE_URL: "pglite://memory", PORT: String(apiPort) }, url: `http://127.0.0.1:${apiPort}/health`, reuseExistingServer: !process.env.CI, timeout: 120_000 },
+    { command: "node e2e/api-proxy-fixture.mjs", url: `http://127.0.0.1:${apiProxyPort}/health`, reuseExistingServer: !process.env.CI, timeout: 10_000 },
     { command: "node e2e/open-meteo-fixture.mjs", url: `http://127.0.0.1:${openMeteoPort}/count`, reuseExistingServer: !process.env.CI, timeout: 10_000 },
     { command: "node e2e/alerts-fixture.mjs", url: `http://127.0.0.1:${alertsPort}/conditions/alerts.json`, reuseExistingServer: !process.env.CI, timeout: 10_000 },
   ],

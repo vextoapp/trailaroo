@@ -1,18 +1,21 @@
-import { DEFAULT_LOCALE, exploreTrail, formatClimb, formatDistance, formatDuration, t } from "@trailaroo/core";
+import { DEFAULT_LOCALE, exploreTrail, formatClimb, formatDistance, formatDuration, t, trailFacts } from "@trailaroo/core";
 import { closuresMessages } from "@trailaroo/core/trail-i18n";
-import { getTrailPhotos, trailFacts, trails } from "@trailaroo/core/trails";
 import type { Metadata } from "next";
 import { PhotoCarousel } from "@/components/photo-carousel";
 import { SeenHome } from "@/components/seen-home";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
+import { listTrails } from "@/lib/trails";
 import { type ExploreCard, ExploreView } from "../explore-view";
 
 export const metadata: Metadata = { title: t("explore.title") };
 
-export default function ExplorePage() {
+export const revalidate = 300;
+
+export default async function ExplorePage() {
+  const { trails } = await listTrails();
   const cards: ExploreCard[] = trails.map((trail) => {
     const facts = trailFacts(trail);
-    const photos = getTrailPhotos(trail.osmId).slice(0, 3);
+    const photos = trail.photos.slice(0, 3);
     return {
       ...exploreTrail(trail, facts),
       facts: [formatDistance(trail.lengthM), trail.stats && t("explore.climb", { climb: formatClimb(trail.stats.gainM) }), facts && formatDuration(facts.timeS)].filter(Boolean).join(" · "),

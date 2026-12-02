@@ -1,7 +1,16 @@
-import type { Difficulty } from "./difficulty";
+import { type Difficulty, difficulty, estimateTimeS } from "./difficulty";
 import { type ExploreTrail, SURFACE_CHIPS } from "./explore";
 import { surfaceBreakdown } from "./surface";
 import { firstSeenMs, type Trail } from "./trail";
+
+/** Difficulty and estimated time, derived from the stored stats so the models can change without re-importing. */
+export function trailFacts(trail: Trail): { difficulty: Difficulty; timeS: number } | undefined {
+  if (!trail.stats) return undefined;
+  return {
+    difficulty: difficulty(trail.family, trail.lengthM, trail.stats.gainM, trail.osmTags),
+    timeS: estimateTimeS(trail.family, trail.lengthM, trail.stats.gainM),
+  };
+}
 
 export function exploreTrail(trail: Trail, facts?: { difficulty: Difficulty; timeS: number }): ExploreTrail {
   let surfaces: ExploreTrail["surfaces"] = [];

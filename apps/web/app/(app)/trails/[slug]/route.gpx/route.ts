@@ -1,16 +1,16 @@
 import { APP_NAME } from "@trailaroo/core";
 import { toGpx } from "@trailaroo/core/exports";
-import { getTrail, trails } from "@trailaroo/core/trails";
 import { notFound } from "next/navigation";
 import { SITE_URL } from "@/lib/site";
+import { getTrail, listTrails } from "@/lib/trails";
 
-// The route as a .gpx download, built once per trail at build time.
+// The route as a .gpx download, built per trail at build time and revalidated from the API every 5 minutes.
 export const dynamic = "force-static";
-export const dynamicParams = false;
-export const generateStaticParams = () => trails.map((trail) => ({ slug: trail.slug }));
+export const revalidate = 300;
+export const generateStaticParams = async () => (await listTrails()).trails.map((trail) => ({ slug: trail.slug }));
 
 export async function GET(_request: Request, { params }: { params: Promise<{ slug: string }> }) {
-  const trail = getTrail((await params).slug);
+  const trail = await getTrail((await params).slug);
   if (!trail) notFound();
   return new Response(toGpx(trail, { url: `${SITE_URL}/trails/${trail.slug}`, appName: APP_NAME }), {
     headers: {

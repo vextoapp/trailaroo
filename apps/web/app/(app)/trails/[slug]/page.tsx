@@ -1,10 +1,9 @@
-import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, windowGrades } from "@trailaroo/core";
+import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, trailFacts, windowGrades } from "@trailaroo/core";
 import placesData from "@trailaroo/core/data/places.json";
 import { tourOrder } from "@trailaroo/core/flyover";
 import { placeFileSchema } from "@trailaroo/core/places";
 import { safetyMessages, tt } from "@trailaroo/core/trail-i18n";
 import { describeTrail, nearestTown, routeInWords } from "@trailaroo/core/trail-text";
-import { getTrail, getTrailPhotos, importedAt, trailFacts, trails } from "@trailaroo/core/trails";
 import { cellOf } from "@trailaroo/core/weather";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -27,6 +26,7 @@ import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { OFFICIAL } from "@/lib/alerts";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
+import { getTrail, listTrails } from "@/lib/trails";
 
 /** Screen-reader cue for a link that opens a new tab. */
 const NewTab = () => <span className="visually-hidden"> {tt("trail.newTab")}</span>;
@@ -37,11 +37,12 @@ const CAPAD_URL = "https://www.dcceew.gov.au/environment/land/nrs/science/capad"
 /** Towns for "the nearest town is…", read at build time; server-only, never sent to the browser. */
 const places = placeFileSchema.parse(placesData as unknown).places;
 
-export const dynamicParams = false;
-export const generateStaticParams = () => trails.map((trail) => ({ slug: trail.slug }));
+// Built for every trail; a trail added later renders on its first visit. Revalidated from the API every 5 minutes.
+export const revalidate = 300;
+export const generateStaticParams = async () => (await listTrails()).trails.map((trail) => ({ slug: trail.slug }));
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
-  const trail = getTrail((await params).slug);
+  const trail = await getTrail((await params).slug);
   if (!trail) return {};
   const description = metaDescription(trail);
   return {
@@ -121,8 +122,9 @@ const coordFmt = new Intl.NumberFormat(DEFAULT_LOCALE, { minimumFractionDigits: 
 const dateFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month: "long", year: "numeric" });
 
 export default async function TrailPage({ params }: Params) {
-  const trail = getTrail((await params).slug);
+  const trail = await getTrail((await params).slug);
   if (!trail) notFound();
+  const { importedAt, trails } = await listTrails();
   const [lon, lat] = trail.start;
   const directions = (mode: "driving" | "transit" | "walking") => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
   const osmUrl = `https://www.openstreetmap.org/relation/${trail.osmId}`;
@@ -133,7 +135,7 @@ export default async function TrailPage({ params }: Params) {
   /** Open to the wind: tagged for views, or passing a peak or viewpoint (lowers the wind threshold). */
   const exposed = !!(trail.tags?.some((tag) => tag.tag === "views") || trail.sights?.some((s) => s.kind === "peak" || s.kind === "viewpoint"));
   const length = formatDistance(trail.lengthM);
-  const trailPhotos = getTrailPhotos(trail.osmId);
+  const trailPhotos = trail.photos;
   const photos = trailPhotos.map(asPhoto);
   const hasWikidata = trail.sights?.some((s) => s.description);
   const [wikidataBefore, wikidataAfter] = tt("trail.credit.wikidata").split("{wikidata}");
@@ -253,7 +255,7 @@ export default async function TrailPage({ params }: Params) {
             <LazyWeather cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} routeType={trail.stats?.routeType} />
             <noscript><p className="meta">{tt("weather.noscript")}</p></noscript>
           </section>
-          <RelatedTrails trail={trail} />
+          <RelatedTrails trail={trail} trails={trails} />
           <section aria-labelledby="about-h" style={{ marginTop: "var(--space-7)" }}>
             <h2 id="about-h">{t("trail.aboutData")}</h2>
             <p style={{ marginTop: "var(--space-3)" }}>{t("trail.aboutDataBody", { id: trail.osmId, date: dateFmt.format(new Date(importedAt)) })}</p>

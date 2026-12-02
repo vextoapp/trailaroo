@@ -7,7 +7,7 @@ const SIMILAR_M = 100_000;
 const MAX_RELATED = 4;
 
 /** Trails starting within 10 km of this one's start, closest first, up to 4. */
-export function nearbyTrails(trail: Trail, all: readonly Trail[]): Trail[] {
+export function nearbyTrails<T extends Trail>(trail: T, all: readonly T[]): T[] {
   return all
     .filter((other) => other.id !== trail.id)
     .map((other) => ({ other, d: distanceM(trail.start, other.start) }))
@@ -19,11 +19,11 @@ export function nearbyTrails(trail: Trail, all: readonly Trail[]): Trail[] {
 
 /** Same family, start within 100 km, length within 30%, climb within 30% or 100 m (the wider), not in `exclude`.
  *  Ranked by |ln(lenA/lenB)| + |gainA - gainB| / max(gainA, 100), up to 4. Trails without stats are never similar. */
-export function similarTrails(trail: Trail, all: readonly Trail[], exclude: readonly Trail[]): Trail[] {
+export function similarTrails<T extends Trail>(trail: T, all: readonly T[], exclude: readonly T[]): T[] {
   if (!trail.stats) return [];
   const gainA = trail.stats.gainM;
   const skip = new Set([trail.id, ...exclude.map((t) => t.id)]);
-  const scored: { other: Trail; score: number }[] = [];
+  const scored: { other: T; score: number }[] = [];
   for (const other of all) {
     if (skip.has(other.id) || !other.stats || other.family !== trail.family) continue;
     const ratio = other.lengthM / trail.lengthM;

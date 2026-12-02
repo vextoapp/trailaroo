@@ -741,6 +741,7 @@ Your Raspberry Pi 3 B+ (1 GB RAM) runs one job: the conditions worker. The rest 
 | Hillshade and 3D terrain share one source (1 Dec 2026) | MapLibre logs a warning that the hillshade and 3D terrain layers share one raster-dem source. Accepted: it means one set of terrain tile downloads. |
 | First-load JS after plan 6 (1 Dec 2026) | Trail page 198.4 kB, up from 198.3 kB (median of 3 runs, MapLibre chunk subtracted), under 200 kB with 1.6 kB headroom. The flyover and photo tour code loads on tap. See docs/perf/2026-11-28-m2-baseline.md. |
 | Steepest-stretch wording (30 Nov 2026) | The sentence says the trail "is up to" that grade, not "climbs", because the steepest stretch can be a descent. |
+| Web build and the API (2 Dec 2026) | Railway builds can't reach private services, so `pnpm build` starts a throwaway API on in-memory PGlite filled from the repo's trails.json, prerenders every page from it, then stops it. The running site revalidates home, Explore, trail pages and their downloads from the real API (`API_URL`) every 5 minutes, and keeps serving the last good copy while the API is down (e2e `api-outage.spec.ts`). A trail added after a deploy renders on its first visit. |
 
 **Still open (sensible defaults so building isn't blocked)**
 

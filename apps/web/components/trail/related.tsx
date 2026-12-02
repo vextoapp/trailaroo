@@ -1,10 +1,10 @@
-import { distanceM, formatClimb, formatDistance, type Trail } from "@trailaroo/core";
+import { distanceM, formatClimb, formatDistance } from "@trailaroo/core";
+import type { ApiTrail } from "@trailaroo/core/api";
 import { nearbyTrails, similarTrails } from "@trailaroo/core/related";
 import { tt } from "@trailaroo/core/trail-i18n";
-import { trails } from "@trailaroo/core/trails";
 import { TrailCard } from "../trail-card";
 
-function Cards({ id, title, items }: { id: string; title: string; items: { trail: Trail; meta: string }[] }) {
+function Cards({ id, title, items }: { id: string; title: string; items: { trail: ApiTrail; meta: string }[] }) {
   if (!items.length) return null;
   return (
     <section className="section" aria-labelledby={id}>
@@ -17,7 +17,7 @@ function Cards({ id, title, items }: { id: string; title: string; items: { trail
 }
 
 /** Nearby trails (by start) and similar ones (length, climb, family), each section hidden when empty. */
-export function RelatedTrails({ trail }: { trail: Trail }) {
+export function RelatedTrails({ trail, trails }: { trail: ApiTrail; trails: readonly ApiTrail[] }) {
   const nearby = nearbyTrails(trail, trails);
   const similar = similarTrails(trail, trails, nearby);
   return (
