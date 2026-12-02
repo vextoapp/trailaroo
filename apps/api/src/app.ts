@@ -8,6 +8,8 @@ import { authRoutes } from "./auth/routes";
 import { type AppEnv, sessionMiddleware } from "./auth/session";
 import { reviewRoutes } from "./community/reviews";
 import type { Screener } from "./moderation/ai";
+import { photoRoutes } from "./photos/routes";
+import { localStore, type PhotoStore } from "./photos/storage";
 import { getTrail, listRatings, listTrails } from "./trails";
 
 export type Deps = {
@@ -16,9 +18,12 @@ export type Deps = {
   sendEmail: SendEmail;
   providers?: { google: boolean };
   emailsPerNetwork?: number;
+  emailsPerAddress?: number;
   /** Claude Haiku checks; absent when there is no API key. */
   screener?: Screener;
   aiCapUsd?: number;
+  /** Where photos go: R2 in production, a local folder in dev and tests. */
+  store?: PhotoStore;
 };
 
 /** Public reads are cached for 5 minutes by browsers, the CDN and the web app's revalidation. */
@@ -54,7 +59,7 @@ const trailRoute = createRoute({
   },
 });
 
-export function createApp({ db, auth, sendEmail, providers = { google: false }, emailsPerNetwork, screener, aiCapUsd = 5 }: Deps) {
+export function createApp({ db, auth, sendEmail, providers = { google: false }, emailsPerNetwork, emailsPerAddress, screener, aiCapUsd = 5, store = localStore() }: Deps) {
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) return c.json({ error: "invalid_request" }, 400);
@@ -68,8 +73,9 @@ export function createApp({ db, auth, sendEmail, providers = { google: false }, 
     if (!c.res.headers.has("Cache-Control")) c.res.headers.set("Cache-Control", "private, no-store");
   });
   app.use(sessionMiddleware(auth));
-  app.route("/", authRoutes(auth, sendEmail, providers, emailsPerNetwork));
-  app.route("/", reviewRoutes({ db, screener, capUsd: aiCapUsd }));
+  app.route("/", authRoutes(auth, sendEmail, providers, emailsPerNetwork, emailsPerAddress));
+  app.route("/", reviewRoutes({ db, store, screener, capUsd: aiCapUsd }));
+  app.route("/", photoRoutes({ db, store, screener, capUsd: aiCapUsd, serveLocalFiles: store.where.startsWith("local") }));
 
   app.get("/health", async (c) => {
     const ok = await db.execute(sql`select 1`).then(

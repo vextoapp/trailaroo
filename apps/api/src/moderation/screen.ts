@@ -1,4 +1,4 @@
-import { HELD_FIRST, publishesInstantly } from "@trailaroo/core/trust";
+import { canModerate, HELD_FIRST, publishesInstantly } from "@trailaroo/core/trust";
 import { aiUsage, and, type Db, eq, sql } from "@trailaroo/db";
 import type { SessionUser } from "../auth/session";
 import type { Reason, Screener, ScreenInput } from "./ai";
@@ -39,7 +39,8 @@ async function settleAi(db: Db, month: string, usd: number): Promise<void> {
  * - then Claude Haiku, while this month's spend is under the cap; it also suggests alt text for photos;
  * - anything flagged waits; an AI failure waits ("fail closed");
  * - a New member's first 3 posts wait; Members and above go live when nothing is flagged;
- * - a photo never goes live unchecked: with no AI (no key, cap spent) it waits for a person;
+ * - a photo never goes live unchecked: with no AI (no key, cap spent) it waits for a person, unless that person
+ *   is a steward or staff (they are the people who would check it);
  * - condition and water reports are safety information: a New member's go live (shown as unconfirmed) unless flagged.
  */
 export async function screenPost(deps: ScreenDeps, input: ScreenInput, author: Author): Promise<ScreenResult> {
@@ -52,7 +53,7 @@ export async function screenPost(deps: ScreenDeps, input: ScreenInput, author: A
     altText = verdict.altText;
     if (verdict.verdict === "flag") reasons.push(...verdict.reasons);
     if (verdict.verdict === "error") reasons.push("ai_unavailable");
-  } else if (input.imageWebpBase64) {
+  } else if (input.imageWebpBase64 && !canModerate(author.role)) {
     reasons.push("ai_unavailable");
   }
   const held = !publishesInstantly(author.trustLevel as 0 | 1 | 2, author.role) && author.approved < HELD_FIRST;

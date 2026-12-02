@@ -14,6 +14,18 @@ export type ApiTrailList = z.infer<typeof apiTrailListSchema>;
 
 export const apiErrorSchema = z.object({ error: z.string() });
 
+/** A live community photo (its licence and author are shown with it). Location and camera data are never included. */
+export const apiPhotoSchema = z.object({
+  id: z.string(),
+  width: z.number().int(),
+  height: z.number().int(),
+  alt: z.string(),
+  license: z.enum(["CC-BY-SA-4.0", "CC-BY-4.0"]),
+  placeholder: z.string(),
+  urls: z.object({ w400: z.string(), w960: z.string(), w1600: z.string() }),
+});
+export type ApiPhoto = z.infer<typeof apiPhotoSchema>;
+
 /** A review as the API serves it (CC BY-SA 4.0). `state` only on the author's own reviews. */
 export const apiReviewSchema = z.object({
   id: z.string(),
@@ -26,6 +38,8 @@ export const apiReviewSchema = z.object({
   hikedOn: z.string(),
   activity: z.string().nullable(),
   photoIds: z.array(z.string()),
+  /** The review's live photos. */
+  photos: z.array(apiPhotoSchema).default([]),
   author: z.object({ name: z.string(), handle: z.string() }),
   createdAt: z.string(),
   state: z.enum(["pending", "live", "hidden", "removed"]).optional(),
@@ -40,3 +54,19 @@ export const apiReviewListSchema = z.object({
   mine: z.array(apiReviewSchema),
 });
 export type ApiReviewList = z.infer<typeof apiReviewListSchema>;
+
+
+
+/** The answer to an upload: live photos have URLs; a photo waiting for a moderator doesn't yet. */
+export const apiUploadSchema = z.object({
+  id: z.string(),
+  state: z.enum(["pending", "live", "hidden", "removed"]),
+  altText: z.string(),
+  altSuggested: z.boolean(),
+  width: z.number().int(),
+  height: z.number().int(),
+  placeholder: z.string(),
+  hasLocation: z.boolean(),
+  urls: apiPhotoSchema.shape.urls.optional(),
+});
+export type ApiUpload = z.infer<typeof apiUploadSchema>;

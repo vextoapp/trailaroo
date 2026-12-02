@@ -492,3 +492,6 @@ fieldset.field { border: 0; padding: 0; margin: 0; }
 .stars { display: inline-flex; color: var(--diff-moderate); }
 .stars svg { width: 15px; height: 15px; }
 details.more summary { cursor: pointer; font-weight: 650; min-height: var(--tap); display: flex; align-items: center; }
+.review-photos { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; }
+.review-photos a { flex: none; display: block; border-radius: var(--radius-s); overflow: hidden; }
+.review-photos img { width: 120px; height: 120px; object-fit: cover; background-size: cover; }

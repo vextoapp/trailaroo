@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { STAFF } from "../playwright.config";
+import { staffFor } from "../playwright.config";
 import { newEmail, signInByEmail, signInInSheet } from "./auth";
 import { ACT_SLUG, FIXTURE_SLUG } from "./fixtures";
 
@@ -34,7 +34,7 @@ test("asking to post without stars says what's missing", async ({ page }) => {
 });
 
 test("a staff review goes live, shows its rating, and Explore can sort and filter by it", async ({ page }, info) => {
-  const staff = STAFF[info.project.name === "phone" ? 0 : 1] ?? "";
+  const staff = staffFor(info.project.name, "reviews");
   const slug = info.project.name === "phone" ? ACT_SLUG : FIXTURE_SLUG;
   await signInByEmail(page, staff);
   await page.goto(`/trails/${slug}#write-review`);
@@ -43,7 +43,7 @@ test("a staff review goes live, shows its rating, and Explore can sort and filte
   await sheet.getByLabel(/What was it like/).fill("A favourite, every season.");
   await sheet.getByText("More details: date, difficulty, parking").click();
   // A different date per retry, so a retried test isn't refused as a second review of the same hike.
-  await sheet.getByLabel("Hiked on").fill(`2026-0${1 + info.retry}-15`);
+  await sheet.getByLabel("Hiked on").fill(`2026-0${1 + info.retry}-${10 + info.repeatEachIndex}`);
   await page.getByRole("button", { name: "Post review" }).click();
   await expect(reviewsSection(page).getByRole("status").filter({ hasText: "Posted" })).toBeVisible();
 

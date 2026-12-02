@@ -2,10 +2,11 @@
 import { type ApiReview, apiReviewSchema } from "@trailaroo/core/api";
 import { ct } from "@trailaroo/core/community-i18n";
 import { DIFFICULTY_FELT, PARKING, REVIEW_CONDITIONS, REVIEW_TAGS } from "@trailaroo/core/ratings";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
 import { outbox } from "@/lib/outbox";
+import { PhotoPicker, type Picked } from "./photo-picker";
 
 /** What became of a post: live, waiting for a moderator, or saved on this phone until there's signal. */
 export type Posted = { state: "live" | "pending" | "queued"; review?: ApiReview };
@@ -29,6 +30,12 @@ export default function WriteReviewSheet({ open, onClose, slug, trailName, onPos
   const [hikedOn, setHikedOn] = useState(todayLocal);
   const [felt, setFelt] = useState<string>();
   const [parking, setParking] = useState<string>();
+  const [photos, setPhotos] = useState<Picked[]>([]);
+  // The latest photos, for a post that's waiting on uploads to finish.
+  const photosNow = useRef(photos);
+  useEffect(() => {
+    photosNow.current = photos;
+  }, [photos]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Key>();
 
@@ -40,16 +47,32 @@ export default function WriteReviewSheet({ open, onClose, slug, trailName, onPos
     setHikedOn(todayLocal());
     setFelt(undefined);
     setParking(undefined);
+    setPhotos([]);
     setError(undefined);
   };
 
   const post = async (e: FormEvent) => {
     e.preventDefault();
     if (!rating) return setError("write.ratingNeeded");
+    if (photos.some((p) => p.status === "done" && !p.altText.trim())) return setError("photos.altNeeded");
     setBusy(true);
     setError(undefined);
+    // Pressing Post while photos upload waits for them (up to 2 minutes), then posts.
+    for (let waited = 0; photosNow.current.some((p) => p.status === "uploading") && waited < 120_000; waited += 200) await new Promise((r) => setTimeout(r, 200));
+    const uploaded = photosNow.current.filter((p) => p.status === "done" && p.upload);
+    if (uploaded.some((p) => !p.altText.trim())) {
+      setBusy(false);
+      return setError("photos.altNeeded");
+    }
     const box = outbox();
-    const payload = { rating, body: body.trim() || undefined, tags, conditions, hikedOn, difficultyFelt: felt, parking };
+    // Photo details first: the outbox sends in order, so they're saved before the review that shows them.
+    for (const p of uploaded) {
+      const up = p.upload;
+      if (!up) continue;
+      const patch = { altText: p.altText.trim() !== up.altText ? p.altText.trim() : undefined, license: p.license !== "CC-BY-SA-4.0" ? p.license : undefined, pinToTrail: p.pin || undefined };
+      if (patch.altText || patch.license || patch.pinToTrail) await box.enqueue({ method: "PATCH", path: `/v1/photos/${up.id}`, body: patch });
+    }
+    const payload = { rating, body: body.trim() || undefined, tags, conditions, hikedOn, difficultyFelt: felt, parking, photoIds: uploaded.map((p) => p.upload?.id).filter(Boolean) };
     let key = "";
     const outcome = new Promise<Posted | { error: Key }>((resolve) => {
       const timer = setTimeout(() => resolve({ state: "queued" }), WAIT_MS);
@@ -91,7 +114,7 @@ export default function WriteReviewSheet({ open, onClose, slug, trailName, onPos
       title={ct("write.title", { trail: trailName })}
       foot={
         <button type="submit" form="write-review" className="btn btn-primary" disabled={busy}>
-          {busy ? ct("write.posting") : ct("write.post")}
+          {!busy ? ct("write.post") : photos.some((p) => p.status === "uploading") ? ct("photos.waitingUploads") : ct("write.posting")}
         </button>
       }
     >
@@ -114,6 +137,7 @@ export default function WriteReviewSheet({ open, onClose, slug, trailName, onPos
           <span>{ct("write.body")} <span className="meta">{ct("write.optional")}</span></span>
           <textarea name="body" maxLength={5000} placeholder={ct("write.bodyPlaceholder")} value={body} onChange={(e) => setBody(e.target.value)} />
         </label>
+        <PhotoPicker slug={slug} value={photos} onChange={setPhotos} />
         <fieldset className="field">
           <legend>{ct("write.tags")} <span className="meta">{ct("write.optional")}</span></legend>
           <div className="chips wrap">{chips(REVIEW_TAGS, (v) => tags.includes(v), (v) => setTags(toggle(tags, v)), (v) => ct(`tag.${v}` as Key))}</div>
