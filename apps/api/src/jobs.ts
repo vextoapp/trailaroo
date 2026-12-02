@@ -21,7 +21,7 @@ try {
     const summariser = env.ANTHROPIC_API_KEY ? claudeSummariser(new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })) : undefined;
     if (!summariser) console.log("no ANTHROPIC_API_KEY: no summaries written");
     const r = await runSummaries({ db: database.db, summariser, capUsd: env.AI_MONTHLY_CAP_USD });
-    console.log(`summaries: ${r.written} written, ${r.skipped} unchanged, ${r.rejected} rejected (bad citations)${r.capReached ? ", stopped: AI cap reached or no key" : ""}`);
+    console.log(`summaries: ${r.written} written, ${r.skipped} unchanged, ${r.rejected} rejected (bad citations or a failed AI call)${r.capReached ? ", stopped: AI cap reached or no key" : ""}`);
   } else {
     console.log(describeSweep(await runSweeps({ db: database.db, store: chooseStore(process.env) })));
   }

@@ -5,7 +5,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { AI_SUMMARY_MIN_REVIEWS } from "@trailaroo/core/ratings";
-import { and, type Db, desc, eq, isNotNull, isNull, max, reviewSummaries, reviews, sql, trails } from "@trailaroo/db";
+import { and, type Db, desc, eq, isNotNull, isNull, max, reviewSummaries, reviews, sql, trails, user } from "@trailaroo/db";
 import { z } from "zod";
 import { SCREEN_MODEL } from "../moderation/ai";
 import { monthOf, reserveAi, settleAi } from "../moderation/screen";
@@ -82,7 +82,8 @@ export function checkCitations(output: SummaryOutput, ids: readonly string[]): {
 export type SummaryDeps = { db: Db; summariser?: Summariser; capUsd: number; now?: () => Date };
 export type SummaryRun = { written: number; skipped: number; rejected: number; capReached: boolean };
 
-const live = and(eq(reviews.moderationState, "live"), isNull(reviews.deletedAt));
+// As on the page (community/ratings.ts liveReview): reviews by deleted accounts don't count.
+const live = and(eq(reviews.moderationState, "live"), isNull(reviews.deletedAt), isNull(user.deletedAt));
 
 /** Writes or refreshes summaries for every trail that has enough reviews and something new. Stops at the AI cap. */
 export async function runSummaries({ db, summariser, capUsd, now = () => new Date() }: SummaryDeps): Promise<SummaryRun> {
@@ -97,6 +98,7 @@ export async function runSummaries({ db, summariser, capUsd, now = () => new Dat
       summarisedCount: reviewSummaries.reviewCount,
     })
     .from(reviews)
+    .innerJoin(user, eq(user.id, reviews.userId))
     .innerJoin(trails, eq(trails.id, reviews.trailId))
     .leftJoin(reviewSummaries, eq(reviewSummaries.trailId, reviews.trailId))
     .where(live)
@@ -113,6 +115,7 @@ export async function runSummaries({ db, summariser, capUsd, now = () => new Dat
     const rows = await db
       .select({ id: reviews.id, rating: reviews.rating, body: reviews.body })
       .from(reviews)
+      .innerJoin(user, eq(user.id, reviews.userId))
       .where(and(live, eq(reviews.trailId, t.trailId), isNotNull(reviews.body)))
       .orderBy(desc(reviews.createdAt))
       .limit(MAX_INPUT);
