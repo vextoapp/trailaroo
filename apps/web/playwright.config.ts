@@ -3,8 +3,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 /** Where the e2e API writes sign-in emails instead of sending them (e2e/auth.ts reads them). */
 /** Accounts that publish at once in e2e: one per project and test file, so tests running in parallel never share a sign-in code. */
-export const staffFor = (project: string, file: "reviews" | "photos") => `staff-${project}-${file}@example.com`;
-const STAFF = ["phone", "desktop"].flatMap((p) => [staffFor(p, "reviews"), staffFor(p, "photos")]);
+const STAFF_FILES = ["reviews", "photos", "moderation", "appeals"] as const;
+export const staffFor = (project: string, file: (typeof STAFF_FILES)[number]) => `staff-${project}-${file}@example.com`;
+const STAFF = ["phone", "desktop"].flatMap((p) => STAFF_FILES.map((f) => staffFor(p, f)));
 export const OUTBOX_DIR = fileURLToPath(new URL(".data/e2e-outbox", import.meta.url)); // not test-results/, which Playwright clears while the API writes
 
 const port = 3100;

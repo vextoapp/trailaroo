@@ -1,8 +1,10 @@
 "use client";
 import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
+import { Contributions } from "@/components/you/contributions";
 import { authClient } from "@/lib/auth-client";
 import { markSignedIn } from "@/lib/signed-in";
 
@@ -91,12 +93,21 @@ export function YouView() {
           <div className="settings section">
             <section aria-labelledby="contrib-h">
               <h2 id="contrib-h">{ct("you.contributions")}</h2>
-              <div className="card card-pad"><p className="meta">{ct("you.contributionsEmpty")}</p></div>
+              <Contributions />
               {state.me.trustLevel === 0 && state.me.role === "member" && <p className="meta" style={{ marginTop: "var(--space-2)" }}>{ct("you.newMemberNote")}</p>}
             </section>
             <section aria-labelledby="acct-h">
               <h2 id="acct-h">{ct("you.account")}</h2>
               <ul className="rows">
+                {state.me.role !== "member" && (
+                  <li>
+                    <Link className="row" href="/moderation" prefetch={false}>
+                      <Icon id="i-shield" />
+                      <span className="grow"><strong>{ct("mod.link")}</strong><span className="meta">{ct("mod.linkMeta")}</span></span>
+                      <Icon id="i-chevron" />
+                    </Link>
+                  </li>
+                )}
                 <li>
                   <button type="button" className="row" onClick={addPasskey}>
                     <Icon id="i-key" />

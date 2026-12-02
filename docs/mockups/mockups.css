@@ -512,3 +512,14 @@ details.more summary { cursor: pointer; font-weight: 650; min-height: var(--tap)
 .tap-grid .chip { justify-content: flex-start; white-space: normal; text-align: left; min-height: 52px; }
 /* Community reports: dashed, so they never read as an official alert (official notices are solid). */
 .notice.community { background: transparent; border: 1.5px dashed var(--border); border-left: 6px dashed var(--warn); }
+
+/* ---------- Moderation (moderation.html) and "Your contributions" (profile.html) ---------- */
+.mod-queue { display: grid; gap: var(--space-3); }
+.mod-item { display: grid; gap: var(--space-2); padding: var(--space-4); }
+.mod-item .why { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.mod-reason { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--surface-2); font-size: var(--step--1); font-weight: 650; }
+.quote { border-left: 3px solid var(--divider); padding-left: var(--space-3); }
+.mod-layout { display: grid; gap: var(--space-5); }
+@media (min-width: 1024px) { .mod-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
+.log td, .log th { text-align: left; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--divider); font-size: var(--step--1); vertical-align: top; }
+.log { width: 100%; border-collapse: collapse; }
