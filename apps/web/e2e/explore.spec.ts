@@ -62,6 +62,17 @@ test("Home explains the app and leads to Explore", async ({ page }) => {
   await expect(page.locator(".pcard").first()).toContainText("Black");
 });
 
+test("Home's search bar fits on a phone", async ({ page }) => {
+  // The hero crops what overflows it, so check the button's edge, not the page's scroll width.
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.goto("/");
+    const button = await page.getByRole("button", { name: "Search" }).boundingBox();
+    expect(button, `${width}px`).not.toBeNull();
+    expect((button?.x ?? 0) + (button?.width ?? 0), `${width}px`).toBeLessThanOrEqual(width);
+  }
+});
+
 test("Length chips filter trails; someone browsing Explore isn't shown the intro strip", async ({ page }) => {
   await page.goto("/explore?len=long");
   const heading = page.locator("#count");
