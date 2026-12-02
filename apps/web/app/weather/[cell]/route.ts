@@ -9,10 +9,11 @@ export const dynamic = "force-dynamic";
 
 /**
  * Only cells with a trail start: the browser can't make us fetch anywhere else, and the daily call count stays bounded.
- * The trail list is cached for 5 minutes; if the API can't be read, the last known cells stay in use.
+ * The trail list is cached for 5 minutes; if the API can't be read, the last known cells stay in use. Undefined
+ * until a list has loaded once: then "unavailable", never "unknown cell", since no cell is known yet.
  */
-let knownCells: ReadonlySet<string> = new Set();
-async function weatherCells(): Promise<ReadonlySet<string>> {
+let knownCells: ReadonlySet<string> | undefined;
+async function weatherCells(): Promise<ReadonlySet<string> | undefined> {
   try {
     knownCells = new Set((await listTrails()).trails.map((trail) => cellOf(trail.start)));
   } catch (error) {
@@ -33,7 +34,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cel
   const { cell } = await params;
   const cells = await weatherCells();
   // Never loaded (the API was down since this server started): say "unavailable" so the app keeps its last forecast.
-  if (cells.size === 0) return Response.json({ error: "unavailable" }, { status: 503 });
+  if (!cells) return Response.json({ error: "unavailable" }, { status: 503 });
   if (!cells.has(cell)) return Response.json({ error: "unknown-cell" }, { status: 404 });
   try {
     const forecast = await cache.get(cell, Math.floor(Date.now() / 1000));
