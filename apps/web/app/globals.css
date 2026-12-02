@@ -121,6 +121,30 @@ html[data-seen-home] .newhere { display: none; }
 .map-colour .segmented label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .map-colour .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .map-legend { margin: 0; padding: 4px 10px; border-radius: var(--radius-s); background: var(--surface); color: var(--text); font-size: 0.75rem; gap: 2px var(--space-3); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+/* 3D flyover (mirrors trail.html): the mode buttons bottom left; while it runs, the bar takes their place, raised to
+   clear the map attribution (bottom right, 34 px tall with its margin). */
+.map-modes { position: absolute; left: var(--space-3); bottom: var(--space-6); display: flex; gap: var(--space-2); }
+.map-modes .btn { box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+:is(.fly-bar, .tour-card) { position: absolute; left: var(--space-3); right: var(--space-3); bottom: calc(var(--space-6) + var(--space-2)); border-radius: var(--radius-m); background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); }
+.fly-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); }
+.fly-bar .readout { font-size: var(--step--1); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.fly-bar .words { display: inline-flex; align-items: center; min-height: var(--tap); font-size: var(--step--1); font-weight: 650; }
+.fly-bar .note { flex-basis: 100%; margin: 0; font-size: var(--step--1); }
+/* Photo tour card (mirrors trail.html): the photo, its title and credit, and the steps, in the same place as the bar. */
+.tour-card { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-3); }
+.trail-map .tour-card img { grid-row: 1 / 3; width: 96px; height: 96px; object-fit: cover; border-radius: var(--radius-s); background: var(--surface-2); }
+.trail-map .tour-card h3 { margin: 0; font-size: var(--step-0); overflow-wrap: anywhere; }
+.tour-card .meta { margin: 0; overflow-wrap: anywhere; }
+.tour-card .tour-nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.tour-card .tour-nav .btn { padding: 0 var(--space-4); }
+.tour-card .tour-nav .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.tour-card .tour-nav .count { font-size: var(--step--1); font-variant-numeric: tabular-nums; margin-right: auto; }
+/* Under 480 px the bar or card sits below the map, so it never covers the route: the map box grows to hold it. */
+@media (max-width: 479px) {
+  .trail .trail-map:has(> :is(.fly-bar, .tour-card)) { aspect-ratio: auto; display: grid; gap: var(--space-2); background: none; }
+  .trail .trail-map:has(> :is(.fly-bar, .tour-card)) > .map-canvas { position: relative; inset: auto; aspect-ratio: 7 / 5; }
+  .trail .trail-map > :is(.fly-bar, .tour-card) { position: static; box-shadow: none; }
+}
 .trail details.text-version summary { cursor: pointer; font-size: var(--step--1); font-weight: 650; color: var(--accent); min-height: var(--tap); display: flex; align-items: center; }
 .route-words { margin-top: var(--space-2); }
 .route-words .steps { margin: 0 0 var(--space-3); padding-left: 1.4em; font-size: var(--step--1); display: grid; gap: var(--space-2); }

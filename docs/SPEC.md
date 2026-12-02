@@ -114,7 +114,7 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 - [x] Surface breakdown, with surface colouring along the map line
 - [x] Top sights from OpenStreetMap and Wikidata
 - [x] Tags with confidence and source
-- [ ] 3D flyover preview (terrain) and photo tour
+- [x] 3D flyover preview (terrain) and photo tour (M2 plan 6, 1 Dec 2026; the photo tour is built but can't be seen until a trail has 2+ picked photos)
 - [ ] Popular times by hour and day, and a community heatmap
 - [x] Weather: 7-day and hourly forecast, sunrise and sunset, UV, wind, rain in the last 72 hours, fire danger, official warnings (M2: forecast done in plan 4; fire danger and official warnings done in plan 5, 30 Nov 2026)
 - [ ] Conditions: computed (wet terrain, heat, wind) plus community reports that expire and official park alerts and closures (M2: computed done in plan 4; official alerts and closures done in plan 5, 30 Nov 2026; community reports M3)
@@ -235,6 +235,9 @@ Models in use since M1 step 2 (26 Nov 2026), all labelled as estimates in the ap
 - **Difficulty, walks:** effort km = km + 0.8 × climb per 100 m, raised by `sac_scale` where tagged. Easy, Moderate, Hard or Very hard.
 - **Difficulty, bike:** `mtb:scale` where tagged, otherwise distance and climb.
 - **Time:** walks 4.5 km/h plus 10 minutes per 100 m up; bike 12 km/h plus 6 minutes per 100 m up.
+
+Added in M2 plan 6 (1 Dec 2026):
+- **3D flyover:** camera pitch 60°, zoom 14, terrain exaggeration 1.5. The path is sampled every 25 m and the bearing looks 250 m ahead. Duration is 6 s per km, clamped to 20–90 s. **Photo tour:** pitch 50°, zoom 15.
 
 Added in M2 (29 Nov 2026, `pnpm data:trails`; constants in `packages/core/src/features.ts` and `surface.ts`):
 - **Surface:** each OSM way's `surface` (else the route's own) along the full route, in four classes. Sealed: asphalt, concrete, paved, paving stones, sett, wood, metal, chipseal. Gravel: gravel, fine gravel, compacted, pebblestone. Dirt: dirt, earth, ground, grass, mud, sand, unpaved, rock. Anything else, several values, or no tag is unknown, never guessed.
@@ -585,12 +588,12 @@ Each gate is a hands-on test on a real phone. The next phase starts only once th
 
 **M2 Explore and trail pages**
 
-- [ ] Place search ("Find cities, parks and peaks") through our own Photon index
+- [x] Place search ("Find cities, parks and peaks") through a built-in place list that the browser searches locally (decided 27 Nov 2026, see Decisions made; Photon stays the plan for Australia-wide or global)
 - [ ] Fire danger and park alerts polled every 30 minutes, matched to trails, always shown with source and time and never past expiry; a stalled feed shows as stale and raises an alert (built 30 Nov 2026, M2 plan 5; ticked once the maintainer has set up the Railway cron service, seen a few runs and seen the stale banner and the Sentry alert fire)
-- [ ] Every element in the Feature inventory for Explore and Trail page is present
-- [ ] Trail pages are server-rendered with correct titles, previews and structured data
-- [ ] Lighthouse 95+ on a mid-range Android over throttled 4G
-- [ ] First visit: in a hallway test with 5 people who have never seen the app, each can say what it is and open a trail near them within 30 seconds
+- [x] Every element in the Feature inventory for Explore and Trail page is present (read as everything that works without accounts, recordings or offline storage; the rest moved to M3–M7 checks)
+- [x] Trail pages are server-rendered with correct titles, previews and structured data (checked 1 Dec 2026: `apps/web/e2e/seo.spec.ts` reads the raw server HTML for the title, Open Graph and Twitter tags, canonical link and `TouristAttraction` JSON-LD with the cover image; the Hermitage Foreshore Walk page serves the same)
+- [ ] Lighthouse 95+ on a mid-range Android over throttled 4G (measured 1 Dec 2026, median of 3: trail 99, but home 79 and Explore 88, so not ticked. Home: full-size JPEG hero and mood photos; the fix is responsive image variants. Explore: 491 ms of blocking time on first load, which was 14 ms at plan 4. Cause found and fixed 1 Dec 2026: once the conditions worker published real alerts, Explore checked every trail against every alert on load; that check now runs about 9 times faster and Explore is back to 100 (38 ms), so only home keeps this unticked. See docs/perf/2026-11-28-m2-baseline.md)
+- [ ] First visit: in a hallway test with 5 people who have never seen the app, each can say what it is and open a trail near them within 30 seconds (kit in docs/hallway-test/, 1 Dec 2026; "what it is" is judged from a 5-second look at the home page, and the 30 seconds is the time to open a trail near them, one that starts within about an hour's travel)
 
 **M3 Community**
 
@@ -599,12 +602,14 @@ Each gate is a hands-on test on a real phone. The next phase starts only once th
 - [ ] A new user posts a review with photos in under 30 seconds
 - [ ] Moderation queue, reports, trust levels and appeals work; location data is removed from public photos
 - [ ] Official alerts appear on the matching trails within 30 minutes
+- [ ] Explore and trail page items moved from M2: ratings and the "highest rated" and "most reviewed" sorts, rating on cards and the rating filter, reviews and the AI review summary, save to a list, report a problem, community condition reports and community descriptions
 
 **M4 Record and navigate**
 
 - [ ] A 3-hour screen-on recording has no gaps; killing the app mid-hike loses no points
 - [ ] Off-route alert fires within 30 m of leaving the trail
 - [ ] Gaps are detected, shown and repairable
+- [ ] Explore and trail page items moved from M2: personal time estimate from your pace, start navigation, FIT export, popular times, community heatmap
 - [ ] Trail accuracy from recordings (moved from M1, 27 Nov 2026): for at least 20 trails with recordings that follow the whole route, the trail's length is within 2% and its climb within 10% of the recorded track (climb judged on barometric recordings only). Trails that miss are flagged for review, and recordings stay private: only the comparison is stored
 
 **M5 Offline and install**
@@ -612,16 +617,19 @@ Each gate is a hands-on test on a real phone. The next phase starts only once th
 - [ ] A trail downloaded at home opens, navigates and records in flight mode on iPhone and Android
 - [ ] Reviews and reports made offline sync once, without duplicates, when back online
 - [ ] Push works on an installed iPhone app and on Android
+- [ ] Explore and trail page items moved from M2: download for offline, on result cards and on the trail page
 
 **M6 Plan and social**
 
 - [ ] Route builder snaps to trails, shows live stats and exports GPX that opens in other apps
 - [ ] Popular times and heatmaps only show when enough people contributed
 - [ ] For you explains why each item was recommended
+- [ ] Explore and trail page items moved from M2: customise route
 
 **M7 Safety and polish**
 
 - [ ] Overdue alert reaches a contact even with the hiker's phone off
+- [ ] Explore and trail page items moved from M2: the shade filter, once tree cover data exists to revisit it with (no source data in M2)
 - [ ] External WCAG 2.2 AA audit passed; screen reader walkthrough of every main flow
 - [ ] OSM edits upload through the user's own OSM account; ODbL dump and public API are live
 - [ ] (If using the Pi) The Pi runs the conditions job; unplugging it hands over to Railway within 45 minutes, and plugging it back in hands it back; both show on /status
@@ -729,6 +737,9 @@ Your Raspberry Pi 3 B+ (1 GB RAM) runs one job: the conditions worker. The rest 
 | Missed-run alerting (30 Nov 2026) | A Sentry cron monitor (every plan includes one, so the free plan is enough). The worker creates it on its first check-in. |
 | Alerts file read through our server (30 Nov 2026) | The app fetches `/conditions/alerts.json` from its own server, not the CDN, so offline caching works and tests can stand in for the feed. 60-second cache. |
 | First-load JS after plan 5 (30 Nov 2026) | Trail page 197.7 kB (+6.0 kB, because the safety block sits above the fold and loads at once) and Explore 190.0 kB (+4.3 kB), both under 200 kB. Headroom left: 2.3 kB on trail pages, 10.0 kB on Explore. alerts.json is about 220 KB (44 KB gzipped) and is fetched after first paint, not part of first-load JS. See docs/perf/2026-11-28-m2-baseline.md. |
+| Flyover and photo tour (1 Dec 2026) | They load on tap, not with the page: the flyover code is about 3.4 kB raw (1.7 kB gzip) and stays out of first load. With reduced motion on, the flyover is a still 3D view of the route and the photo tour jumps instead of flying. The photo tour needs 2+ photos. The flyover is hidden offline, and under 480 px its controls sit below the map. A drag, pinch, wheel or key on the map pauses it. |
+| Hillshade and 3D terrain share one source (1 Dec 2026) | MapLibre logs a warning that the hillshade and 3D terrain layers share one raster-dem source. Accepted: it means one set of terrain tile downloads. |
+| First-load JS after plan 6 (1 Dec 2026) | Trail page 198.4 kB, up from 198.3 kB (median of 3 runs, MapLibre chunk subtracted), under 200 kB with 1.6 kB headroom. The flyover and photo tour code loads on tap. See docs/perf/2026-11-28-m2-baseline.md. |
 | Steepest-stretch wording (30 Nov 2026) | The sentence says the trail "is up to" that grade, not "climbs", because the steepest stretch can be a descent. |
 
 **Still open (sensible defaults so building isn't blocked)**

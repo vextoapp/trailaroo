@@ -1,5 +1,6 @@
 import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, windowGrades } from "@trailaroo/core";
 import placesData from "@trailaroo/core/data/places.json";
+import { tourOrder } from "@trailaroo/core/flyover";
 import { placeFileSchema } from "@trailaroo/core/places";
 import { safetyMessages, tt } from "@trailaroo/core/trail-i18n";
 import { describeTrail, nearestTown, routeInWords } from "@trailaroo/core/trail-text";
@@ -63,6 +64,15 @@ const mapColourLabels = {
   modes: { plain: tt("trail.colour.plain"), steepness: tt("trail.colour.steepness"), surface: tt("trail.colour.surface") },
   steepness: labelsFor(STEEPNESS, (k) => tt(`trail.grade.${k}`)),
   surface: labelsFor(SURFACES, (k) => tt(`trail.surface.${k}`)),
+};
+
+/** Labels for the map's 3D flyover and photo tour, passed as props for the same reason. */
+const tourLabels = {
+  flyover: tt("trail.tour.flyover"), photoTour: tt("trail.tour.photoTour"), play: tt("trail.tour.play"), pause: tt("trail.tour.pause"),
+  stop: tt("trail.tour.stop"), progress: tt("trail.tour.progress"), routeInWords: tt("trail.tour.routeInWords"), still: tt("trail.tour.still"),
+  playing: tt("trail.tour.playing"), paused: tt("trail.tour.paused"), finished: tt("trail.tour.finished"), photo: tt("trail.tour.photo"),
+  previous: tt("trail.tour.previous"), next: tt("trail.tour.next"), close: tt("trail.tour.close"), photoStatus: tt("trail.tour.photoStatus"),
+  previousShort: tt("trail.tour.previousShort"), nextShort: tt("trail.tour.nextShort"), closeShort: tt("trail.tour.closeShort"),
 };
 
 /** Where each feed's credit links: the agency's home page. */
@@ -137,7 +147,8 @@ export default async function TrailPage({ params }: Params) {
     steepness: profile ? runsOnLines(trail.lines, steepRuns(profile, trail.lengthM), trail.lengthM) : [],
     surface: trail.surface ? runsOnLines(trail.lines, trail.surface, trail.lengthM) : [],
   };
-  const photoPins = trailPhotos.map((p) => ({ at: p.at, title: p.title }));
+  /** The map's photo pins, in the order the route passes them for the photo tour. */
+  const tourPhotos = tourOrder(trailPhotos, trail.lines).map((p) => ({ ...asPhoto(p), at: p.at }));
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "TouristAttraction",
@@ -195,11 +206,12 @@ export default async function TrailPage({ params }: Params) {
               <div className="map trail-map">
                 <LazyMap
                   mode="one" label={t("trail.mapLabel", { name: trail.name })} lines={trail.lines} bbox={trail.bbox}
-                  start={trail.start} pois={trail.pois ?? []} photos={photoPins} colour={colour} labels={mapColourLabels}
+                  start={trail.start} pois={trail.pois ?? []} photos={tourPhotos} colour={colour} labels={mapColourLabels}
+                  lengthM={trail.lengthM} tourLabels={tourLabels}
                 />
               </div>
             </div>
-            <details className="text-version route-words">
+            <details id="route-words" className="text-version route-words">
               <summary>{tt("trail.routeInWords")}</summary>
               <ol className="steps">
                 {/* biome-ignore lint/suspicious/noArrayIndexKey: a fixed server-rendered list; two lines can read the same */}

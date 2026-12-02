@@ -16,6 +16,7 @@
     "./weather": "./src/weather.ts",
     "./weather-cache": "./src/weather-cache.ts",
     "./conditions": "./src/conditions.ts",
+    "./flyover": "./src/flyover.ts",
     "./data/places.json": "./data/places.json"
   },
   "scripts": {
