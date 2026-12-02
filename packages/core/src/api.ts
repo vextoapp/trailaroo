@@ -116,3 +116,75 @@ export const apiConditionSchema = z.object({
 });
 export type ApiCondition = z.infer<typeof apiConditionSchema>;
 export const apiConditionListSchema = z.array(apiConditionSchema);
+
+/** What a moderator or an author acts on. "description" is a community description (its edit suggestion's id). */
+export const MOD_TARGETS = ["review", "photo", "condition", "suggestion", "description", "trail", "user", "list"] as const;
+export type ModTarget = (typeof MOD_TARGETS)[number];
+const trailRef = z.object({ slug: z.string(), name: z.string() }).nullable();
+
+/** One item in the moderation queue, with why it's there. */
+export const apiModItemSchema = z.object({
+  targetType: z.enum(MOD_TARGETS),
+  targetId: z.string(),
+  state: z.string().nullable(),
+  author: z.string().nullable(),
+  trail: trailRef,
+  text: z.string().nullable(),
+  /** Star rating, condition type or suggested field: the client words it. */
+  rating: z.number().int().nullable(),
+  kind: z.string().nullable(),
+  photoUrl: z.string().nullable(),
+  reasons: z.array(z.string()),
+  reports: z.array(z.object({ reason: z.string(), note: z.string().nullable() })),
+  createdAt: z.string(),
+  /** False for your own posts: someone else decides those. */
+  canAct: z.boolean(),
+  appeal: z
+    .object({ id: z.string(), message: z.string(), removedBy: z.string().nullable(), removedAt: z.string().nullable(), removedReason: z.string().nullable(), canDecide: z.boolean() })
+    .nullable(),
+});
+export type ApiModItem = z.infer<typeof apiModItemSchema>;
+export const MOD_TABS = ["held", "reported", "edits", "appeals"] as const;
+export type ModTab = (typeof MOD_TABS)[number];
+export const apiModQueueSchema = z.object({
+  items: z.array(apiModItemSchema),
+  counts: z.object({ held: z.number().int(), reported: z.number().int(), edits: z.number().int(), appeals: z.number().int() }),
+});
+export type ApiModQueue = z.infer<typeof apiModQueueSchema>;
+
+/** The public-to-moderators decision log. */
+export const apiModLogSchema = z.array(
+  z.object({
+    id: z.string(),
+    at: z.string(),
+    moderator: z.string().nullable(),
+    by: z.enum(["moderator", "system"]),
+    action: z.string(),
+    targetType: z.string(),
+    trail: trailRef,
+    reason: z.string().nullable(),
+  }),
+);
+export type ApiModLog = z.infer<typeof apiModLogSchema>;
+
+/** One of your own posts, with what happened to it and whether you can appeal. */
+export const apiContributionSchema = z.object({
+  targetType: z.enum(MOD_TARGETS),
+  targetId: z.string(),
+  state: z.string(),
+  trail: trailRef,
+  text: z.string().nullable(),
+  rating: z.number().int().nullable(),
+  kind: z.string().nullable(),
+  createdAt: z.string(),
+  removedReason: z.string().nullable(),
+  removedNote: z.string().nullable(),
+  appeal: z.enum(["open", "restored", "kept"]).nullable(),
+  canAppeal: z.boolean(),
+});
+export type ApiContribution = z.infer<typeof apiContributionSchema>;
+export const apiContributionsSchema = z.array(apiContributionSchema);
+
+/** Why a moderator removed something; shown to its author (docs/mockups/moderation.html). */
+export const REMOVE_REASONS = ["spam", "abuse", "off_topic", "private_info", "unsafe"] as const;
+export type RemoveReason = (typeof REMOVE_REASONS)[number];

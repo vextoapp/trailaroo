@@ -58,6 +58,7 @@ export function createAuth({ db, env, sendEmail }: { db: Db; env: Env; sendEmail
         trustLevel: { type: "number", required: false, input: false, defaultValue: 0 },
         role: { type: "string", required: false, input: false, defaultValue: "member" },
         deletedAt: { type: "date", required: false, input: false },
+        bannedAt: { type: "date", required: false, input: false },
       },
     },
     databaseHooks: {

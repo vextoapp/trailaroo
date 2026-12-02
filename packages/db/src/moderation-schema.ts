@@ -70,7 +70,7 @@ export const moderationActions = pgTable(
     moderatorId: text("moderator_id").references(() => user.id, { onDelete: "set null" }),
     targetType: text("target_type").notNull(),
     targetId: text("target_id").notNull(),
-    action: text("action", { enum: ["approve", "remove", "restore", "hide", "dispute", "accept", "reject", "ban", "grant_steward", "revoke_steward", "dismiss_reports"] }).notNull(),
+    action: text("action", { enum: ["approve", "remove", "restore", "hide", "dispute", "accept", "reject", "ban", "grant_steward", "revoke_steward", "dismiss_reports", "confirm", "clear", "keep"] }).notNull(),
     reason: text("reason"),
     note: text("note"),
     /** "system" for automatic actions (three reports). */
@@ -78,4 +78,26 @@ export const moderationActions = pgTable(
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [index("moderation_actions_target_idx").on(t.targetType, t.targetId), index("moderation_actions_created_idx").on(t.createdAt)],
+);
+
+/** An author asks for a removal to be looked at again: once per item, decided by a different moderator where possible. */
+export const appeals = pgTable(
+  "appeals",
+  {
+    id: uuid("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id").notNull(),
+    message: text("message").notNull(),
+    state: text("state", { enum: ["open", "restored", "kept"] }).notNull().default("open"),
+    /** Who removed it (from the moderation log), so someone else decides the appeal when there's anyone else. */
+    removedBy: text("removed_by"),
+    decidedBy: text("decided_by"),
+    decidedAt: at("decided_at"),
+    note: text("note"),
+    createdAt: at("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("appeals_once_per_item").on(t.userId, t.targetType, t.targetId), index("appeals_state_idx").on(t.state, t.createdAt)],
 );
