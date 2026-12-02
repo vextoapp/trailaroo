@@ -315,6 +315,7 @@ test.describe(() => {
     await context.setOffline(true);
     await context.setOffline(false);
     await expect.poll(() => served).toBe(2);
+    await page.unrouteAll({ behavior: "wait" }); // let the second answer finish before the test ends
   });
 });
 
