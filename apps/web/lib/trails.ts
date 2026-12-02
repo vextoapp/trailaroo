@@ -22,6 +22,8 @@ export async function listTrails(): Promise<{ importedAt: string; trails: ApiTra
 
 /** One trail, or undefined when the API says there's no such published trail. */
 export async function getTrail(slug: string): Promise<ApiTrail | undefined> {
+  // The API refuses other slugs with 400; for the page they simply don't exist.
+  if (!/^[a-z0-9-]+$/.test(slug)) return undefined;
   const res = await fetch(`${apiUrl()}/v1/trails/${encodeURIComponent(slug)}`, { next: { revalidate: REVALIDATE_S, tags: ["trails", `trail:${slug}`] } });
   if (res.status === 404) return undefined;
   if (!res.ok) throw new Error(`API /v1/trails/${slug} answered ${res.status}`);
