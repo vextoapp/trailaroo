@@ -6,5 +6,5 @@ export const isSignedIn = (): boolean => typeof document !== "undefined" && docu
 
 export function markSignedIn(on: boolean): void {
   // biome-ignore lint/suspicious/noDocumentCookie: a plain flag cookie; the Cookie Store API isn't in Safari.
-  document.cookie = on ? `${NAME}=1; Path=/; Max-Age=${60 * 60 * 24 * 60}; SameSite=Lax; Secure` : `${NAME}=; Path=/; Max-Age=0; SameSite=Lax; Secure`;
+  document.cookie = `${NAME}=${on ? "1" : ""}; Path=/; Max-Age=${on ? 60 * 60 * 24 * 60 : 0}; SameSite=Lax; Secure`;
 }

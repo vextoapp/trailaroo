@@ -64,8 +64,8 @@ export function createAuth({ db, env, sendEmail }: { db: Db; env: Env; sendEmail
         create: {
           before: async (u) => {
             const email = u.email.toLowerCase();
-            const name = u.name?.trim() || email.split("@")[0] || "Hiker";
-            return { data: { ...u, name, handle: await uniqueHandle(db, u.name?.trim() || email.split("@")[0] || ""), role: staff.has(email) ? "staff" : "member" } };
+            const name = u.name?.trim() || email.split("@")[0] || "";
+            return { data: { ...u, name: name || "Hiker", handle: await uniqueHandle(db, name), role: staff.has(email) ? "staff" : "member" } };
           },
         },
       },

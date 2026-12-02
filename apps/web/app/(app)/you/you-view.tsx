@@ -82,7 +82,7 @@ export function YouView() {
           <div className="profile-head">
             <span className="avatar l" aria-hidden="true">{initials(state.me.name)}</span>
             <div className="who">
-              <p className="display" style={{ fontSize: "var(--step-3)" }}>{state.me.name}</p>
+              <p className="display" style={{ fontSize: "var(--step-3)", overflowWrap: "anywhere" }}>{state.me.name}</p>
               <p className="meta">
                 {ct("you.handle", { handle: state.me.handle })} · {state.me.role === "member" ? ct(`you.level.${Math.min(state.me.trustLevel, 2) as 0 | 1 | 2}`) : ct(`you.role.${state.me.role}`)}
               </p>

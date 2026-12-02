@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { OUTBOX_DIR } from "../playwright.config";
 
+type OutboxEmail = { to: string; code?: string; url?: string };
+
 /** A fresh address per test, so tests never share an account or an email. */
 export const newEmail = (tag: string) => `${tag}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}@example.com`;
 
 /** The newest sign-in email sent to `to`, waiting up to 10 s for it. */
-export async function latestEmail(to: string): Promise<{ to: string; code?: string; url?: string }> {
-  let found: { to: string; code?: string; url?: string } | undefined;
+export async function latestEmail(to: string): Promise<OutboxEmail> {
+  let found: OutboxEmail | undefined;
   await expect
     .poll(
       () => {
@@ -20,7 +22,7 @@ export async function latestEmail(to: string): Promise<{ to: string; code?: stri
           return false;
         }
         for (const f of files.reverse()) {
-          const e = JSON.parse(readFileSync(join(OUTBOX_DIR, f), "utf8")) as { to: string; code?: string; url?: string };
+          const e = JSON.parse(readFileSync(join(OUTBOX_DIR, f), "utf8")) as OutboxEmail;
           if (e.to === to) {
             found = e;
             return true;

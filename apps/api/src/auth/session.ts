@@ -9,12 +9,8 @@ export const sessionMiddleware = (auth: Auth) =>
   createMiddleware<AppEnv>(async (c, next) => {
     const found = await auth.api.getSession({ headers: c.req.raw.headers });
     const u = found?.user;
-    c.set(
-      "user",
-      u && !u.deletedAt
-        ? { id: u.id, name: u.name, email: u.email, image: u.image ?? null, handle: u.handle as string, trustLevel: Number(u.trustLevel ?? 0), role: (u.role ?? "member") as SessionUser["role"] }
-        : null,
-    );
+    if (!u || u.deletedAt) c.set("user", null);
+    else c.set("user", { id: u.id, name: u.name, email: u.email, image: u.image ?? null, handle: u.handle as string, trustLevel: Number(u.trustLevel ?? 0), role: (u.role ?? "member") as SessionUser["role"] });
     await next();
   });
 

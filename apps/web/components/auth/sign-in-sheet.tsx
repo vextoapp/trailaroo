@@ -14,6 +14,12 @@ type ErrorKey = "auth.error.code" | "auth.error.email" | "auth.error.tooMany" | 
 const PASSKEY_OFFERED = "ta-passkey-offered";
 const canPasskey = () => typeof window !== "undefined" && "PublicKeyCredential" in window;
 
+function sheetTitle(step: Step, reason: SignInReason): string {
+  if (step === "code") return ct("auth.checkEmail");
+  if (step === "passkey-offer") return ct("auth.passkeyOffer.title");
+  return ct(`auth.title.${reason}`);
+}
+
 /** Sign in or create an account: passkey, Google, or an emailed code and link (docs/mockups/sign-in.html). */
 export default function SignInSheet({ open, onClose, reason = "default", onSignedIn }: Props) {
   const [step, setStep] = useState<Step>("choose");
@@ -67,6 +73,7 @@ export default function SignInSheet({ open, onClose, reason = "default", onSigne
 
   const verify = (e: FormEvent) => {
     e.preventDefault();
+    if (!/^\d{6}$/.test(code.trim())) return setError("auth.error.code");
     return run(async () => {
       const { error: failed } = await authClient.signIn.emailOtp({ email: email.trim(), otp: code.trim() });
       if (failed) return setError("auth.error.code");
@@ -97,7 +104,6 @@ export default function SignInSheet({ open, onClose, reason = "default", onSigne
       finish();
     });
 
-  const title = step === "code" ? ct("auth.checkEmail") : step === "passkey-offer" ? ct("auth.passkeyOffer.title") : ct(`auth.title.${reason}`);
   const alert = error && (
     <p className="status-line" data-state="removed" role="alert">
       <Icon id="i-alert" small />
@@ -106,7 +112,7 @@ export default function SignInSheet({ open, onClose, reason = "default", onSigne
   );
 
   return (
-    <Sheet open={open} onClose={close} title={title}>
+    <Sheet open={open} onClose={close} title={sheetTitle(step, reason)}>
       {step === "choose" && (
         <>
           <p>{ct("auth.intro")}</p>
@@ -144,11 +150,11 @@ export default function SignInSheet({ open, onClose, reason = "default", onSigne
           <p>{ct("auth.sentTo", { email: email.trim() })}</p>
           <label className="field">
             <span>{ct("auth.code")}</span>
-            <input className="code-input" type="text" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-describedby="code-hint" />
+            <input className="code-input" type="text" name="code" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} pattern="[0-9]*" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-describedby="code-hint" />
           </label>
           <p id="code-hint" className="meta">{ct("auth.codeHint")}</p>
           {alert}
-          <button type="submit" className="btn btn-primary btn-block" disabled={busy || code.length !== 6}>
+          <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
             {busy ? ct("auth.signingIn") : ct("auth.signIn")}
           </button>
           <div className="actions">
