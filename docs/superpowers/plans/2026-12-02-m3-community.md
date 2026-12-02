@@ -145,7 +145,7 @@
 
 ### Task 5.3: Client outbox
 **Files:** Create `apps/web/lib/outbox.ts` (lazy; Dexie db `trailaroo`, table `outbox`), `apps/web/lib/write.ts`, `apps/web/components/sending-status.tsx`, tests (Vitest with `fake-indexeddb`).
-**Produces:** `enqueue(req: { method; path; body }): Promise<{ key: string }>`, `flush(): Promise<void>` (in order, on `online` and on app start, retry with backoff, drops on 4xx except 401/429), `useOutboxStatus(key)`.
+**Produces:** `enqueue(req: { method; path; body }): Promise<{ key: string }>`, `flush(): Promise<void>` (in order, on `online` and on app start, retry with backoff, drops on 4xx except 401/429; an entry older than 6 days is never sent and shows "Not sent" with Send again (new key) or Discard), `useOutboxStatus(key)`.
 - [ ] Tests: queued while offline then flushed once when online; 401 keeps it and opens sign-in; 409/400 drop it and surface the error. Implement; PASS; commit. Open PR 5.
 
 ---
@@ -162,7 +162,7 @@
 
 ### Task 6.3: Review UI and Explore ratings
 **Files:** `apps/web/components/trail/reviews.tsx` (server-rendered first 10 + summary slot), `apps/web/components/trail/write-review-sheet.tsx` (lazy), `apps/web/components/trail/review-filters.tsx` (lazy), Explore: `filters-sheet.tsx`, `explore-view.tsx`, `trail-card.tsx`, `apps/web/e2e/reviews.spec.ts`.
-- [ ] **Step 1:** e2e: signed-in Member posts a 4★ review with 2 photos (from the fixtures) and it shows on the trail page; **timed: from tapping "Write a review" to "Posted" in under 30 s with scripted input** (guards the flow length; the human phone test is the real check); Explore "Highest rated" puts the reviewed trail first; rating filter 4+ shows it; axe clean on the sheet.
+- [ ] **Step 1:** e2e: a brand-new account posts a 4★ review (no photos yet: PR 7 adds them) and sees "Waiting for a moderator"; a Member's review shows on the trail page; **timed: from tapping "Write a review" to the accepted receipt in under 30 s with scripted input** (guards the flow length; the human phone test is the real check); Explore "Highest rated" puts the reviewed trail first; rating filter 4+ shows it; axe clean on the sheet.
 - [ ] **Step 2:** Implement per the mock-ups; PASS; measure first-load JS (trail ≤ 200 kB — if over, move the rating summary to server-only markup). Commit. Open PR 6.
 
 ---
@@ -178,7 +178,7 @@
 - [ ] Tests: every variant from `gps.jpg` has no EXIF, XMP, IPTC or ICC GPS (checked with `sharp().metadata()` and a byte scan for `Exif`/`GPS`); `exifPoint` stored only when `pinToTrail`; HEIC converts; 16 MB → 413; non-image → 415; orientation applied before stripping. Implement; PASS; commit.
 
 ### Task 7.3: Photo UI
-- [ ] Photo picker in the review sheet (uploads start on pick, via the outbox for metadata and a direct upload for bytes, retried), alt text prefilled from the AI suggestion, licence select; review photos on the trail page with credit and licence. e2e: upload, then fetch the public 960 px URL and assert no `Exif` marker. Open PR 7. Ask the user for the R2 photos bucket/token.
+- [ ] Photo picker in the review sheet (uploads start on pick, via the outbox for metadata and a direct upload for bytes, retried), alt text prefilled from the AI suggestion, licence select; review photos on the trail page with credit and licence. e2e: a brand-new account posts a review with 2 photos (fixtures) in under 30 s to the accepted receipt; upload, then fetch the public 960 px URL and assert no `Exif` marker. Open PR 7. Ask the user for the R2 photos bucket/token.
 
 ---
 
@@ -200,7 +200,7 @@
 **Files:** `packages/core/src/community-conditions.ts`, test. **Produces:** `CONDITION_TYPES` with expiry days: muddy 3, flooded 3, snow 5, fallen_tree 14, overgrown 30, washed_out 30, wildlife_hazard 3, markings_missing 60, closed `null` (until cleared); `WATER_TYPES` (tank_empty, creek_dry, water_flowing, tank_full) all 7; `expiresAt(type, createdAt): Date | null`; `orderConditions(official, community)` → official first, always.
 
 ### Task 9.2: API
-**Files:** `apps/api/src/routes/conditions.ts`, test. **Produces:** `POST /v1/trails/:slug/conditions` (`type`, `note ≤ 280`, `photoId?`, `point?`, `waterPoiId?` required for water types), `GET /v1/trails/:slug/conditions` (live and not expired only, filtered by `expiresAt > now()` in SQL), `POST /v1/conditions/:id/confirm`, `POST /v1/conditions/:id/clear` (Trusted+, or the author).
+**Files:** `apps/api/src/routes/conditions.ts`, test. **Produces:** `POST /v1/trails/:slug/conditions` (`type`, `note ≤ 280`, `photoId?`, `point?`, `waterPoiId?` required for water types), `GET /v1/trails/:slug/conditions` (live and not expired only, filtered by `(expiresAt IS NULL OR expiresAt > now())` in SQL, so a "closed" report with no expiry stays until cleared), `POST /v1/conditions/:id/confirm`, `POST /v1/conditions/:id/clear` (Trusted+, or the author).
 - [ ] Tests: a 4-day-old mud report is not returned even if not swept; `closed` stays until cleared; a New user's report returns `unconfirmed: true`; water type without `waterPoiId` → 400; confirm by the author doesn't count. PASS; commit.
 
 ### Task 9.3: UI
@@ -212,7 +212,7 @@
 
 ### Task 10.1: API
 **Files:** `apps/api/src/routes/edits.ts`, `apps/api/src/routes/reports.ts`, tests. **Produces:** `POST /v1/trails/:slug/suggestions` (`field: "name" | "difficulty" | "description" | "closure" | "facilities"`, `value`, `reason`), `POST /v1/reports` (`targetType: "trail" | "review" | "photo" | "condition" | "description" | "user"`, `targetId`, `reason: "wrong_info" | "closed" | "hazard" | "duplicate" | "spam" | "abuse" | "privacy" | "other"`, `note`). Trusted description/tag edits go live with `reviewWindowEndsAt = +48h`; others `pending`. Applying an edit writes `trailVersions`.
-- [ ] Tests: 3 reports from 3 users hide the target (`moderationState = 'hidden'`), 3 from one user don't; an applied description replaces the generated one in `GET /v1/trails/:slug`. PASS; commit.
+- [ ] Tests: 3 reports from 3 users hide a review or photo (`moderationState = 'hidden'`), 3 from one user don't; 3 reports on a closure, hazard or water report leave it visible with `disputed: true`; an applied description replaces the generated one in `GET /v1/trails/:slug`. PASS; commit.
 
 ### Task 10.2: UI
 - [ ] "Suggest an edit" and "Report a problem" sheets on the trail page; a "Report" item on each review, photo and report; the description label switches from "Generated from map data" to "Written by the community · CC BY-SA". e2e + axe. Open PR 10.

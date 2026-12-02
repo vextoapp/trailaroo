@@ -75,7 +75,7 @@ Feature inventory items M3 also delivers: 9. Community (reviews; photos; conditi
 - Staff are listed in `STAFF_EMAILS` (env). Stewards are granted by staff in the moderation screen.
 
 ### Writing, offline outbox, idempotency
-- Every client write goes into a Dexie outbox with a UUIDv7 idempotency key, then is sent to the API. The API stores the key with the response for 7 days and returns the stored response on a repeat. Dexie and the write code load only on the first write action, never in first-load JS.
+- Every client write goes into a Dexie outbox with a UUIDv7 idempotency key, then is sent to the API. The API stores the key with the response for 7 days and returns the stored response on a repeat. An outbox entry older than 6 days is never sent: the person sees it as "Not sent" with Send again (a new key) or Discard, so no replay can outlive its stored key and create a duplicate. Dexie and the write code load only on the first write action, never in first-load JS.
 - Optimistic UI: the post shows at once as "Sending…", then "Waiting for a moderator" or "Posted".
 - Rate limits are per user and per IP, stored in Postgres: for example 10 reviews, 20 photos and 20 reports an hour, stricter for New accounts.
 
@@ -83,7 +83,7 @@ Feature inventory items M3 also delivers: 9. Community (reviews; photos; conditi
 - Levels 0 New, 1 Member, 2 Trusted, 3 Steward, Staff. They are computed from `reputation_events` and account age by a nightly sweep, and also re-checked at post time.
 - New: the first 3 reviews and photos wait for a moderator; condition reports go live but show "unconfirmed". Member: instant publishing, unless the AI check flags something. Trusted: edits to descriptions and tags go live with a 48-hour review window; can confirm or clear condition reports. Steward: moderates the queue, marks official closures.
 - Queue at `/moderation`: held, flagged and reported items, each with its reasons. Actions: approve, remove (with a reason), and for staff, ban. Every action is written to `moderation_actions`.
-- Reports: anyone signed in can report a review, photo, condition report, description or user. Three reports from different people hide the item until it's reviewed.
+- Reports: anyone signed in can report a review, photo, condition report, description or user. Three reports from different people hide the item until it's reviewed, except safety reports (closures, hazards, water): those stay visible, marked "disputed", until a Trusted user or a Steward decides, because a wrongly hidden closure is the dangerous mistake.
 - Appeals: the author sees removed items in "Your contributions" with the reason and can appeal once. Appeals go to a separate tab, decided by someone other than the original moderator where possible.
 - Report a problem (on a trail): a short form (wrong info, closed, hazard, duplicate, other) that goes into the same queue.
 
@@ -132,7 +132,7 @@ Feature inventory items M3 also delivers: 9. Community (reviews; photos; conditi
 - **Passkeys.** The rpID is the site's hostname (from `BETTER_AUTH_URL`), so passkeys work locally, on previews and on trailaroo.com. M8 adds related origins for the native app.
 - **Photos.** One `photos` table with its own `moderationState`. Each photo belongs to one parent (a review, a condition report, or the user as an avatar or list cover). The database enforces one review per user, trail and hike date with a unique index. Last viewed stays on the device (localStorage, as today).
 - **Account deletion.** Reviews, photos, reports and lists are deleted and ratings recomputed. Community descriptions and edits that are already published stay under their CC BY-SA licence, credited to "a former member", and the user is told this before deleting.
-- **The 30 seconds** run from tapping "Write a review" while signed in to "Posted", for a brand-new (level 0) account. Sign-in comes before that and isn't counted.
+- **The 30 seconds** run from tapping "Write a review" while signed in to the post being accepted, for a brand-new (level 0) account. For that account, "accepted" means the "Waiting for a moderator" receipt, because its first reviews are held. Sign-in comes before that and isn't counted.
 
 ## Left to the builder
 
