@@ -7,9 +7,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { TrailCard } from "@/components/trail-card";
+import { trailCount, visibilityLabel } from "@/lib/list-text";
 
 const ListFormSheet = dynamic(() => import("@/components/list-form-sheet"), { ssr: false });
-const VIS_LABEL = { private: "list.private", link: "list.link", public: "list.public" } as const;
 
 /** One list (docs/mockups/list.html): yours, public, or shared with you by link. */
 export function ListView({ id }: { id: string }) {
@@ -31,7 +31,8 @@ export function ListView({ id }: { id: string }) {
   if (!data) return <p className="meta" aria-busy="true">…</p>;
   if (data === "missing") return <p className="notice">{ct("list.notFound")}</p>;
   const { list, owner, mine, trails } = data;
-  const shareUrl = list.visibility === "link" && list.linkToken ? `${location.origin}/lists/${list.id}?token=${list.linkToken}` : `${location.origin}/lists/${list.id}`;
+  const listUrl = `${location.origin}/lists/${list.id}`;
+  const shareUrl = list.visibility === "link" && list.linkToken ? `${listUrl}?token=${list.linkToken}` : listUrl;
 
   return (
     <>
@@ -40,7 +41,7 @@ export function ListView({ id }: { id: string }) {
         <h1 style={{ overflowWrap: "anywhere" }}>{list.system ? ct("saved.favourites") : list.name}</h1>
         {list.description && <p style={{ overflowWrap: "anywhere" }}>{list.description}</p>}
         <p className="meta">
-          {list.count === 1 ? ct("save.countOne") : ct("save.count", { count: list.count })} · {ct("list.by", { name: owner.name })} · {ct(VIS_LABEL[list.visibility])}
+          {trailCount(list.count)} · {ct("list.by", { name: owner.name })} · {visibilityLabel(list.visibility)}
         </p>
         {mine && (
           <div className="actions">

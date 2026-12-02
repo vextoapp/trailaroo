@@ -5,15 +5,14 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
+import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { daysAgo, readViewed, type Viewed } from "@/lib/recent";
 import { isSignedIn, markSignedIn } from "@/lib/signed-in";
 
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
 const ListFormSheet = dynamic(() => import("@/components/list-form-sheet"), { ssr: false });
 
-const count = (n: number) => (n === 1 ? ct("save.countOne") : ct("save.count", { count: n }));
 const VIS_ICON = { private: "i-lock", link: "i-share", public: "i-users" } as const;
-const VIS_LABEL = { private: "list.private", link: "list.link", public: "list.public" } as const;
 
 /** The Saved tab (docs/mockups/saved.html): Favourites, last viewed, your lists. */
 export function SavedView() {
@@ -60,7 +59,7 @@ export function SavedView() {
           <Link href={`/lists/${fav.id}`} prefetch={false}>
             <Icon id="i-saved-fill" />
             <strong>{ct("saved.favourites")}</strong>
-            <span className="meta">{count(fav.count)}</span>
+            <span className="meta">{trailCount(fav.count)}</span>
           </Link>
         )}
         <a href="#recent">
@@ -89,8 +88,8 @@ export function SavedView() {
                 <Link className="row" href={`/lists/${l.id}`} prefetch={false}>
                   <span className="grow">
                     <strong style={{ overflowWrap: "anywhere" }}>{l.name}</strong>
-                    <span className="meta">{count(l.count)}</span>
-                    <span className="vis"><Icon id={VIS_ICON[l.visibility]} small />{ct(VIS_LABEL[l.visibility])}</span>
+                    <span className="meta">{trailCount(l.count)}</span>
+                    <span className="vis"><Icon id={VIS_ICON[l.visibility]} small />{visibilityLabel(l.visibility)}</span>
                   </span>
                   <Icon id="i-chevron" />
                 </Link>

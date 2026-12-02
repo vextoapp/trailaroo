@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
+import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { outbox } from "@/lib/outbox";
 import { setSaved } from "@/lib/saved";
 
@@ -49,38 +50,36 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
   }, [slug, toggle]);
 
   const fav = lists?.find((l) => l.system === "favourites");
-  const title = !lists ? ct("save.title") : fav?.contains ? ct("save.title") : ct("save.titleRemoved");
-  const count = (n: number) => (n === 1 ? ct("save.countOne") : ct("save.count", { count: n }));
-  const who = (l: ApiList) => ct(l.visibility === "private" ? "list.private" : l.visibility === "link" ? "list.link" : "list.public");
+  // Until the lists load, opening the sheet has just saved it.
+  const title = lists && !fav?.contains ? ct("save.titleRemoved") : ct("save.title");
 
   return (
-    <>
-      <Sheet open onClose={onClose} title={title} foot={<button type="button" className="btn btn-primary" onClick={onClose}>{ct("save.done")}</button>}>
-        {offline && <p className="meta">{ct("save.offline")}</p>}
-        {lists && (
-          <fieldset className="field">
-            <legend>{ct("save.alsoAdd", { trail: name })}</legend>
-            <ul className="rows">
-              {lists.map((l) => (
-                <li key={l.id}>
-                  <label className="row check-row">
-                    <input type="checkbox" checked={Boolean(l.contains)} onChange={(e) => toggle(l, e.target.checked)} />
-                    <span className="grow">
-                      <strong>{l.system === "favourites" ? ct("saved.favourites") : l.name}</strong>
-                      <span className="meta">{count(l.count)} · {who(l)}</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </fieldset>
-        )}
-        <button type="button" className="btn" onClick={() => setCreating(true)}>
-          <Icon id="i-plus" small />
-          {ct("save.newList")}
-        </button>
-        {/* Nested inside this sheet: hiding the Save sheet would close (and end) the whole flow. */}
-        {creating && (
+    <Sheet open onClose={onClose} title={title} foot={<button type="button" className="btn btn-primary" onClick={onClose}>{ct("save.done")}</button>}>
+      {offline && <p className="meta">{ct("save.offline")}</p>}
+      {lists && (
+        <fieldset className="field">
+          <legend>{ct("save.alsoAdd", { trail: name })}</legend>
+          <ul className="rows">
+            {lists.map((l) => (
+              <li key={l.id}>
+                <label className="row check-row">
+                  <input type="checkbox" checked={Boolean(l.contains)} onChange={(e) => toggle(l, e.target.checked)} />
+                  <span className="grow">
+                    <strong>{l.system === "favourites" ? ct("saved.favourites") : l.name}</strong>
+                    <span className="meta">{trailCount(l.count)} · {visibilityLabel(l.visibility)}</span>
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+      )}
+      <button type="button" className="btn" onClick={() => setCreating(true)}>
+        <Icon id="i-plus" small />
+        {ct("save.newList")}
+      </button>
+      {/* Nested inside this sheet: hiding the Save sheet would close (and end) the whole flow. */}
+      {creating && (
         <ListFormSheet
           open
           onClose={() => setCreating(false)}
@@ -90,8 +89,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
             toggle({ ...list, contains: false }, true);
           }}
         />
-        )}
-      </Sheet>
-    </>
+      )}
+    </Sheet>
   );
 }
