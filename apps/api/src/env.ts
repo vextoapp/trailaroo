@@ -1,0 +1,33 @@
+import { z } from "zod";
+
+const DEV_SECRET = "dev-only-secret-change-me-in-production-0000";
+
+/** The API's settings from the environment, checked once at start (see .env.example). */
+export const envSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    /** The public site the browser sees (the web app proxies /api and /v1 here). Cookies and passkeys are bound to it. */
+    BETTER_AUTH_URL: z.url().default("http://localhost:3000"),
+    BETTER_AUTH_SECRET: z.string().min(32).default(DEV_SECRET),
+    GOOGLE_CLIENT_ID: z.string().optional(),
+    GOOGLE_CLIENT_SECRET: z.string().optional(),
+    RESEND_API_KEY: z.string().optional(),
+    EMAIL_FROM: z.string().default("Trailaroo <no-reply@trailaroo.com>"),
+    /** Where emails go when RESEND_API_KEY is unset (dev and e2e): one JSON file per email. */
+    EMAIL_OUTBOX_DIR: z.string().default(".data/outbox"),
+    /** Comma-separated emails that get the staff role when they first sign in. */
+    STAFF_EMAILS: z.string().default(""),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV !== "production") return;
+    if (env.BETTER_AUTH_SECRET === DEV_SECRET) ctx.addIssue({ code: "custom", path: ["BETTER_AUTH_SECRET"], message: "set a real secret in production" });
+    if (!env.RESEND_API_KEY) ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "production needs Resend to send sign-in emails" });
+  });
+export type Env = z.infer<typeof envSchema>;
+
+export const staffEmails = (env: Env) =>
+  new Set(
+    env.STAFF_EMAILS.split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  );

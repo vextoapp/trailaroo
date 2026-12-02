@@ -1,0 +1,34 @@
+import { trailFile, trailPhotos } from "@trailaroo/core/trails";
+import { type Database, importTrails, openDatabase } from "@trailaroo/db";
+import { createApp } from "../src/app";
+import { createAuth } from "../src/auth/auth";
+import type { SignInEmail } from "../src/auth/email";
+import { envSchema } from "../src/env";
+
+/** An API on a fresh in-memory database with every trail imported; emails are collected instead of sent. */
+export async function testApi(env: Record<string, string> = {}) {
+  const database: Database = await openDatabase("pglite://memory");
+  await database.migrate();
+  await importTrails(database.db, trailFile, trailPhotos);
+  const emails: SignInEmail[] = [];
+  const sendEmail = async (e: SignInEmail) => {
+    emails.push(e);
+  };
+  const parsed = envSchema.parse({ NODE_ENV: "test", BETTER_AUTH_URL: "http://localhost:3000", ...env });
+  const auth = createAuth({ db: database.db, env: parsed, sendEmail });
+  const app = createApp({ db: database.db, auth, sendEmail });
+  return { app, database, emails };
+}
+
+/** JSON request headers as the browser sends them through the web app's same-origin proxy. */
+export const browser = (extra: Record<string, string> = {}) => ({ "Content-Type": "application/json", Origin: "http://localhost:3000", ...extra });
+
+/** Signs in by email code and returns the session cookie. */
+export async function signIn(api: Awaited<ReturnType<typeof testApi>>, email: string, ip = "203.0.113.1"): Promise<string> {
+  const sent = await api.app.request("/v1/auth/email", { method: "POST", headers: browser({ "x-forwarded-for": ip }), body: JSON.stringify({ email }) });
+  if (sent.status !== 204) throw new Error(`email sign-in answered ${sent.status}`);
+  const code = api.emails.at(-1)?.code;
+  const res = await api.app.request("/api/auth/sign-in/email-otp", { method: "POST", headers: browser(), body: JSON.stringify({ email, otp: code }) });
+  if (res.status !== 200) throw new Error(`code sign-in answered ${res.status}: ${await res.text()}`);
+  return res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+}

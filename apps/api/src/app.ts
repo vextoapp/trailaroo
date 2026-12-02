@@ -1,11 +1,14 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiErrorSchema, apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
-import type { Db } from "@trailaroo/db";
-import { sql } from "drizzle-orm";
+import { type Db, sql } from "@trailaroo/db";
 import { compress } from "hono/compress";
+import type { Auth } from "./auth/auth";
+import type { SendEmail } from "./auth/email";
+import { authRoutes } from "./auth/routes";
+import { type AppEnv, sessionMiddleware } from "./auth/session";
 import { getTrail, listTrails } from "./trails";
 
-export type Deps = { db: Db };
+export type Deps = { db: Db; auth: Auth; sendEmail: SendEmail };
 
 /** Public reads are cached for 5 minutes by browsers, the CDN and the web app's revalidation. */
 const PUBLIC_CACHE = "public, max-age=300";
@@ -28,14 +31,16 @@ const trailRoute = createRoute({
   },
 });
 
-export function createApp({ db }: Deps) {
-  const app = new OpenAPIHono({
+export function createApp({ db, auth, sendEmail }: Deps) {
+  const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) return c.json({ error: "invalid_request" }, 400);
     },
   });
 
   app.use(compress());
+  app.use(sessionMiddleware(auth));
+  app.route("/", authRoutes(auth, sendEmail));
 
   app.get("/health", async (c) => {
     const ok = await db.execute(sql`select 1`).then(

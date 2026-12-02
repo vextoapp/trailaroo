@@ -1,6 +1,6 @@
 import { type ApiTrail, apiTrailSchema } from "@trailaroo/core/api";
 import { type Db, trails } from "@trailaroo/db";
-import { and, asc, eq, max } from "drizzle-orm";
+import { and, asc, eq, max } from "@trailaroo/db";
 
 const columns = {
   data: trails.data,

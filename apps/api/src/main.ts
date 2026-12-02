@@ -2,6 +2,9 @@ import { serve } from "@hono/node-server";
 import { trailFile, trailPhotos } from "@trailaroo/core/trails";
 import { importTrails, openDatabase } from "@trailaroo/db";
 import { createApp } from "./app";
+import { createAuth } from "./auth/auth";
+import { emailSender } from "./auth/email";
+import { envSchema } from "./env";
 
 // Local dev needs no setup: an in-process PGlite database in .data/pglite. Production must name its Postgres.
 const url = process.env.DATABASE_URL || (process.env.NODE_ENV === "production" ? undefined : "pglite://.data/pglite");
@@ -16,7 +19,10 @@ if (url.startsWith("pglite://")) {
 }
 
 const port = Number(process.env.PORT ?? 3200);
-const server = serve({ fetch: createApp({ db: database.db }).fetch, port }, () => console.log(`api listening on http://localhost:${port}`));
+const env = envSchema.parse(process.env);
+const sendEmail = emailSender(env);
+const auth = createAuth({ db: database.db, env, sendEmail });
+const server = serve({ fetch: createApp({ db: database.db, auth, sendEmail }).fetch, port }, () => console.log(`api listening on http://localhost:${port}`));
 const stop = () => {
   server.close(() => void database.close().then(() => process.exit(0)));
   // Keep-alive sockets from the web app would otherwise hold the process open until the platform kills it.

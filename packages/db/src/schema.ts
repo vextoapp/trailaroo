@@ -53,3 +53,5 @@ export const trailVersions = pgTable("trail_versions", {
   editorId: text("editor_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export * from "./auth-schema";
