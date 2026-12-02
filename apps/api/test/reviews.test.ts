@@ -81,6 +81,11 @@ describe("reviews", () => {
     expect((await postReview(staff, { rating: 4, tags: ["unicorns"] })).status).toBe(400);
   });
 
+  it("accepts today's date in Australia even while UTC is still on yesterday", async () => {
+    const sydneyToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date());
+    expect((await postReview(staff, { rating: 4, hikedOn: sydneyToday }, trailFile.trails[2]?.slug)).status).toBe(201);
+  });
+
   it("needs a session to post, and 404s an unknown trail", async () => {
     expect((await postReview("", { rating: 4 })).status).toBe(401);
     expect((await postReview(staff, { rating: 4 }, "no-such-trail")).status).toBe(404);

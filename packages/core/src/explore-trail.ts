@@ -1,12 +1,11 @@
 import { type Difficulty, difficulty, estimateTimeS } from "./difficulty";
 import { type ExploreTrail, SURFACE_CHIPS } from "./explore";
-import { COMMUNITY_TAGS, type CommunityTagKind } from "./ratings";
+import { isCommunityTag } from "./ratings";
 import { surfaceBreakdown } from "./surface";
 import { firstSeenMs, type Trail } from "./trail";
 
 /** What the API adds to a trail: its rating and the tags enough reviewers agree on. */
 type Community = { rating?: { avg: number | null; count: number }; communityTags?: readonly { tag: string; count: number }[] };
-const isCommunityTag = (t: string): t is CommunityTagKind => (COMMUNITY_TAGS as readonly string[]).includes(t);
 
 /** Difficulty and estimated time, derived from the stored stats so the models can change without re-importing. */
 export function trailFacts(trail: Trail): { difficulty: Difficulty; timeS: number } | undefined {

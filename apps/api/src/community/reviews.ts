@@ -16,6 +16,8 @@ export type CommunityDeps = { db: Db; screener?: Screener; capUsd: number };
 const PAGE = 10;
 const slugParam = z.object({ slug: z.string().regex(/^[a-z0-9-]+$/) });
 const today = () => new Date().toISOString().slice(0, 10);
+/** The latest date anywhere on Earth right now (UTC+14): a hike "today" in Sydney is often "tomorrow" in UTC. */
+const latestToday = () => new Date(Date.now() + 14 * 3600_000).toISOString().slice(0, 10);
 
 const reviewInput = z.object({
   rating: z.number().int().min(1).max(5),
@@ -24,12 +26,9 @@ const reviewInput = z.object({
   conditions: z.array(z.enum(REVIEW_CONDITIONS)).max(REVIEW_CONDITIONS.length).default([]),
   parking: z.enum(PARKING).optional(),
   difficultyFelt: z.enum(DIFFICULTY_FELT).optional(),
-  hikedOn: z.iso.date().refine((d) => d <= today(), "hikedOn can't be in the future").optional(),
+  hikedOn: z.iso.date().refine((d) => d <= latestToday(), "hikedOn can't be in the future").optional(),
   activity: z.string().max(40).optional(),
 });
-
-const reviewSchema = apiReviewSchema;
-type Review = ApiReview;
 
 const listQuery = z.object({
   q: z.string().trim().max(100).optional(),
@@ -41,8 +40,6 @@ const listQuery = z.object({
   sort: z.enum(["newest", "highest", "lowest"]).default("newest"),
   cursor: z.coerce.number().int().min(0).max(10_000).default(0),
 });
-
-const listSchema = apiReviewListSchema;
 
 const columns = {
   id: reviews.id,
@@ -65,7 +62,7 @@ type Row = Omit<typeof reviews.$inferSelect, "userId" | "trailId" | "search" | "
   handle: string;
   state: (typeof reviews.$inferSelect)["moderationState"];
 };
-const toReview = (r: Row, own = false): Review => ({
+const toReview = (r: Row, own = false): ApiReview => ({
   id: r.id,
   rating: r.rating,
   body: r.body,
@@ -87,7 +84,7 @@ const listRoute = createRoute({
   summary: "A trail's live reviews with search, star and photo filters (10 at a time)",
   request: { params: slugParam, query: listQuery },
   responses: {
-    200: { description: "Reviews (CC BY-SA 4.0)", content: { "application/json": { schema: listSchema } } },
+    200: { description: "Reviews (CC BY-SA 4.0)", content: { "application/json": { schema: apiReviewListSchema } } },
     404: { description: "No such trail", content: { "application/json": { schema: apiErrorSchema } } },
   },
 });
@@ -98,7 +95,7 @@ const createReviewRoute = createRoute({
   summary: "Post a review (signed in; needs an Idempotency-Key)",
   request: { params: slugParam, body: { content: { "application/json": { schema: reviewInput } } } },
   responses: {
-    201: { description: "Posted: live, or waiting for a moderator", content: { "application/json": { schema: reviewSchema } } },
+    201: { description: "Posted: live, or waiting for a moderator", content: { "application/json": { schema: apiReviewSchema } } },
     401: { description: "Not signed in", content: { "application/json": { schema: apiErrorSchema } } },
     404: { description: "No such trail", content: { "application/json": { schema: apiErrorSchema } } },
     409: { description: "Already reviewed this trail for that hike date", content: { "application/json": { schema: apiErrorSchema } } },
@@ -115,6 +112,17 @@ const deleteRoute = createRoute({
     404: { description: "No such review of yours", content: { "application/json": { schema: apiErrorSchema } } },
   },
 });
+
+function orderBy(sort: z.infer<typeof listQuery>["sort"]) {
+  switch (sort) {
+    case "highest":
+      return [desc(reviews.rating), desc(reviews.createdAt)];
+    case "lowest":
+      return [asc(reviews.rating), desc(reviews.createdAt)];
+    case "newest":
+      return [desc(reviews.createdAt)];
+  }
+}
 
 async function trailIdOf(db: Db, slug: string): Promise<string | undefined> {
   const [t] = await db.select({ id: trails.id }).from(trails).where(and(eq(trails.slug, slug), eq(trails.status, "published")));
@@ -138,13 +146,12 @@ export function reviewRoutes({ db, screener, capUsd }: CommunityDeps) {
       stars ? sql`${reviews.rating} in (${sql.join(stars.split(",").map((s) => sql`${Number(s)}`), sql`, `)})` : undefined,
       withPhotos ? sql`jsonb_array_length(${reviews.photoIds}) > 0` : undefined,
     ];
-    const order = sort === "highest" ? [desc(reviews.rating), desc(reviews.createdAt)] : sort === "lowest" ? [asc(reviews.rating), desc(reviews.createdAt)] : [desc(reviews.createdAt)];
     const rows = await db
       .select(columns)
       .from(reviews)
       .innerJoin(user, eq(user.id, reviews.userId))
       .where(and(...filters))
-      .orderBy(...order)
+      .orderBy(...orderBy(sort))
       .limit(PAGE + 1)
       .offset(cursor);
     const dist = await db.select({ rating: reviews.rating, n: count() }).from(reviews).innerJoin(user, eq(user.id, reviews.userId)).where(liveReview(trailId)).groupBy(reviews.rating);

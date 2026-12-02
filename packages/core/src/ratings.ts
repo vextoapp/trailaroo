@@ -12,6 +12,7 @@ export const PARKING = ["plenty", "filled-up", "none"] as const;
 /** Tags that join a trail's Explore tags once enough different reviewers add them. */
 export const COMMUNITY_TAGS = ["wildflowers", "wildlife"] as const;
 export type CommunityTagKind = (typeof COMMUNITY_TAGS)[number];
+export const isCommunityTag = (tag: string): tag is CommunityTagKind => (COMMUNITY_TAGS as readonly string[]).includes(tag);
 /** A tag counts on the trail once this many different reviewers add it. */
 export const COMMUNITY_TAG_MIN = 3;
 

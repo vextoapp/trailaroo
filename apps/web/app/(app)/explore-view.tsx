@@ -4,8 +4,6 @@ import {
   ACTIVE_REGION,
   activeCount,
   type CLIMBS,
-  COMMUNITY_TAGS,
-  type CommunityTagKind,
   chipsWithData,
   type Difficulty,
   distanceM,
@@ -14,6 +12,7 @@ import {
   filterParams,
   formatDistance,
   HOME_AREA,
+  isCommunityTag,
   type LENGTHS,
   type MessageKey,
   matches,
@@ -60,7 +59,6 @@ const LENGTH_LABELS: Record<keyof typeof LENGTHS, MessageKey> = { short: "explor
 const CLIMB_LABELS: Record<keyof typeof CLIMBS, MessageKey> = { low: "explore.climbLow", mid: "explore.climbMid", high: "explore.climbHigh" };
 
 const ratingsSchema = z.array(z.object({ slug: z.string(), avg: z.nullable(z.number()), count: z.number(), tags: z.array(z.string()) }));
-const COMMUNITY = new Set<string>(COMMUNITY_TAGS);
 
 /**
  * Ratings and community tags change with every review, but the page is cached for 5 minutes: after load, fetch the
@@ -83,7 +81,7 @@ function useFreshRatings(built: ExploreCard[]): ExploreCard[] {
     if (!fresh) return built;
     return built.map((c) => {
       const f = fresh.get(c.slug);
-      const tags = [...c.tags.filter((tag) => !COMMUNITY.has(tag)), ...(f?.tags ?? []).filter((tag): tag is CommunityTagKind => COMMUNITY.has(tag))];
+      const tags = [...c.tags.filter((tag) => !isCommunityTag(tag)), ...(f?.tags ?? []).filter(isCommunityTag)];
       return { ...c, tags, rating: f && f.avg !== null && f.count > 0 ? { avg: f.avg, count: f.count } : undefined };
     });
   }, [built, fresh]);

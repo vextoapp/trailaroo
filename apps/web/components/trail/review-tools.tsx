@@ -17,6 +17,24 @@ type Query = { q: string; sort: Sort; withPhotos: boolean; stars?: "5" | "1,2" }
 const NO_QUERY: Query = { q: "", sort: "newest", withPhotos: false };
 const isDefault = (x: Query) => !x.q.trim() && x.sort === "newest" && !x.withPhotos && !x.stars;
 
+/** Icon and label for a post's status; hidden and removed posts read as still waiting. */
+function statusOf(state: string): { icon: string; label: "status.live" | "status.pending" | "status.queued" } {
+  switch (state) {
+    case "live":
+      return { icon: "i-check", label: "status.live" };
+    case "queued":
+      return { icon: "i-cloud-off", label: "status.queued" };
+    default:
+      return { icon: "i-clock", label: "status.pending" };
+  }
+}
+
+function foundText(count: number, next: number | null): string {
+  if (count === 0) return ct("reviews.foundNone");
+  if (next !== null) return ct("reviews.found", { count: `${count}+` });
+  return count === 1 ? ct("reviews.foundOne") : ct("reviews.found", { count });
+}
+
 function params(x: Query, cursor: number): string {
   const p = new URLSearchParams();
   if (x.q.trim()) p.set("q", x.q.trim());
@@ -88,12 +106,16 @@ export default function ReviewTools({ slug, trailName, total, nextCursor, initia
     history.replaceState(null, "", "#reviews"); // a reload shouldn't open the sheet again
   }, []);
 
+  /** Where "show more" continues from: search results, the pages already added, or the fresh first page. */
+  let next = more.next;
+  if (results) next = results.next;
+  else if (base && !more.reviews.length) next = base.next;
+
   const showMore = async () => {
-    const shown = results ?? (base ? { reviews: [...base.reviews, ...more.reviews], next: more.reviews.length ? more.next : base.next } : more);
-    if (shown.next === null) return;
-    const list = await load(query, shown.next);
+    if (next === null) return;
+    const list = await load(query, next);
     if (!list) return;
-    if (results) setResults({ reviews: [...shown.reviews, ...list.reviews], next: list.nextCursor });
+    if (results) setResults({ reviews: [...results.reviews, ...list.reviews], next: list.nextCursor });
     else setMore((m) => ({ reviews: [...m.reviews, ...list.reviews], next: list.nextCursor }));
   };
 
@@ -102,7 +124,6 @@ export default function ReviewTools({ slug, trailName, total, nextCursor, initia
   );
   const sortChip = (s: Sort) => chip(query.sort === s, ct(`reviews.sort.${s}`), () => setQuery({ ...query, sort: s }));
   const count = results?.reviews.length ?? 0;
-  const next = results ? results.next : more.reviews.length ? more.next : (base?.next ?? more.next);
   const anyReviews = (base?.total ?? total) > 0;
 
   return (
@@ -117,8 +138,8 @@ export default function ReviewTools({ slug, trailName, total, nextCursor, initia
       {[...posted.map((p) => ({ review: p.review, state: p.state })), ...mine.filter((m) => !posted.some((p) => p.review?.id === m.id)).map((m) => ({ review: m, state: m.state ?? "pending" }))].map(({ review, state }, i) => (
         <div key={review?.id ?? `queued-${i}`} className="card card-pad" style={{ marginTop: "var(--space-3)" }}>
           <p className="status-line" data-state={state === "live" ? "live" : "pending"} role="status">
-            <Icon id={state === "live" ? "i-check" : state === "queued" ? "i-cloud-off" : "i-clock"} small />
-            {ct(state === "live" ? "status.live" : state === "queued" ? "status.queued" : "status.pending")}
+            <Icon id={statusOf(state).icon} small />
+            {ct(statusOf(state).label)}
           </p>
           {review && state !== "live" && <ReviewItem review={review} />}
           {state === "pending" && <p className="meta">{ct("status.pendingNote")}</p>}
@@ -147,7 +168,7 @@ export default function ReviewTools({ slug, trailName, total, nextCursor, initia
       <div aria-live="polite">
         {results && (
           <p className="meta" style={{ marginTop: "var(--space-3)" }}>
-            {count === 0 ? ct("reviews.foundNone") : count === 1 && next === null ? ct("reviews.foundOne") : ct("reviews.found", { count: next === null ? count : `${count}+` })}
+            {foundText(count, next)}
           </p>
         )}
         {failed && (
