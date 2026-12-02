@@ -4,6 +4,7 @@ import { ct } from "@trailaroo/core/community-i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
+import { outbox } from "@/lib/outbox";
 import { ACCEPT, type UploadError, uploadPhoto } from "@/lib/photo-upload";
 
 export type Picked = {
@@ -73,6 +74,9 @@ export function PhotoPicker({ slug, value, onChange }: Props) {
     if (editing) {
       URL.revokeObjectURL(editing.preview);
       previews.current.delete(editing.preview);
+      // Delete the upload too, so a photo picked by mistake doesn't linger on the server.
+      const id = editing.upload?.id;
+      if (id) void outbox().enqueue({ method: "DELETE", path: `/v1/photos/${id}` });
     }
     onChange((all) => all.filter((x) => x.localId !== open));
     setOpen(undefined);

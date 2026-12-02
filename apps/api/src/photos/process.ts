@@ -5,10 +5,12 @@ import sharp, { type Metadata } from "sharp";
 export const WIDTHS = [400, 960, 1600] as const;
 export type Width = (typeof WIDTHS)[number];
 export const MAX_BYTES = 15 * 1024 * 1024;
+/** Larger images are refused before decoding, so one upload can't take the server's memory (a 40 MP PNG is ~160 MB raw). */
+export const MAX_PIXELS = 40_000_000;
 const FORMATS = new Set(["jpeg", "png", "webp"]);
 
 export class PhotoError extends Error {
-  constructor(public readonly code: "unsupported_type" | "too_large" | "unreadable") {
+  constructor(public readonly code: "unsupported_type" | "too_large" | "too_many_pixels" | "unreadable") {
     super(code);
   }
 }
@@ -37,12 +39,15 @@ export async function processPhoto(bytes: Uint8Array): Promise<Processed> {
     throw new PhotoError("unreadable");
   }
   if (!meta.format || !FORMATS.has(meta.format)) throw new PhotoError("unsupported_type");
-  const upright = () => sharp(bytes, { limitInputPixels: 60_000_000 }).rotate();
-  const variants = await Promise.all(
-    WIDTHS.map(async (width) => ({ width, webp: await upright().resize({ width, withoutEnlargement: true }).webp({ quality: 78 }).toBuffer() })),
-  );
-  const largest = await sharp(variants[variants.length - 1]?.webp).metadata();
-  const placeholder = `data:image/webp;base64,${(await upright().resize({ width: 16 }).webp({ quality: 40 }).toBuffer()).toString("base64")}`;
+  if ((meta.width ?? 0) * (meta.height ?? 0) > MAX_PIXELS) throw new PhotoError("too_many_pixels");
+  // Decode the upload once, into the largest copy; the smaller ones are made from that, one at a time.
+  const largestWebp = await sharp(bytes, { limitInputPixels: MAX_PIXELS }).rotate().resize({ width: 1600, withoutEnlargement: true }).webp({ quality: 78 }).toBuffer();
+  const variants: Processed["variants"] = [];
+  for (const width of WIDTHS) {
+    variants.push({ width, webp: width === 1600 ? largestWebp : await sharp(largestWebp).resize({ width, withoutEnlargement: true }).webp({ quality: 78 }).toBuffer() });
+  }
+  const largest = await sharp(largestWebp).metadata();
+  const placeholder = `data:image/webp;base64,${(await sharp(largestWebp).resize({ width: 16 }).webp({ quality: 40 }).toBuffer()).toString("base64")}`;
   const gps = await exifr.gps(bytes).catch(() => undefined);
   const exif = (await exifr.parse(bytes, ["DateTimeOriginal"]).catch(() => undefined)) as { DateTimeOriginal?: Date } | undefined;
   return {

@@ -6,7 +6,7 @@ import { v7 as uuidv7 } from "uuid";
 import { type AppEnv, requireUser } from "../auth/session";
 import type { Screener } from "../moderation/ai";
 import { screenPost } from "../moderation/screen";
-import { livePhotosOf } from "../photos/routes";
+import { livePhotosOf, releasePhoto, withdrawPhoto } from "../photos/routes";
 import type { PhotoStore } from "../photos/storage";
 import { idempotent } from "../writes/idempotency";
 import { rateLimit } from "../writes/rate-limit";
@@ -230,7 +230,14 @@ export function reviewRoutes({ db, store, screener, capUsd }: CommunityDeps) {
       moderationState: screened.state,
       moderationReasons: screened.reasons,
     });
-    if (input.photoIds.length) await db.update(photos).set({ parentType: "review", parentId: id }).where(inArray(photos.id, input.photoIds));
+    if (input.photoIds.length) {
+      await db.update(photos).set({ parentType: "review", parentId: id }).where(inArray(photos.id, input.photoIds));
+      // A live review shows its photos that passed the checks; any still waiting for a moderator stay private.
+      if (screened.state === "live") {
+        const checked = await db.select({ id: photos.id }).from(photos).where(and(inArray(photos.id, input.photoIds), eq(photos.moderationState, "live")));
+        for (const p of checked) await releasePhoto(db, store, p.id);
+      }
+    }
     if (screened.state === "live") {
       await db.insert(reputationEvents).values({ id: uuidv7(), userId: me.id, kind: "approved", ref: { type: "review", id } });
       await recomputeTrail(db, trailId);
@@ -251,6 +258,9 @@ export function reviewRoutes({ db, store, screener, capUsd }: CommunityDeps) {
       .where(and(eq(reviews.id, id), eq(reviews.userId, me?.id ?? ""), isNull(reviews.deletedAt)))
       .returning({ trailId: reviews.trailId });
     if (!gone) return c.json({ error: "not_found" }, 404);
+    // Its photos go with it, from the public CDN too.
+    const attached = await db.select({ id: photos.id }).from(photos).where(and(eq(photos.parentType, "review"), eq(photos.parentId, id), isNull(photos.deletedAt)));
+    for (const p of attached) await withdrawPhoto(db, store, p.id, true);
     await recomputeTrail(db, gone.trailId);
     return c.json({ ok: true as const }, 200);
   });

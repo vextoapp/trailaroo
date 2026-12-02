@@ -34,17 +34,22 @@ const uploaded = async (r: Response) => apiUploadSchema.parse(await r.json());
 const fileAt = async (url: string) => new Uint8Array(await (await api.app.request(url)).arrayBuffer());
 
 describe("photo uploads", () => {
-  it("publishes a staff photo with an AI alt text, and its public copy has no GPS or camera data", async () => {
+  it("passes a staff photo's checks with an AI alt text, but keeps it private until a live review shows it", async () => {
     const res = await upload(staff);
     expect(res.status).toBe(201);
     const p = await uploaded(res);
     expect(p).toMatchObject({ state: "live", altText: "Granite tors above snow gums", altSuggested: true, hasLocation: false, width: 1600 });
-    const copy = await fileAt(p.urls?.w960 ?? "");
-    expect((await sharp(copy).metadata()).format).toBe("webp");
-    expect(await exifr.gps(copy).catch(() => undefined)).toBeUndefined();
-    expect(Buffer.from(copy).toString("latin1")).not.toContain("TestCam");
-    const [row] = await api.database.db.select({ point: photos.point }).from(photos).where(eq(photos.id, p.id));
-    expect(row?.point).toBeNull(); // location dropped unless pinned
+    expect(p.urls).toBeUndefined();
+    expect(await api.store.get("public", `photos/${p.id}/960.webp`)).toBeUndefined();
+    const [row] = await api.database.db.select({ point: photos.point, takenAt: photos.takenAt }).from(photos).where(eq(photos.id, p.id));
+    expect(row).toEqual({ point: null, takenAt: null }); // location and camera time dropped unless pinned
+  });
+
+  it("refuses images over 40 megapixels before decoding them, and bodies over 15 MB while they stream", async () => {
+    const huge = await sharp({ create: { width: 8000, height: 6000, channels: 3, background: "#000" } }).png({ compressionLevel: 9 }).toBuffer();
+    expect((await upload(staff, huge, {}, "image/png")).status).toBe(413);
+    const big = new Uint8Array(16 * 1024 * 1024);
+    expect((await upload(staff, big)).status).toBe(413);
   });
 
   it("keeps the location only when the uploader pins the photo to the trail, and can unpin it", async () => {
@@ -76,7 +81,7 @@ describe("photo uploads", () => {
 });
 
 describe("photos on reviews", () => {
-  it("attaches your photos to a review and shows the live ones with it", async () => {
+  it("attaches your photos to a review, puts them on the CDN without location or camera data, and removes them with the review", async () => {
     const p = await uploaded(await upload(staff));
     const res = await api.app.request(`/v1/trails/${slug}/reviews`, {
       method: "POST",
@@ -87,6 +92,22 @@ describe("photos on reviews", () => {
     const list = apiReviewListSchema.parse(await (await api.app.request(`/v1/trails/${slug}/reviews`)).json());
     const review = list.reviews.find((r) => r.body === "Photos!");
     expect(review?.photos).toMatchObject([{ id: p.id, alt: "Granite tors above snow gums", license: "CC-BY-SA-4.0" }]);
+    const copy = await fileAt(review?.photos[0]?.urls.w960 ?? "");
+    expect((await sharp(copy).metadata()).format).toBe("webp");
+    expect(await exifr.gps(copy).catch(() => undefined)).toBeUndefined();
+    expect(Buffer.from(copy).toString("latin1")).not.toContain("TestCam");
+
+    const del = await api.app.request(`/v1/reviews/${review?.id}`, { method: "DELETE", headers: browser({ cookie: staff }) });
+    expect(del.status).toBe(200);
+    expect(await api.store.get("public", `photos/${p.id}/960.webp`)).toBeUndefined();
+  });
+
+  it("keeps a photo private when its review waits for a moderator", async () => {
+    const p = await uploaded(await upload(newbie));
+    await api.database.db.update(photos).set({ altText: "Path" }).where(eq(photos.id, p.id));
+    const res = await api.app.request(`/v1/trails/${slug}/reviews`, { method: "POST", headers: browser({ cookie: newbie, "Idempotency-Key": uuidv7() }), body: JSON.stringify({ rating: 3, hikedOn: "2026-06-01", photoIds: [p.id] }) });
+    expect(res.status).toBe(201);
+    expect(await api.store.get("public", `photos/${p.id}/960.webp`)).toBeUndefined();
   });
 
   it("refuses someone else's photo, a photo used twice, and a photo with no alt text", async () => {

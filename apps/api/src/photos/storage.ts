@@ -87,10 +87,15 @@ export class PhotosUnavailable extends Error {}
 
 const R2_PHOTO_VARS = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_PHOTOS_BUCKET", "R2_PRIVATE_BUCKET", "PHOTOS_PUBLIC_URL"] as const;
 
-/** R2 when every R2 photo setting is present; a local folder in dev; uploads off in production without R2. Half set up throws. */
+/**
+ * R2 when every R2 photo setting is present; uploads off on any real site without them (NODE_ENV=production or an
+ * https BETTER_AUTH_URL, so a forgotten NODE_ENV can't turn on the local folder); a local folder otherwise (dev, tests).
+ * Half set up throws.
+ */
 export function chooseStore(env: Record<string, string | undefined>): PhotoStore {
   const missing = R2_PHOTO_VARS.filter((k) => !env[k]);
   if (missing.length === 0) return r2Store(Object.fromEntries(R2_PHOTO_VARS.map((k) => [k, env[k] ?? ""])) as R2PhotoEnv);
   if (missing.length < R2_PHOTO_VARS.length) throw new Error(`R2 photo storage is half set up: missing ${missing.join(", ")}`);
-  return env.NODE_ENV === "production" ? disabledStore : localStore();
+  const realSite = env.NODE_ENV === "production" || (env.BETTER_AUTH_URL ?? "").startsWith("https://");
+  return realSite ? disabledStore : localStore();
 }

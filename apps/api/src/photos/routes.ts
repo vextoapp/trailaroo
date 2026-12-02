@@ -2,9 +2,11 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { type ApiPhoto, apiErrorSchema, apiPhotoSchema, apiUploadSchema } from "@trailaroo/core/api";
 import { and, type Db, eq, inArray, isNull, PHOTO_LICENCES, photos, sql, trails } from "@trailaroo/db";
 import exifr from "exifr";
+import { bodyLimit } from "hono/body-limit";
 import { v7 as uuidv7 } from "uuid";
 import { type AppEnv, requireUser } from "../auth/session";
 import type { Screener } from "../moderation/ai";
+import { ruleReasons } from "../moderation/rules";
 import { screenPost } from "../moderation/screen";
 import { idempotent } from "../writes/idempotency";
 import { rateLimit } from "../writes/rate-limit";
@@ -16,6 +18,7 @@ export type PhotoDeps = { db: Db; store: PhotoStore; screener?: Screener; capUsd
 
 const ERRORS: Record<PhotoError["code"], { status: 400 | 413 | 415; error: string }> = {
   too_large: { status: 413, error: "too_large" },
+  too_many_pixels: { status: 413, error: "too_large" },
   unsupported_type: { status: 415, error: "unsupported_type" },
   unreadable: { status: 400, error: "unreadable" },
 };
@@ -40,7 +43,16 @@ export async function livePhotosOf(db: Db, store: PhotoStore, parentType: "revie
   return out;
 }
 
-/** Moves a photo that waited for a moderator to the public CDN and marks it live (used when it's approved). */
+/** Hides a photo again: removes its public copies (used when its review is deleted, hidden or removed). */
+export async function withdrawPhoto(db: Db, store: PhotoStore, id: string, deleted = false): Promise<void> {
+  for (const w of WIDTHS) await store.remove("public", variantKey(id, w));
+  if (deleted) {
+    for (const w of WIDTHS) await store.remove("private", pendingKey(id, w));
+    await db.update(photos).set({ deletedAt: sql`now()` }).where(eq(photos.id, id));
+  }
+}
+
+/** Puts a checked photo's copies on the public CDN and marks it live (when its review goes live, or a moderator approves it). */
 export async function releasePhoto(db: Db, store: PhotoStore, id: string): Promise<void> {
   for (const w of WIDTHS) {
     const bytes = await store.get("private", pendingKey(id, w));
@@ -126,11 +138,8 @@ export function photoRoutes({ db, store, screener, capUsd, serveLocalFiles }: Ph
     });
   }
 
-  app.use("/v1/photos", async (c, next) => {
-    // Refuse an oversized upload before reading it.
-    if (c.req.method === "POST" && Number(c.req.header("content-length") ?? 0) > MAX_BYTES + 64 * 1024) return c.json({ error: "too_large" }, 413);
-    await next();
-  });
+  // Refuse an oversized upload while it streams in (chunked uploads have no Content-Length), before anything else.
+  app.use("/v1/photos", bodyLimit({ maxSize: MAX_BYTES + 64 * 1024, onError: (c) => c.json({ error: "too_large" }, 413) }));
   app.use("/v1/photos", requireUser, idempotent(db), rateLimit(db, "photo"));
   app.openapi(uploadRoute, async (c) => {
     const me = c.get("user");
@@ -160,10 +169,9 @@ export function photoRoutes({ db, store, screener, capUsd, serveLocalFiles }: Ph
       if (error instanceof PhotosUnavailable) return c.json({ error: "photos_unavailable" }, 503);
       throw error;
     }
-    for (const v of processed.variants) {
-      if (screened.state === "live") await store.put("public", variantKey(id, v.width), v.webp, "image/webp");
-      else await store.put("private", pendingKey(id, v.width), v.webp, "image/webp");
-    }
+    // Every copy starts private. It goes public only when a live review shows it (releasePhoto), so a photo
+    // that's picked and then removed, or attached to a review that waits, is never public.
+    for (const v of processed.variants) await store.put("private", pendingKey(id, v.width), v.webp, "image/webp");
     const pin = form.pinToTrail === "1" && processed.gps;
     const altText = form.altText || screened.altText || "";
     await db.insert(photos).values({
@@ -176,7 +184,7 @@ export function photoRoutes({ db, store, screener, capUsd, serveLocalFiles }: Ph
       altText,
       license: form.license ?? "CC-BY-SA-4.0",
       point: pin ? pointSql(processed.gps as [number, number]) : null,
-      takenAt: processed.takenAt ?? null,
+      takenAt: pin ? (processed.takenAt ?? null) : null, // camera time only with the location the uploader chose to share
       moderationState: screened.state,
       moderationReasons: screened.reasons,
     });
@@ -190,7 +198,7 @@ export function photoRoutes({ db, store, screener, capUsd, serveLocalFiles }: Ph
         height: processed.height,
         placeholder: processed.placeholder,
         hasLocation: Boolean(pin),
-        urls: screened.state === "live" ? photoUrls(store, id) : undefined,
+        urls: undefined,
       },
       201,
     );
@@ -203,14 +211,23 @@ export function photoRoutes({ db, store, screener, capUsd, serveLocalFiles }: Ph
     const { id } = c.req.valid("param");
     const input = c.req.valid("json");
     const own = and(eq(photos.id, id), eq(photos.ownerId, me?.id ?? ""), isNull(photos.deletedAt));
-    const [photo] = await db.select({ id: photos.id, point: photos.point }).from(photos).where(own);
+    const [photo] = await db.select({ id: photos.id, point: photos.point, state: photos.moderationState, parentId: photos.parentId }).from(photos).where(own);
     if (!photo) return c.json({ error: "not_found" }, 404);
     let point: ReturnType<typeof pointSql> | null | undefined;
     if (input.pinToTrail === false) point = null;
     if (input.pinToTrail === true) {
       const original = await store.get("private", originalKey(id));
       const gps = original ? await exifr.gps(original).catch(() => undefined) : undefined;
-      point = gps ? pointSql([gps.longitude, gps.latitude]) : null;
+      point = gps && Number.isFinite(gps.longitude) && Number.isFinite(gps.latitude) ? pointSql([gps.longitude, gps.latitude]) : null;
+    }
+    // New alt text on a public photo is checked again; flagged text takes the photo back to the moderation queue.
+    if (input.altText && photo.state === "live" && ruleReasons(input.altText).length) {
+      for (const w of WIDTHS) {
+        const bytes = await store.get("public", variantKey(id, w));
+        if (bytes) await store.put("private", pendingKey(id, w), bytes, "image/webp");
+        await store.remove("public", variantKey(id, w));
+      }
+      await db.update(photos).set({ moderationState: "pending", moderationReasons: ruleReasons(input.altText) }).where(own);
     }
     await db
       .update(photos)
