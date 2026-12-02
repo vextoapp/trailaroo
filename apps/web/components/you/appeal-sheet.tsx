@@ -41,7 +41,7 @@ export default function AppealSheet({ target, onClose }: { target: ApiContributi
         <form id="appeal-form" onSubmit={send} style={{ display: "grid", gap: "var(--space-4)" }}>
           <label className="field">
             <span>{ct("appeal.message")}</span>
-            <textarea name="message" required maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} />
+            <textarea name="message" autoComplete="off" required maxLength={1000} value={message} onChange={(e) => setMessage(e.target.value)} />
           </label>
           <p className="hint meta">{ct("appeal.hint")}</p>
         </form>

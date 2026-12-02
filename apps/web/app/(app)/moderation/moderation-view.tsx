@@ -32,7 +32,13 @@ export function ModerationView() {
       setLoad({ kind: "error" });
     }
   }, []);
+  // The tab lives in the URL, so a moderator can link to "Appeals" or reload without losing their place.
   useEffect(() => {
+    const asked = new URLSearchParams(location.search).get("tab");
+    if (asked && (MOD_TABS as readonly string[]).includes(asked)) setTab(asked as ModTab);
+  }, []);
+  useEffect(() => {
+    history.replaceState(null, "", tab === "held" ? "/moderation" : `/moderation?tab=${tab}`);
     void refresh(tab);
   }, [refresh, tab]);
 
@@ -112,7 +118,7 @@ export function ModerationView() {
                 <tbody>
                   {load.log.map((e) => (
                     <tr key={e.id}>
-                      <td style={{ whiteSpace: "nowrap" }}>{formatAt(e.at)}</td>
+                      <td style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{formatAt(e.at)}</td>
                       <td>{logEntry(e)}</td>
                     </tr>
                   ))}
@@ -176,7 +182,7 @@ function QueueItem({ item: i, busy, decide, remove, appeal }: ItemProps) {
         </p>
       )}
       {/* biome-ignore lint/performance/noImgElement: a private, pre-sized held photo that only moderators can fetch */}
-      {i.photoUrl && <img src={i.photoUrl} alt={i.text ?? ""} style={{ maxHeight: 200, width: "100%", objectFit: "cover", borderRadius: "var(--radius-s)" }} />}
+      {i.photoUrl && <img src={i.photoUrl} alt={i.text ?? ""} width={960} height={640} loading="lazy" style={{ maxHeight: 200, width: "100%", height: "auto", objectFit: "cover", borderRadius: "var(--radius-s)" }} />}
       {i.text && <p className={i.photoUrl ? "meta" : "quote"} style={{ overflowWrap: "anywhere" }}>{i.photoUrl ? ct("mod.altText", { text: i.text }) : i.text}</p>}
       {i.reports.filter((r) => r.note).map((r, n) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: report notes have no id and never reorder
@@ -261,7 +267,7 @@ function RemoveSheet({ onClose, onRemove }: { onClose: () => void; onRemove: (re
           <span>
             {ct("mod.note")} <span className="meta">{ct("mod.noteHint")}</span>
           </span>
-          <input type="text" name="note" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
+          <input type="text" name="note" autoComplete="off" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
       </form>
     </Sheet>
