@@ -131,9 +131,10 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
 
   return {
     /** Saves a write on this device and starts sending. Returns its key; watch `subscribe` for the result. */
-    async enqueue(req: { method: WriteMethod; path: string; body?: unknown }): Promise<string> {
-      const key = uuidv7();
-      await db.outbox.add({ key, ...req, createdAt: now(), attempts: 0, state: "queued" });
+    /** `key` lets a caller watch for this write's answer before it can arrive. */
+    async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string }): Promise<string> {
+      const { key = uuidv7(), ...write } = req;
+      await db.outbox.add({ key, ...write, createdAt: now(), attempts: 0, state: "queued" });
       emit({ type: "changed" });
       if (autoFlush) void flush();
       return key;

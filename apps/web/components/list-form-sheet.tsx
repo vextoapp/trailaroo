@@ -23,7 +23,7 @@ export default function ListFormSheet({ open, onClose, onSaved, editing }: Props
     if (!favourites && !name.trim()) return;
     setBusy(true);
     setError(undefined);
-    const body = favourites ? { visibility } : { name: name.trim(), description: description.trim() || undefined, visibility };
+    const body = favourites ? { visibility } : { name: name.trim(), description: description.trim(), visibility };
     const res = await sendAndWait(editing ? { method: "PATCH", path: `/v1/lists/${editing.id}`, body } : { method: "POST", path: "/v1/lists", body });
     setBusy(false);
     if (res === "queued") return setError("save.offline");
