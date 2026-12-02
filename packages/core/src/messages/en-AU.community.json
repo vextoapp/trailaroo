@@ -401,5 +401,6 @@
   "appeal.already": "You've already appealed this one.",
   "mod.loading": "Loading the queue…",
   "contrib.loading": "Loading your contributions…",
-  "mod.flag.disputed": "Reported, still shown as “disputed”: safety reports never hide on reports alone"
+  "mod.flag.disputed": "Reported, still shown as “disputed”: safety reports never hide on reports alone",
+  "mod.countMore": "{count}+"
 }

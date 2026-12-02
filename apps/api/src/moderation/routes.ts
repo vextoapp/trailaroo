@@ -7,6 +7,7 @@ import {
   apiErrorSchema,
   apiModLogSchema,
   apiModQueueSchema,
+  MOD_PAGE,
   MOD_TABS,
   MOD_TARGETS,
   type ModTab,
@@ -56,8 +57,7 @@ import { setState } from "./targets";
 export type ModerationDeps = { db: Db; store: PhotoStore };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Each tab shows at most this many items, oldest first. */
-const PAGE = 50;
+const PAGE = MOD_PAGE;
 const ACTIONS = ["approve", "remove", "restore", "confirm", "clear", "accept", "reject"] as const;
 type Action = (typeof ACTIONS)[number];
 
@@ -154,25 +154,25 @@ async function describe(db: Db, refs: readonly Ref[]): Promise<Map<string, Targe
   return out;
 }
 
-/** Which items each tab holds, oldest first. */
+/** Which items each tab holds, oldest first: one more than a page, so the count can say "50+". */
 async function tabRefs(db: Db, tab: ModTab): Promise<Ref[]> {
   if (tab === "held") {
     const [r, p, c, unconfirmed] = await Promise.all([
-      db.select({ id: reviews.id, at: reviews.createdAt }).from(reviews).where(and(eq(reviews.moderationState, "pending"), isNull(reviews.deletedAt))).orderBy(asc(reviews.createdAt)).limit(PAGE),
+      db.select({ id: reviews.id, at: reviews.createdAt }).from(reviews).where(and(eq(reviews.moderationState, "pending"), isNull(reviews.deletedAt))).orderBy(asc(reviews.createdAt)).limit(PAGE + 1),
       // Photos wait only once they belong to something; an upload nobody posted is swept away.
-      db.select({ id: photos.id, at: photos.createdAt }).from(photos).where(and(eq(photos.moderationState, "pending"), isNotNull(photos.parentId), isNull(photos.deletedAt))).orderBy(asc(photos.createdAt)).limit(PAGE),
-      db.select({ id: conditionReports.id, at: conditionReports.createdAt }).from(conditionReports).where(and(eq(conditionReports.moderationState, "pending"), isNull(conditionReports.deletedAt))).orderBy(asc(conditionReports.createdAt)).limit(PAGE),
+      db.select({ id: photos.id, at: photos.createdAt }).from(photos).where(and(eq(photos.moderationState, "pending"), isNotNull(photos.parentId), isNull(photos.deletedAt))).orderBy(asc(photos.createdAt)).limit(PAGE + 1),
+      db.select({ id: conditionReports.id, at: conditionReports.createdAt }).from(conditionReports).where(and(eq(conditionReports.moderationState, "pending"), isNull(conditionReports.deletedAt))).orderBy(asc(conditionReports.createdAt)).limit(PAGE + 1),
       // Unconfirmed closures and hazards are shown at once; a moderator confirms or clears them.
       db
         .select({ id: conditionReports.id, at: conditionReports.createdAt })
         .from(conditionReports)
         .where(and(current, eq(conditionReports.unconfirmed, true), inArray(conditionReports.type, [...SAFETY_TYPES])))
         .orderBy(asc(conditionReports.createdAt))
-        .limit(PAGE),
+        .limit(PAGE + 1),
     ]);
     return [...r.map((x) => ({ ...x, type: "review" as const })), ...p.map((x) => ({ ...x, type: "photo" as const })), ...[...c, ...unconfirmed].map((x) => ({ ...x, type: "condition" as const }))]
       .sort((a, b) => a.at.getTime() - b.at.getTime())
-      .slice(0, PAGE)
+      .slice(0, PAGE + 1)
       .map(({ type, id }) => ({ type, id }));
   }
   if (tab === "reported") {
@@ -182,7 +182,7 @@ async function tabRefs(db: Db, tab: ModTab): Promise<Ref[]> {
       .where(eq(reports.state, "open"))
       .groupBy(reports.targetType, reports.targetId)
       .orderBy(sql`min(${reports.createdAt})`)
-      .limit(PAGE);
+      .limit(PAGE + 1);
     return rows.map((r) => ({ type: r.type, id: r.id }));
   }
   if (tab === "edits") {
@@ -191,10 +191,10 @@ async function tabRefs(db: Db, tab: ModTab): Promise<Ref[]> {
       .from(editSuggestions)
       .where(or(eq(editSuggestions.state, "pending"), and(eq(editSuggestions.state, "live"), sql`${editSuggestions.reviewWindowEndsAt} > now()`)))
       .orderBy(asc(editSuggestions.createdAt))
-      .limit(PAGE);
+      .limit(PAGE + 1);
     return rows.map((r) => ({ type: "suggestion" as const, id: r.id }));
   }
-  const rows = await db.select({ type: appeals.targetType, id: appeals.targetId }).from(appeals).where(eq(appeals.state, "open")).orderBy(asc(appeals.createdAt)).limit(PAGE);
+  const rows = await db.select({ type: appeals.targetType, id: appeals.targetId }).from(appeals).where(eq(appeals.state, "open")).orderBy(asc(appeals.createdAt)).limit(PAGE + 1);
   return rows.map((r) => ({ type: r.type as ModTarget, id: r.id }));
 }
 
@@ -287,6 +287,8 @@ async function decide(deps: ModerationDeps, me: SessionUser, t: Target, asked: A
     if (action === "restore" && !isGone(t.state)) return bad("not_removed", 409);
     if (isStateful(type)) {
       await setState(deps, type, id, "live"); // also ends a condition report's "disputed" mark
+      // A moderator approving a held condition report has checked it: that's a confirmation too.
+      if (type === "condition") await db.update(conditionReports).set({ unconfirmed: false }).where(eq(conditionReports.id, id));
       earned = t.state === "pending";
     } else if (type === "suggestion" && action === "restore") {
       await applySuggestion(db, t, t.author ?? "", { unlessReplaced: true });
@@ -332,7 +334,9 @@ async function decide(deps: ModerationDeps, me: SessionUser, t: Target, asked: A
     .update(reports)
     .set({ state: settle, decidedBy: me.id, decidedAt: sql`now()` })
     .where(and(eq(reports.targetId, id), eq(reports.targetType, (type === "suggestion" ? "description" : type) as ReportTarget), eq(reports.state, "open")));
-  await db.insert(moderationActions).values({ id: uuidv7(), moderatorId: me.id, targetType: type, targetId: id, action, reason, note });
+  // Approving a trail page, person or list only dismisses its reports: log it as that.
+  const logged = action === "approve" && !isStateful(type) && type !== "suggestion" ? "dismiss_reports" : action;
+  await db.insert(moderationActions).values({ id: uuidv7(), moderatorId: me.id, targetType: type, targetId: id, action: logged, reason, note });
   if (t.authorId && earned) await repute(db, t.authorId, "approved", t.ref);
   if (t.authorId && type !== "user") await refreshTrust(db, t.authorId);
   return { ok: true };
@@ -435,7 +439,7 @@ export function moderationRoutes(deps: ModerationDeps) {
     const me = c.get("user") as SessionUser;
     const tab = c.req.valid("query").tab;
     const all = Object.fromEntries(await Promise.all(MOD_TABS.map(async (t) => [t, await tabRefs(db, t)] as const))) as Record<ModTab, Ref[]>;
-    const refs = all[tab];
+    const refs = all[tab].slice(0, PAGE);
     const [found, removed, openReports, openAppeals, others] = await Promise.all([
       describe(db, refs),
       removals(db, refs),

@@ -3,6 +3,8 @@ import { trailFile } from "@trailaroo/core/trails";
 import { and, conditionReports, eq, moderationActions, reports, reputationEvents, reviews, sql, user } from "@trailaroo/db";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pendingKey, variantKey } from "../src/photos/process";
+import { releasePhoto, withdrawPhoto } from "../src/photos/routes";
 import { browser, signIn, testApi } from "./helpers";
 
 let api: Awaited<ReturnType<typeof testApi>>;
@@ -133,6 +135,29 @@ describe("reports and edits", () => {
     expect((await queue(sam, "reported")).items.find((i) => i.targetId === ghost)).toBeUndefined();
     const [r] = await api.database.db.select({ s: reports.state }).from(reports).where(eq(reports.targetId, ghost));
     expect(r?.s).toBe("dismissed");
+  });
+});
+
+describe("photos", () => {
+  it("keeps a withdrawn photo's copy, so restoring it publishes it again", async () => {
+    const id = uuidv7();
+    const bytes = new Uint8Array([1, 2, 3]);
+    for (const w of [400, 960, 1600] as const) await api.store.put("private", pendingKey(id, w), bytes, "image/webp");
+    await releasePhoto(api.database.db, api.store, id);
+    await withdrawPhoto(api.database.db, api.store, id);
+    expect(await api.store.get("public", variantKey(id, 960))).toBeUndefined();
+    expect([...((await api.store.get("private", pendingKey(id, 960))) ?? [])]).toEqual([1, 2, 3]);
+    await releasePhoto(api.database.db, api.store, id);
+    expect([...((await api.store.get("public", variantKey(id, 960))) ?? [])]).toEqual([1, 2, 3]);
+  });
+});
+
+describe("reported trails and people", () => {
+  it("logs approving a reported trail page as dismissing its reports", async () => {
+    await post(member, "/v1/reports", { targetType: "trail", targetId: slug, reason: "other", note: "Fine really" });
+    expect((await post(sam, `/v1/moderation/trail/${slug}`, { action: "approve" })).status).toBe(200);
+    const log = apiModLogSchema.parse(await (await get(sam, "/v1/moderation/log")).json());
+    expect(log[0]).toMatchObject({ action: "dismiss_reports", targetType: "trail" });
   });
 });
 

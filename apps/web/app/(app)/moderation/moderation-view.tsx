@@ -1,5 +1,5 @@
 "use client";
-import { type ApiModItem, type ApiModLog, type ApiModQueue, apiModLogSchema, apiModQueueSchema, MOD_TABS, type ModTab, REMOVE_REASONS } from "@trailaroo/core/api";
+import { type ApiModItem, type ApiModLog, type ApiModQueue, apiModLogSchema, apiModQueueSchema, MOD_PAGE, MOD_TABS, type ModTab, REMOVE_REASONS } from "@trailaroo/core/api";
 import { ct } from "@trailaroo/core/community-i18n";
 import Link from "next/link";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -94,7 +94,7 @@ export function ModerationView() {
               onClick={() => setTab(t)}
               onKeyDown={(e) => onTabKey(e, i)}
             >
-              {ct(`mod.tab.${t}`, { count: counts?.[t] ?? 0 })}
+              {ct(`mod.tab.${t}`, { count: (counts?.[t] ?? 0) > MOD_PAGE ? ct("mod.countMore", { count: MOD_PAGE }) : (counts?.[t] ?? 0) })}
             </button>
           ))}
         </div>
@@ -168,7 +168,7 @@ function QueueItem({ item: i, busy, decide, remove, appeal }: ItemProps) {
     ...(i.reports.length ? [i.reports.length === 1 ? ct("mod.reportsOne") : ct("mod.reports", { count: i.reports.length })] : []),
     ...(i.flags.includes("unconfirmed") ? [ct("mod.unconfirmed")] : []),
     ...(i.flags.includes("disputed") ? [ct("mod.flag.disputed")] : []),
-    ...(i.rating ? [ct("reviews.stars", { count: i.rating })] : []),
+    ...(i.rating ? [i.rating === 1 ? ct("reviews.starsOne") : ct("reviews.stars", { count: i.rating })] : []),
   ];
   const btn = (action: Decision, label: Key, primary = false) => (
     <button type="button" className={`btn${primary ? " btn-primary" : ""}`} disabled={busy} onClick={() => decide(i, action)}>

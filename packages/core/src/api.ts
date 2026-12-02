@@ -147,6 +147,8 @@ export const apiModItemSchema = z.object({
 });
 export type ApiModItem = z.infer<typeof apiModItemSchema>;
 export const MOD_TABS = ["held", "reported", "edits", "appeals"] as const;
+/** Items per queue tab. A count above this means "more than a page". */
+export const MOD_PAGE = 50;
 export type ModTab = (typeof MOD_TABS)[number];
 export const apiModQueueSchema = z.object({
   items: z.array(apiModItemSchema),
