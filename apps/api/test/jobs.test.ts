@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkCitations, runSummaries, type Summariser, type SummaryInput, type SummaryOutput } from "../src/jobs/summaries";
 import { runSweeps } from "../src/jobs/sweeps";
 import { pendingKey } from "../src/photos/process";
+import { disabledStore } from "../src/photos/storage";
 import { testApi } from "./helpers";
 
 let api: Awaited<ReturnType<typeof testApi>>;
@@ -95,13 +96,16 @@ describe("AI review summaries", () => {
 
   it("hides the summary when a review it cites is removed", async () => {
     const slug = trailFile.trails[14]?.slug ?? "";
-    const ids = await seedReviews(await trailId(14), 10, 120);
+    const ids = await seedReviews(await trailId(14), 11, 120);
     await runSummaries({ db: db(), summariser: fake(good).summariser, capUsd: 5 });
     const read = async () => apiReviewListSchema.parse(await (await api.app.request(`/v1/trails/${slug}/reviews`)).json()).aiSummary;
     expect(await read()).not.toBeNull();
     // The model saw the newest first, so source 1 is the last review seeded.
     await db().update(reviews).set({ moderationState: "removed" }).where(eq(reviews.id, ids.at(-1) ?? ""));
     expect(await read()).toBeNull();
+    // The next run sees the count changed and writes a fresh one from the reviews still live.
+    await runSummaries({ db: db(), summariser: fake(good).summariser, capUsd: 5 });
+    expect(await read()).toMatchObject({ reviewCount: 10 });
   });
 
   it("checks citations: 1–3 sentences, each with a source it was given", () => {
@@ -153,5 +157,27 @@ describe("nightly sweep", () => {
 
     // Safe to run twice.
     await expect(runSweeps({ db: db(), store: api.store })).resolves.toMatchObject({ accounts: 0, windowsClosed: 0 });
+  });
+
+  it("leaves photos and deleted accounts alone when it can't delete files", async () => {
+    const leaver = await person({ deletedAt: new Date(Date.now() - 40 * DAY) });
+    const run = await runSweeps({ db: db(), store: disabledStore });
+    expect(run).toMatchObject({ photosSkipped: true, accounts: 0 });
+    expect((await db().select({ id: user.id }).from(user).where(eq(user.id, leaver))).length).toBe(1);
+    await runSweeps({ db: db(), store: api.store });
+  });
+
+  it("recounts a trail's rating when a deleted account's reviews go", async () => {
+    const slug = trailFile.trails[16]?.slug ?? "";
+    const t = await trailId(16);
+    const fan = await person();
+    const critic = await person({ deletedAt: new Date(Date.now() - 31 * DAY) });
+    await db().insert(reviews).values([
+      { id: uuidv7(), trailId: t, userId: fan, rating: 5, hikedOn: "2026-03-01", moderationState: "live" },
+      { id: uuidv7(), trailId: t, userId: critic, rating: 1, hikedOn: "2026-03-02", moderationState: "live" },
+    ]);
+    await runSweeps({ db: db(), store: api.store });
+    const [row] = await db().select({ rating: trails.ratingAvg, n: trails.ratingCount }).from(trails).where(eq(trails.slug, slug));
+    expect(row).toMatchObject({ rating: 5, n: 1 });
   });
 });

@@ -209,7 +209,8 @@ export function reviewRoutes({ db, store, screener, capUsd }: CommunityDeps) {
         reviews: rows.slice(0, PAGE).map((r) => toReview(r, false, shown.get(r.id))),
         nextCursor: rows.length > PAGE ? cursor + PAGE : null,
         mine: mine.map((r) => toReview(r, true, shown.get(r.id))),
-        aiSummary: await aiSummaryOf(db, trailId, total),
+        // Only the first, unfiltered page shows the summary.
+        aiSummary: cursor === 0 && !q && !stars && !withPhotos ? await aiSummaryOf(db, trailId, total) : null,
       },
       200,
     );
