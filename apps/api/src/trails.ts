@@ -1,4 +1,4 @@
-import type { ApiTrail } from "@trailaroo/core/api";
+import { type ApiTrail, apiTrailSchema } from "@trailaroo/core/api";
 import { type Db, trails } from "@trailaroo/db";
 import { and, asc, eq, max } from "drizzle-orm";
 
@@ -12,14 +12,15 @@ const columns = {
 };
 type Row = Pick<typeof trails.$inferSelect, keyof typeof columns>;
 
-/** The imported record with accepted community edits on top, plus ratings and community tags. */
-const toApi = (r: Row): ApiTrail => ({
+/** The imported record with accepted community edits on top, plus ratings and community tags. Checked with Zod on the way out. */
+const toApi = (r: Row): ApiTrail =>
+  apiTrailSchema.parse({
   ...r.data,
   ...r.overrides,
   photos: r.photos,
   rating: { avg: r.ratingAvg === null ? null : Math.round(r.ratingAvg * 10) / 10, count: r.ratingCount },
   communityTags: r.communityTags,
-});
+  });
 
 export async function listTrails(db: Db): Promise<{ importedAt: string; trails: ApiTrail[] }> {
   const rows = await db.select(columns).from(trails).where(eq(trails.status, "published")).orderBy(asc(trails.slug));

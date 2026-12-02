@@ -10,8 +10,12 @@ const multiLine = (trail: Trail) =>
   sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: "MultiLineString", coordinates: trail.lines })}), 4326)`;
 const point = (trail: Trail) => sql`ST_SetSRID(ST_MakePoint(${trail.start[0]}, ${trail.start[1]}), 4326)`;
 /** jsonb reorders object keys, so compare with keys sorted. */
-const canonical = (v: unknown): unknown =>
-  Array.isArray(v) ? v.map(canonical) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canonical(x)])) : v;
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (!v || typeof v !== "object") return v;
+  const entries = Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1));
+  return Object.fromEntries(entries.map(([k, x]) => [k, canonical(x)]));
+}
 const same = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 /**
@@ -34,8 +38,11 @@ export async function importTrails(db: Db, file: TrailFile, photos: TrailPhotos)
       if (!row) {
         await tx.insert(trails).values({ id: trail.id, osmId: trail.osmId, ...values });
         result.added++;
-      } else if (!same(row.data, trail) || !same(row.photos, trailPhotos) || row.status !== "published") {
-        if (!same(row.data, trail)) await tx.insert(trailVersions).values({ id: uuidv7(), trailId: row.id, previous: { data: row.data }, reason: "osm-import" });
+        continue;
+      }
+      const dataChanged = !same(row.data, trail);
+      if (dataChanged || !same(row.photos, trailPhotos) || row.status !== "published") {
+        if (dataChanged) await tx.insert(trailVersions).values({ id: uuidv7(), trailId: row.id, previous: { data: row.data }, reason: "osm-import" });
         await tx.update(trails).set({ ...values, updatedAt: sql`now()` }).where(eq(trails.id, row.id));
         result.updated++;
       } else {

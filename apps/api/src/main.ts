@@ -17,6 +17,10 @@ if (url.startsWith("pglite://")) {
 
 const port = Number(process.env.PORT ?? 3200);
 const server = serve({ fetch: createApp({ db: database.db }).fetch, port }, () => console.log(`api listening on http://localhost:${port}`));
-const stop = () => server.close(() => void database.close().then(() => process.exit(0)));
+const stop = () => {
+  server.close(() => void database.close().then(() => process.exit(0)));
+  // Keep-alive sockets from the web app would otherwise hold the process open until the platform kills it.
+  if ("closeIdleConnections" in server) server.closeIdleConnections();
+};
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);

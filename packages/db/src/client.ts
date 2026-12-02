@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { postgis } from "@electric-sql/pglite-postgis";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
@@ -13,7 +14,7 @@ export type Schema = typeof schema;
 export type Db = PgDatabase<PgQueryResultHKT, Schema>;
 export type Database = { db: Db; migrate: () => Promise<void>; close: () => Promise<void> };
 
-const migrationsFolder = new URL("../migrations", import.meta.url).pathname;
+const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
 
 /**
  * Opens the database named by `url`:
