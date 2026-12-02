@@ -135,6 +135,8 @@ export const apiModItemSchema = z.object({
   kind: z.string().nullable(),
   photoUrl: z.string().nullable(),
   reasons: z.array(z.string()),
+  /** Condition reports: shown but not yet confirmed, or kept up after reports because they're about safety. */
+  flags: z.array(z.enum(["unconfirmed", "disputed"])),
   reports: z.array(z.object({ reason: z.string(), note: z.string().nullable() })),
   createdAt: z.string(),
   /** False for your own posts: someone else decides those. */

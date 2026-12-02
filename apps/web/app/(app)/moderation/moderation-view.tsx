@@ -5,7 +5,7 @@ import Link from "next/link";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
-import { formatAt, formatDate, itemTitle, type Key, removeReason } from "@/lib/mod-text";
+import { formatAt, formatDate, itemTitle, type Key, removeReason, say } from "@/lib/mod-text";
 import { sendAndWait } from "@/lib/send";
 
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "forbidden" } | { kind: "ready"; queue: ApiModQueue; log: ApiModLog };
@@ -21,6 +21,7 @@ export function ModerationView() {
   const [note, setNote] = useState<Key>();
   const [busy, setBusy] = useState(false);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const panel = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(async (which: ModTab) => {
     try {
@@ -46,8 +47,11 @@ export function ModerationView() {
     setBusy(true);
     const res = await sendAndWait({ method: "POST", path, body });
     setBusy(false);
-    setNote(res === "queued" ? "edit.queued" : res.ok ? "mod.done" : "mod.failed");
+    setNote(undefined); // cleared first, so a second "Done" is announced again
     await refresh(tab);
+    setNote(res === "queued" ? "edit.queued" : res.ok ? "mod.done" : "mod.failed");
+    // The item just decided is gone: put focus on the queue rather than letting it fall to the page.
+    panel.current?.focus();
   };
   const decide = (i: ApiModItem, action: Decision, extra: object = {}) => send(`/v1/moderation/${i.targetType}/${encodeURIComponent(i.targetId)}`, { action, ...extra });
 
@@ -66,11 +70,10 @@ export function ModerationView() {
       <div className="page-head">
         <h1>{ct("mod.title")}</h1>
       </div>
-      {note && (
-        <p className="status-line" data-state={note === "mod.done" ? "live" : "removed"} role="status" style={{ marginBottom: "var(--space-3)" }}>
-          {ct(note)}
-        </p>
-      )}
+      {/* Always in the page, so screen readers announce what's put in it. */}
+      <p className="status-line" data-state={note === "mod.done" ? "live" : "removed"} role="status" style={{ marginBottom: note ? "var(--space-3)" : 0 }}>
+        {note ? ct(note) : ""}
+      </p>
       {load.kind === "forbidden" && <p className="notice">{ct("mod.forbidden")}</p>}
       {load.kind === "error" && <p className="notice">{ct("mod.error")}</p>}
       {load.kind !== "forbidden" && (
@@ -95,10 +98,10 @@ export function ModerationView() {
           ))}
         </div>
       )}
-      {load.kind === "loading" && <p className="meta" aria-busy="true">…</p>}
+      {load.kind === "loading" && <p className="meta" aria-busy="true">{ct("mod.loading")}</p>}
       {load.kind === "ready" && (
         <div className="mod-layout">
-          <div className="mod-queue" id="mod-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          <div ref={panel} tabIndex={-1} className="mod-queue" id="mod-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
             {load.queue.items.length === 0 && <p className="card card-pad meta">{ct("mod.empty")}</p>}
             {load.queue.items.map((i) => (
               <QueueItem key={`${i.targetType}:${i.targetId}`} item={i} busy={busy} decide={decide} remove={() => setRemoving(i)} appeal={(id, decision) => send(`/v1/appeals/${id}/decide`, { decision })} />
@@ -135,7 +138,7 @@ export function ModerationView() {
           onRemove={async (reason, text) => {
             const item = removing;
             setRemoving(undefined);
-            await decide(item, isSuggestion(item.targetType) && (item.state === "pending" || item.state === "live") ? "reject" : "remove", { reason, note: text || undefined });
+            await decide(item, "remove", { reason, note: text || undefined });
           }}
         />
       )}
@@ -145,10 +148,10 @@ export function ModerationView() {
 
 /** "Sam removed a photo on Hanging Rock: private information". */
 function logEntry(e: ApiModLog[number]): string {
-  const thing = ct(`mod.thing.${e.targetType}` as Key);
+  const thing = say(`mod.thing.${e.targetType}`);
   const entry = ct("mod.logEntry", {
     who: e.by === "system" ? ct("mod.system") : (e.moderator ?? ct("mod.someone")),
-    action: ct(`mod.action.${e.action}` as Key),
+    action: say(`mod.action.${e.action}`),
     thing: e.trail ? ct("mod.onTrail", { thing, trail: e.trail.name }) : thing,
   });
   const why = removeReason(e.reason);
@@ -160,9 +163,10 @@ type ItemProps = { item: ApiModItem; busy: boolean; decide: (i: ApiModItem, a: D
 function QueueItem({ item: i, busy, decide, remove, appeal }: ItemProps) {
   const titleId = `q-${i.targetId}`;
   const why = [
-    ...i.reasons.map((r) => ct(`mod.why.${r}` as Key)),
+    ...i.reasons.map((r) => say(`mod.why.${r}`)),
     ...(i.reports.length ? [i.reports.length === 1 ? ct("mod.reportsOne") : ct("mod.reports", { count: i.reports.length })] : []),
-    ...(i.targetType === "condition" && i.state === "live" ? [ct("mod.unconfirmed")] : []),
+    ...(i.flags.includes("unconfirmed") ? [ct("mod.unconfirmed")] : []),
+    ...(i.flags.includes("disputed") ? [ct("mod.flag.disputed")] : []),
     ...(i.rating ? [ct("reviews.stars", { count: i.rating })] : []),
   ];
   const btn = (action: Decision, label: Key, primary = false) => (
@@ -205,18 +209,21 @@ function QueueItem({ item: i, busy, decide, remove, appeal }: ItemProps) {
         <p className="meta">{ct("mod.yours")}</p>
       ) : (
         <div className="actions">
-          {i.targetType === "condition" && i.state === "live" ? (
+          {i.targetType === "condition" && i.state === "live" && i.flags.length > 0 ? (
             <>
               {btn("confirm", "mod.confirm", true)}
               {btn("clear", "mod.clear")}
             </>
           ) : isSuggestion(i.targetType) && (i.state === "pending" || i.state === "live") ? (
-            btn("accept", "mod.accept", true)
+            <>
+              {btn("accept", "mod.accept", true)}
+              {btn("reject", "mod.reject")}
+            </>
           ) : (
             btn("approve", "mod.approve", true)
           )}
           {removable && (
-            <button type="button" className="btn btn-danger" disabled={busy} onClick={remove}>{ct(isSuggestion(i.targetType) ? "mod.reject" : "mod.remove")}</button>
+            <button type="button" className="btn btn-danger" disabled={busy} onClick={remove}>{ct("mod.remove")}</button>
           )}
           {i.trail && (
             <Link className="btn btn-quiet" href={`/trails/${i.trail.slug}`} prefetch={false}>

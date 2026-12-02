@@ -81,6 +81,7 @@ type Target = {
   kind: string | null;
   field?: string;
   trailId?: string;
+  flags?: ("unconfirmed" | "disputed")[];
   reasons: string[];
   createdAt: Date;
 };
@@ -115,12 +116,15 @@ async function describe(db: Db, refs: readonly Ref[]): Promise<Map<string, Targe
   }
   if (uuids("condition").length) {
     const rows = await db
-      .select({ id: conditionReports.id, state: conditionReports.moderationState, authorId: conditionReports.userId, author: user.handle, slug: trails.slug, name: trailName, text: conditionReports.note, kind: conditionReports.type, reasons: conditionReports.moderationReasons, createdAt: conditionReports.createdAt })
+      .select({ id: conditionReports.id, state: conditionReports.moderationState, authorId: conditionReports.userId, author: user.handle, slug: trails.slug, name: trailName, text: conditionReports.note, kind: conditionReports.type, reasons: conditionReports.moderationReasons, unconfirmed: conditionReports.unconfirmed, disputed: conditionReports.disputed, createdAt: conditionReports.createdAt })
       .from(conditionReports)
       .innerJoin(user, eq(user.id, conditionReports.userId))
       .innerJoin(trails, eq(trails.id, conditionReports.trailId))
       .where(and(inArray(conditionReports.id, uuids("condition")), isNull(conditionReports.deletedAt)));
-    for (const r of rows) put({ ref: { type: "condition", id: r.id }, state: r.state, authorId: r.authorId, author: r.author, trail: trailOf(r.slug, r.name), text: r.text, rating: null, kind: r.kind, reasons: r.reasons, createdAt: r.createdAt });
+    for (const r of rows) {
+      const flags = [...(r.unconfirmed ? (["unconfirmed"] as const) : []), ...(r.disputed ? (["disputed"] as const) : [])];
+      put({ ref: { type: "condition", id: r.id }, state: r.state, authorId: r.authorId, author: r.author, trail: trailOf(r.slug, r.name), text: r.text, rating: null, kind: r.kind, flags, reasons: r.reasons, createdAt: r.createdAt });
+    }
   }
   if (uuids("suggestion").length) {
     const rows = await db
@@ -221,25 +225,42 @@ async function otherModerators(db: Db, me: string): Promise<number> {
   return rows.length;
 }
 
-/** Adds a reputation event once per item (approving twice never counts twice). */
-async function reward(db: Db, userId: string, ref: Ref) {
-  const r = { type: norm(ref.type), id: ref.id };
-  const [had] = await db
-    .select({ id: reputationEvents.id })
-    .from(reputationEvents)
-    .where(and(eq(reputationEvents.userId, userId), eq(reputationEvents.kind, "approved"), sql`${reputationEvents.ref} = ${JSON.stringify(r)}::jsonb`));
-  if (!had) await db.insert(reputationEvents).values({ id: uuidv7(), userId, kind: "approved", ref: r });
+const refJson = (type: ModTarget, id: string) => sql`${JSON.stringify({ type: norm(type), id })}::jsonb`;
+
+/** Adds a reputation event once per item and kind (a unique index makes repeats and races count once). */
+async function repute(db: Db, userId: string, kind: "approved" | "upheld_report", ref: Ref) {
+  await db
+    .insert(reputationEvents)
+    .values({ id: uuidv7(), userId, kind, ref: { type: norm(ref.type), id: ref.id } })
+    .onConflictDoNothing();
 }
 
 /** Puts a suggestion's change on the trail (name and description; other fields are applied by hand or in OSM). */
-async function applySuggestion(db: Db, t: Target, by: string) {
+async function applySuggestion(db: Db, t: Target, by: string, { unlessReplaced = false } = {}) {
   if (!t.trailId || !t.text) return;
-  if (t.field === "description") await applyDescription(db, t.trailId, t.ref.id, t.text, by);
+  const [row] = await db.select({ overrides: trails.overrides }).from(trails).where(eq(trails.id, t.trailId));
+  if (!row) return;
+  if (t.field === "description") {
+    // Restoring an old description never overwrites a newer community one.
+    if (unlessReplaced && row.overrides.descriptionSuggestion) return;
+    await applyDescription(db, t.trailId, t.ref.id, t.text, by);
+  }
   if (t.field === "name") {
-    const [row] = await db.select({ overrides: trails.overrides }).from(trails).where(eq(trails.id, t.trailId));
-    if (!row) return;
+    if (unlessReplaced && row.overrides.name) return;
     await db.insert(trailVersions).values({ id: uuidv7(), trailId: t.trailId, previous: { overrides: row.overrides }, reason: "community-edit" });
     await db.update(trails).set({ overrides: { ...row.overrides, name: t.text }, updatedAt: sql`now()` }).where(eq(trails.id, t.trailId));
+  }
+}
+
+/** Takes an accepted suggestion off the trail again: the description (with history) or the name, if it's still theirs. */
+async function withdrawSuggestion(deps: ModerationDeps, t: Target) {
+  if (t.field === "description") await setState(deps, "description", t.ref.id, "removed");
+  if (t.field === "name" && t.trailId) {
+    const [row] = await deps.db.select({ overrides: trails.overrides }).from(trails).where(eq(trails.id, t.trailId));
+    if (row?.overrides.name !== t.text) return; // a later edit already replaced it
+    const { name: _n, ...rest } = row.overrides;
+    await deps.db.insert(trailVersions).values({ id: uuidv7(), trailId: t.trailId, previous: { overrides: row.overrides }, reason: "rollback" });
+    await deps.db.update(trails).set({ overrides: rest, updatedAt: sql`now()` }).where(eq(trails.id, t.trailId));
   }
 }
 
@@ -247,42 +268,46 @@ type Outcome = { ok: true } | { ok: false; status: 400 | 409; error: string };
 const bad = (error: string, status: 400 | 409 = 400): Outcome => ({ ok: false, status, error });
 const STATEFUL = ["review", "photo", "condition"] as const;
 const isStateful = (t: ModTarget): t is (typeof STATEFUL)[number] => (STATEFUL as readonly string[]).includes(t);
+const isGone = (state: string | null) => state === "removed" || state === "rejected";
 
 /**
  * Carries out one decision on one item and logs it. Reports on the item are settled with it: upheld when it's
- * removed, dismissed otherwise. Approvals count towards the author's trust; removals count against it.
+ * removed, dismissed otherwise. Approvals count towards the author's trust; removals count against it (once).
  */
-async function decide(deps: ModerationDeps, me: SessionUser, t: Target, action: Action, reason: string | null, note: string | null): Promise<Outcome> {
+async function decide(deps: ModerationDeps, me: SessionUser, t: Target, asked: Action, reason: string | null, note: string | null): Promise<Outcome> {
   const { db } = deps;
   const type = norm(t.ref.type);
   const id = t.ref.id;
+  // Approving something a moderator removed is restoring it.
+  const action: Action = asked === "approve" && isGone(t.state) ? "restore" : asked;
   let settle: "upheld" | "dismissed" = "dismissed";
   let earned = false;
 
   if (action === "approve" || action === "restore") {
+    if (action === "restore" && !isGone(t.state)) return bad("not_removed", 409);
     if (isStateful(type)) {
-      if (t.state === "live" && action === "restore") return bad("not_removed", 409);
       await setState(deps, type, id, "live"); // also ends a condition report's "disputed" mark
       earned = t.state === "pending";
     } else if (type === "suggestion" && action === "restore") {
-      if (t.state !== "rejected") return bad("not_removed", 409);
-      await applySuggestion(db, t, t.author ?? "");
+      await applySuggestion(db, t, t.author ?? "", { unlessReplaced: true });
       await db.update(editSuggestions).set({ state: "accepted", decidedBy: me.id, decidedAt: sql`now()` }).where(eq(editSuggestions.id, id));
     }
-    if (action === "restore" && t.authorId) {
-      // A restored item no longer counts against its author.
-      await db.delete(reputationEvents).where(and(eq(reputationEvents.userId, t.authorId), eq(reputationEvents.kind, "upheld_report"), sql`${reputationEvents.ref} = ${JSON.stringify({ type, id })}::jsonb`));
+    if (action === "restore") {
+      // A restored item no longer counts against its author, and any open appeal about it is answered.
+      if (t.authorId) await db.delete(reputationEvents).where(and(eq(reputationEvents.userId, t.authorId), eq(reputationEvents.kind, "upheld_report"), sql`${reputationEvents.ref} = ${refJson(type, id)}`));
+      await db.update(appeals).set({ state: "restored", decidedBy: me.id, decidedAt: new Date() }).where(and(eq(appeals.targetId, id), eq(appeals.state, "open")));
     }
   } else if (action === "remove") {
     if (!reason) return bad("reason_required");
+    if (isGone(t.state)) return bad("already_removed", 409);
     if (isStateful(type)) await setState(deps, type, id, "removed");
     else if (type === "suggestion") {
-      if (t.state === "live" || t.state === "accepted") await setState(deps, "description", id, "removed");
+      if (t.state === "live" || t.state === "accepted") await withdrawSuggestion(deps, t);
       await db.update(editSuggestions).set({ state: "rejected", decidedBy: me.id, decidedAt: sql`now()` }).where(eq(editSuggestions.id, id));
     } else if (type === "list") await db.update(lists).set({ visibility: "private", linkToken: null, updatedAt: sql`now()` }).where(eq(lists.id, id));
     else return bad("not_supported");
     settle = "upheld";
-    if (t.authorId) await db.insert(reputationEvents).values({ id: uuidv7(), userId: t.authorId, kind: "upheld_report", ref: { type, id } });
+    if (t.authorId) await repute(db, t.authorId, "upheld_report", t.ref);
   } else if (action === "confirm" || action === "clear") {
     if (type !== "condition") return bad("not_supported");
     if (action === "confirm") {
@@ -290,6 +315,7 @@ async function decide(deps: ModerationDeps, me: SessionUser, t: Target, action: 
       earned = t.state === "pending";
     } else await db.update(conditionReports).set({ clearedAt: sql`now()`, clearedBy: me.id, updatedAt: sql`now()` }).where(eq(conditionReports.id, id));
   } else {
+    // Accept or reject a suggestion. Rejecting is "not this change", not a penalty; Remove (with a reason) is for abuse.
     if (type !== "suggestion") return bad("not_supported");
     if (t.state !== "pending" && t.state !== "live") return bad("already_decided", 409);
     if (action === "accept") {
@@ -297,7 +323,7 @@ async function decide(deps: ModerationDeps, me: SessionUser, t: Target, action: 
       await db.update(editSuggestions).set({ state: "accepted", decidedBy: me.id, decidedAt: sql`now()` }).where(eq(editSuggestions.id, id));
       earned = true;
     } else {
-      if (t.state === "live") await setState(deps, "description", id, "removed");
+      if (t.state === "live") await withdrawSuggestion(deps, t);
       await db.update(editSuggestions).set({ state: "rejected", decidedBy: me.id, decidedAt: sql`now()` }).where(eq(editSuggestions.id, id));
     }
   }
@@ -307,7 +333,7 @@ async function decide(deps: ModerationDeps, me: SessionUser, t: Target, action: 
     .set({ state: settle, decidedBy: me.id, decidedAt: sql`now()` })
     .where(and(eq(reports.targetId, id), eq(reports.targetType, (type === "suggestion" ? "description" : type) as ReportTarget), eq(reports.state, "open")));
   await db.insert(moderationActions).values({ id: uuidv7(), moderatorId: me.id, targetType: type, targetId: id, action, reason, note });
-  if (t.authorId && earned) await reward(db, t.authorId, t.ref);
+  if (t.authorId && earned) await repute(db, t.authorId, "approved", t.ref);
   if (t.authorId && type !== "user") await refreshTrust(db, t.authorId);
   return { ok: true };
 }
@@ -381,7 +407,7 @@ const routes = {
     path: "/v1/appeals/{id}/decide",
     summary: "Restore the item or keep it removed (a different moderator from the one who removed it, where there is one)",
     request: { params: z.object({ id: z.uuid() }), body: body(z.object({ decision: z.enum(["restore", "keep"]), note: z.string().trim().max(500).optional() })) },
-    responses: { 200: ok, 403: err("You removed it and another moderator can decide, or it's your own appeal"), 404: err("No open appeal") },
+    responses: { 200: ok, 403: err("You removed it and another moderator can decide, or it's your own appeal"), 404: err("No open appeal"), 409: err("Nothing to restore") },
   }),
   contributions: createRoute({
     method: "get",
@@ -419,6 +445,14 @@ export function moderationRoutes(deps: ModerationDeps) {
       tab === "appeals" ? db.select().from(appeals).where(eq(appeals.state, "open")) : [],
       otherModerators(db, me.id),
     ]);
+    // Reports and appeals about things that no longer exist (deleted, or a made-up id) are settled here, so they
+    // can't fill the tab and hide real ones.
+    const missing = refs.filter((r) => !found.has(keyOf(r)));
+    if (missing.length) {
+      const ids = missing.map((r) => r.id);
+      await db.update(reports).set({ state: "dismissed", decidedAt: sql`now()` }).where(and(inArray(reports.targetId, ids), eq(reports.state, "open")));
+      await db.update(appeals).set({ state: "kept", decidedAt: new Date(), note: "gone" }).where(and(inArray(appeals.targetId, ids), eq(appeals.state, "open")));
+    }
     const items: ApiModItem[] = [];
     for (const ref of refs) {
       const t = found.get(keyOf(ref));
@@ -436,6 +470,7 @@ export function moderationRoutes(deps: ModerationDeps) {
         kind: t.kind,
         photoUrl: norm(ref.type) === "photo" ? `/v1/moderation/photos/${ref.id}` : null,
         reasons: t.reasons,
+        flags: t.flags ?? [],
         reports: openReports.filter((r) => keyOf({ type: r.type, id: r.id }) === keyOf(ref)).map((r) => ({ reason: r.reason, note: r.note })),
         createdAt: t.createdAt.toISOString(),
         canAct: t.authorId !== me.id,
@@ -470,6 +505,10 @@ export function moderationRoutes(deps: ModerationDeps) {
 
   app.openapi(routes.photo, async (c) => {
     const { id } = c.req.valid("param");
+    // Only photos a moderator has reason to look at: held, hidden, removed, or reported.
+    const [p] = await db.select({ state: photos.moderationState }).from(photos).where(and(eq(photos.id, id), isNotNull(photos.parentId), isNull(photos.deletedAt)));
+    const [reported] = p?.state === "live" ? await db.select({ id: reports.id }).from(reports).where(and(eq(reports.targetType, "photo"), eq(reports.targetId, id), eq(reports.state, "open"))).limit(1) : [];
+    if (!p || (p.state === "live" && !reported)) return c.json({ error: "not_found" }, 404);
     const bytes = (await store.get("private", pendingKey(id, 960))) ?? (await store.get("public", variantKey(id, 960)));
     if (!bytes) return c.json({ error: "not_found" }, 404);
     return c.body(bytes as Uint8Array<ArrayBuffer>, 200, { "Content-Type": "image/webp", "Cache-Control": "private, no-store" });
@@ -542,7 +581,9 @@ export function moderationRoutes(deps: ModerationDeps) {
     const ref = { type: a.targetType as ModTarget, id: a.targetId };
     if (decision === "restore") {
       const t = (await describe(db, [ref])).get(keyOf(ref));
-      if (t) await decide(deps, me, t, "restore", "appeal", note ?? null);
+      if (!t) return c.json({ error: "not_found" }, 404);
+      const done = await decide(deps, me, t, "restore", "appeal", note ?? null);
+      if (!done.ok) return c.json({ error: done.error }, 409);
     } else await db.insert(moderationActions).values({ id: uuidv7(), moderatorId: me.id, targetType: a.targetType, targetId: a.targetId, action: "keep", reason: "appeal", note: note ?? null });
     await db
       .update(appeals)

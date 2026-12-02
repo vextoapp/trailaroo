@@ -4,7 +4,7 @@ import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
-import { contributionTitle, type Key, removeReason } from "@/lib/mod-text";
+import { contributionTitle, removeReason, say } from "@/lib/mod-text";
 
 const AppealSheet = dynamic(() => import("./appeal-sheet"), { ssr: false });
 
@@ -30,7 +30,7 @@ export function Contributions() {
     void load();
   }, [load]);
 
-  if (items === undefined) return <p className="meta" aria-busy="true">…</p>;
+  if (items === undefined) return <p className="meta" aria-busy="true">{ct("contrib.loading")}</p>;
   if (items === "error") return <p className="notice">{ct("contrib.error")}</p>;
   if (!items.length) return <div className="card card-pad"><p className="meta">{ct("you.contributionsEmpty")}</p></div>;
   return (
@@ -38,7 +38,7 @@ export function Contributions() {
       <ul className="rows">
         {items.map((c) => {
           const s = STATE[c.state] ?? { tone: "live" as const, icon: "i-check" };
-          const label = ct(`contrib.state.${c.state}` as Key);
+          const label = say(`contrib.state.${c.state}`);
           const why = removeReason(c.removedReason);
           return (
             <li key={`${c.targetType}:${c.targetId}`} className="row">

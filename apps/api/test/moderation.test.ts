@@ -1,6 +1,6 @@
 import { apiContributionsSchema, apiModLogSchema, apiModQueueSchema, apiTrailSchema } from "@trailaroo/core/api";
 import { trailFile } from "@trailaroo/core/trails";
-import { conditionReports, eq, moderationActions, reviews, sql, user } from "@trailaroo/db";
+import { and, conditionReports, eq, moderationActions, reports, reputationEvents, reviews, sql, user } from "@trailaroo/db";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { browser, signIn, testApi } from "./helpers";
@@ -116,6 +116,38 @@ describe("reports and edits", () => {
     const trail = apiTrailSchema.parse(await (await api.app.request(`/v1/trails/${slug}`)).json());
     expect(trail.name).toBe("Renamed Loop Walk");
     expect((await post(sam, `/v1/moderation/suggestion/${id}`, { action: "reject" })).status).toBe(409);
+  });
+
+  it("removing an accepted name takes it off the trail again", async () => {
+    const res = await post(author, `/v1/trails/${slug}/suggestions`, { field: "name", value: "Rude Name Track" });
+    const { id } = (await res.json()) as { id: string };
+    await post(sam, `/v1/moderation/suggestion/${id}`, { action: "accept" });
+    expect((await post(jo, `/v1/moderation/suggestion/${id}`, { action: "remove", reason: "abuse" })).status).toBe(200);
+    // Back to the map data's name (as a removed description goes back to the map data's).
+    expect(apiTrailSchema.parse(await (await api.app.request(`/v1/trails/${slug}`)).json()).name).toBe(trailFile.trails[4]?.name);
+  });
+
+  it("settles reports about things that don't exist, so they can't fill the tab", async () => {
+    const ghost = "00000000-0000-7000-8000-00000000dead";
+    await post(member, "/v1/reports", { targetType: "review", targetId: ghost, reason: "spam" });
+    expect((await queue(sam, "reported")).items.find((i) => i.targetId === ghost)).toBeUndefined();
+    const [r] = await api.database.db.select({ s: reports.state }).from(reports).where(eq(reports.targetId, ghost));
+    expect(r?.s).toBe("dismissed");
+  });
+});
+
+describe("reputation", () => {
+  const upheld = async (id: string) =>
+    (await api.database.db.select().from(reputationEvents).where(and(eq(reputationEvents.kind, "upheld_report"), sql`${reputationEvents.ref}->>'id' = ${id}`))).length;
+
+  it("counts a removal against the author once, and approving it again restores it and lifts the penalty", async () => {
+    const id = await review(author, "Twice removed.");
+    expect((await post(sam, `/v1/moderation/review/${id}`, { action: "remove", reason: "spam" })).status).toBe(200);
+    expect((await post(jo, `/v1/moderation/review/${id}`, { action: "remove", reason: "spam" })).status).toBe(409);
+    expect(await upheld(id)).toBe(1);
+    expect((await post(jo, `/v1/moderation/review/${id}`, { action: "approve" })).status).toBe(200);
+    expect(await stateOf(id)).toBe("live");
+    expect(await upheld(id)).toBe(0);
   });
 });
 

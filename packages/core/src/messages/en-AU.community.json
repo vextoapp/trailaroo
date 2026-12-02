@@ -398,5 +398,8 @@
   "appeal.hint": "A different moderator from the one who removed it looks at it. You can appeal each decision once.",
   "appeal.send": "Send appeal",
   "appeal.sent": "Appeal sent. You'll see the answer here.",
-  "appeal.already": "You've already appealed this one."
+  "appeal.already": "You've already appealed this one.",
+  "mod.loading": "Loading the queue…",
+  "contrib.loading": "Loading your contributions…",
+  "mod.flag.disputed": "Reported, still shown as “disputed”: safety reports never hide on reports alone"
 }
