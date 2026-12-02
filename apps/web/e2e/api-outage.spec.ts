@@ -3,6 +3,7 @@ import { FIXTURE_SLUG } from "./fixtures";
 
 // Pages are built from the API and revalidated every 5 minutes; while the API is down they keep serving their last good copy.
 const proxy = "http://127.0.0.1:3195";
+// Runs alone in the "outage" project (playwright.config.ts), after every other test, so nothing else sees the API down.
 test.describe.configure({ mode: "serial" });
 test.afterEach(async ({ request }) => {
   await request.post(`${proxy}/__up`);

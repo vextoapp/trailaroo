@@ -15,6 +15,9 @@ const apiPort = 3196;
 /** The web server reads the API through this switchable proxy (e2e/api-proxy-fixture.mjs). */
 const apiProxyPort = 3195;
 
+/** The API-outage test: it runs in its own project once the others are done. */
+const OUTAGE = /api-outage\.spec\.ts$/;
+
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
@@ -23,8 +26,10 @@ export default defineConfig({
   reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
   use: { baseURL: `http://localhost:${port}`, trace: "retain-on-failure" },
   projects: [
-    { name: "phone", use: { ...devices["Pixel 7"] } },
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    { name: "phone", use: { ...devices["Pixel 7"] }, testIgnore: OUTAGE },
+    { name: "desktop", use: { ...devices["Desktop Chrome"] }, testIgnore: OUTAGE },
+    // Taking the shared API down would break tests running alongside it, so the outage test runs alone, after the rest.
+    { name: "outage", use: { ...devices["Desktop Chrome"] }, testMatch: OUTAGE, dependencies: ["phone", "desktop"] },
   ],
   webServer: [
     // Tests run against the production build, so the service worker behaves as it will live.
