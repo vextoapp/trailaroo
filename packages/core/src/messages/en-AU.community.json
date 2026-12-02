@@ -402,5 +402,11 @@
   "mod.loading": "Loading the queue…",
   "contrib.loading": "Loading your contributions…",
   "mod.flag.disputed": "Reported, still shown as “disputed”: safety reports never hide on reports alone",
-  "mod.countMore": "{count}+"
+  "mod.countMore": "{count}+",
+  "reviews.ai.label": "Summary of reviews",
+  "reviews.ai.source": "Source {n}",
+  "reviews.ai.sources": "Reviews this summary cites",
+  "reviews.ai.quote": "“{excerpt}”",
+  "reviews.ai.by": "@{author}, {stars}",
+  "reviews.ai.note": "Summary written by AI from {count} reviews. Each number links to the review it came from."
 }

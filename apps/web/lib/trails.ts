@@ -32,7 +32,7 @@ export type { ApiReview as Review, ApiReviewList as ReviewList } from "@trailaro
 
 /** The first page of a trail's live reviews, for the server-rendered trail page. Empty if the API can't be read. */
 export async function getReviews(slug: string): Promise<ApiReviewList> {
-  const empty: ApiReviewList = { summary: { avg: null, count: 0, distribution: {} }, reviews: [], nextCursor: null, mine: [] };
+  const empty: ApiReviewList = { summary: { avg: null, count: 0, distribution: {} }, reviews: [], nextCursor: null, mine: [], aiSummary: null };
   try {
     const res = await fetch(`${apiUrl()}/v1/trails/${encodeURIComponent(slug)}/reviews`, { next: { revalidate: REVALIDATE_S, tags: [`reviews:${slug}`] } });
     return res.ok ? apiReviewListSchema.parse(await res.json()) : empty;
