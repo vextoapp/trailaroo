@@ -5,13 +5,11 @@ import Link from "next/link";
 import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
-import { formatAt, formatDate, itemTitle, type Key, removeReason, say } from "@/lib/mod-text";
+import { formatAt, formatDate, isSuggestion, itemTitle, type Key, removeReason, say } from "@/lib/mod-text";
 import { sendAndWait } from "@/lib/send";
 
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "forbidden" } | { kind: "ready"; queue: ApiModQueue; log: ApiModLog };
 type Decision = "approve" | "remove" | "restore" | "confirm" | "clear" | "accept" | "reject";
-
-const isSuggestion = (t: string) => t === "suggestion" || t === "description";
 
 /** Steward and staff moderation (docs/mockups/moderation.html): the queue in tabs, decisions, and the log. */
 export function ModerationView() {

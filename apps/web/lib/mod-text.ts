@@ -8,11 +8,11 @@ export type Key = Parameters<typeof ct>[0];
 const dateFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month: "short", timeZone: "Australia/Sydney" });
 const atFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Australia/Sydney" });
 /** A string for a code the API sent, or the code itself if this catalogue doesn't know it (never a crash). */
-export function say(key: string, vars: Record<string, string | number> = {}, fallback = key.split(".").at(-1) ?? key): string {
+export function say(key: string, vars: Record<string, string | number> = {}): string {
   try {
     return ct(key as Key, vars);
   } catch {
-    return fallback;
+    return key.split(".").at(-1) ?? key;
   }
 }
 export const formatDate = (iso: string) => dateFmt.format(new Date(iso));
@@ -20,7 +20,7 @@ export const formatAt = (iso: string) => atFmt.format(new Date(iso));
 
 const what = (kind: string | null) => (kind ? say(`cond.type.${kind}`) : "");
 const field = (kind: string | null) => (kind ? say(`edit.field.${kind}`).toLowerCase() : "");
-const isSuggestion = (t: string) => t === "suggestion" || t === "description";
+export const isSuggestion = (t: string) => t === "suggestion" || t === "description";
 
 /** "Review of Gibraltar Peak by @alexwalks" and the like. */
 export function itemTitle(i: ApiModItem): string {

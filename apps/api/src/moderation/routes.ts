@@ -516,7 +516,8 @@ export function moderationRoutes(deps: ModerationDeps) {
 
   app.openapi(routes.act, async (c) => {
     const me = c.get("user") as SessionUser;
-    const ref = { type: c.req.valid("param").targetType, id: c.req.valid("param").id };
+    const { targetType, id } = c.req.valid("param");
+    const ref = { type: targetType, id };
     const t = (await describe(db, [ref])).get(keyOf(ref));
     if (!t) return c.json({ error: "not_found" }, 404);
     if (t.authorId === me.id) return c.json({ error: "own_post" }, 403);
@@ -560,7 +561,7 @@ export function moderationRoutes(deps: ModerationDeps) {
     const ref = { type: norm(input.targetType), id: input.targetId };
     const t = (await describe(db, [ref])).get(keyOf(ref));
     if (!t || t.authorId !== me.id) return c.json({ error: "not_found" }, 404);
-    if (t.state !== "removed" && t.state !== "rejected") return c.json({ error: "not_removed" }, 400);
+    if (!isGone(t.state)) return c.json({ error: "not_removed" }, 400);
     const removedBy = (await removals(db, [ref])).get(keyOf(ref))?.by ?? null;
     const made = await db
       .insert(appeals)
@@ -609,7 +610,7 @@ export function moderationRoutes(deps: ModerationDeps) {
       if (!t) continue;
       const gone = removed.get(keyOf(ref));
       const appeal = mine.find((a) => keyOf({ type: a.type as ModTarget, id: a.id }) === keyOf(ref))?.state ?? null;
-      const isRemoved = t.state === "removed" || t.state === "rejected";
+      const isRemoved = isGone(t.state);
       out.push({
         targetType: ref.type,
         targetId: ref.id,
