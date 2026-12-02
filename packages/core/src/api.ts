@@ -70,3 +70,26 @@ export const apiUploadSchema = z.object({
   urls: apiPhotoSchema.shape.urls.optional(),
 });
 export type ApiUpload = z.infer<typeof apiUploadSchema>;
+
+/** A saved-trails list. `linkToken` only for its owner; `contains` only when asked about a trail. */
+export const apiListSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  visibility: z.enum(["private", "link", "public"]),
+  system: z.enum(["favourites"]).nullable(),
+  count: z.number().int(),
+  linkToken: z.string().nullable().optional(),
+  contains: z.boolean().optional(),
+});
+export type ApiList = z.infer<typeof apiListSchema>;
+
+/** A list with its trails, enough to draw their cards. */
+export const apiListDetailSchema = z.object({
+  list: apiListSchema,
+  owner: z.object({ name: z.string(), handle: z.string() }),
+  mine: z.boolean(),
+  trails: z.array(trailSchema.pick({ slug: true, osmId: true, name: true, lengthM: true, bbox: true, lines: true, park: true }).extend({ gainM: z.number().nullable(), photos: z.array(trailPhotoSchema) })),
+});
+export type ApiListDetail = z.infer<typeof apiListDetailSchema>;
+export const apiListsSchema = z.array(apiListSchema);

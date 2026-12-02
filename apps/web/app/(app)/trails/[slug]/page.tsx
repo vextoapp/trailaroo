@@ -17,6 +17,7 @@ import { PhotoCarousel } from "@/components/photo-carousel";
 import { PreviewBanner } from "@/components/preview-banner";
 import { Rating } from "@/components/rating";
 import { RememberViewed } from "@/components/remember-viewed";
+import { SaveButton } from "@/components/save-button";
 import { ShareButton } from "@/components/share-button";
 import { LazySafety } from "@/components/trail/lazy-safety";
 import { LazyWeather } from "@/components/trail/lazy-weather";
@@ -197,6 +198,7 @@ export default async function TrailPage({ params }: Params) {
             </div>
           )}
           <div className="actions fact-actions">
+            <SaveButton slug={trail.slug} name={trail.name} labelled />
             <ShareButton title={trail.name} url={url} label={tt("trail.share")} />
             <a className="btn" href="#getting-there"><Icon id="i-pin" small />{tt("trail.directionsShort")}</a>
             <a className="btn" href={`${routeUrl}.gpx`} download><Icon id="i-export" small />{tt("trail.exportGpx")}</a>
