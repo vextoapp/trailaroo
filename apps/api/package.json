@@ -1,0 +1,30 @@
+{
+  "name": "@trailaroo/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "build": "esbuild src/main.ts src/db-cli.ts --bundle --platform=node --format=esm --outdir=dist --external:@electric-sql/pglite --external:@electric-sql/pglite-postgis --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" && rm -rf migrations && cp -R ../../packages/db/migrations migrations",
+    "start": "node dist/main.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@electric-sql/pglite-postgis": "0.3.1",
+    "@hono/node-server": "2.1.11",
+    "@hono/zod-openapi": "1.6.3",
+    "hono": "4.13.23"
+  },
+  "devDependencies": {
+    "@trailaroo/core": "workspace:*",
+    "@trailaroo/db": "workspace:*",
+    "@types/node": "24.19.2",
+    "drizzle-orm": "0.45.4",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.1",
+    "zod": "4.6.7"
+  }
+}

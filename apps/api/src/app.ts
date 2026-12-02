@@ -1,0 +1,70 @@
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { apiErrorSchema, apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
+import type { Db } from "@trailaroo/db";
+import { sql } from "drizzle-orm";
+import { compress } from "hono/compress";
+import { getTrail, listTrails } from "./trails";
+
+export type Deps = { db: Db };
+
+/** Public reads are cached for 5 minutes by browsers, the CDN and the web app's revalidation. */
+const PUBLIC_CACHE = "public, max-age=300";
+
+const trailListRoute = createRoute({
+  method: "get",
+  path: "/v1/trails",
+  summary: "Every published trail, with ratings and community tags",
+  responses: { 200: { description: "All published trails (ODbL)", content: { "application/json": { schema: apiTrailListSchema } } } },
+});
+
+const trailRoute = createRoute({
+  method: "get",
+  path: "/v1/trails/{slug}",
+  summary: "One published trail",
+  request: { params: z.object({ slug: z.string().regex(/^[a-z0-9-]+$/) }) },
+  responses: {
+    200: { description: "The trail (ODbL)", content: { "application/json": { schema: apiTrailSchema } } },
+    404: { description: "No published trail has this slug", content: { "application/json": { schema: apiErrorSchema } } },
+  },
+});
+
+export function createApp({ db }: Deps) {
+  const app = new OpenAPIHono({
+    defaultHook: (result, c) => {
+      if (!result.success) return c.json({ error: "invalid_request" }, 400);
+    },
+  });
+
+  app.use(compress());
+
+  app.get("/health", async (c) => {
+    const ok = await db.execute(sql`select 1`).then(
+      () => true,
+      () => false,
+    );
+    return c.json({ ok, db: ok }, ok ? 200 : 503);
+  });
+
+  app.openapi(trailListRoute, async (c) => {
+    c.header("Cache-Control", PUBLIC_CACHE);
+    return c.json(await listTrails(db), 200);
+  });
+
+  app.openapi(trailRoute, async (c) => {
+    const trail = await getTrail(db, c.req.valid("param").slug);
+    if (!trail) return c.json({ error: "not_found" }, 404);
+    c.header("Cache-Control", PUBLIC_CACHE);
+    return c.json(trail, 200);
+  });
+
+  app.doc31("/v1/openapi.json", {
+    openapi: "3.1.0",
+    info: { title: "Trailaroo public API", version: "1", license: { name: "Data: ODbL-1.0; code: AGPL-3.0", url: "https://opendatacommons.org/licenses/odbl/1-0/" } },
+  });
+  app.notFound((c) => c.json({ error: "not_found" }, 404));
+  app.onError((err, c) => {
+    console.error(err);
+    return c.json({ error: "server_error" }, 500);
+  });
+  return app;
+}

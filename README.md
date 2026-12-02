@@ -17,7 +17,7 @@ pnpm install
 pnpm dev
 ```
 
-Then open http://localhost:3000. That's all: trail data and the ACT map are in the repo, and no database or accounts are needed yet.
+Then open http://localhost:3000. That's all. Trail data and the ACT map are in the repo. The API (http://localhost:3200, OpenAPI at `/v1/openapi.json`) runs on PGlite, an in-process Postgres with PostGIS kept in `apps/api/.data/`, so you don't need Docker or a Postgres install. Production and CI use real Postgres 16 + PostGIS. Set `DATABASE_URL=postgres://…` to use one locally.
 
 Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build && pnpm e2e` for the browser tests (the first run needs `pnpm --filter @trailaroo/web exec playwright install chromium`).
 
