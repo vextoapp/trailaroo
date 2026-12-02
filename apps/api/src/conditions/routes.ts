@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { type ApiCondition, apiConditionListSchema, apiConditionSchema, apiErrorSchema } from "@trailaroo/core/api";
-import { CONDITION_TYPES, type ConditionType, expiresAt, GONE_VOTES_TO_CLEAR, WATER_TYPES, type WaterType } from "@trailaroo/core/community-conditions";
+import { CONDITION_TYPES, type ConditionType, expiresAt, GONE_VOTES_TO_CLEAR, SAFETY_TYPES, WATER_TYPES, type WaterType } from "@trailaroo/core/community-conditions";
 import { isTrusted } from "@trailaroo/core/trust";
 import { and, conditionReports, conditionVotes, count, type Db, desc, eq, isNull, or, sql, trails, user } from "@trailaroo/db";
 import type { MiddlewareHandler } from "hono";
@@ -42,7 +42,7 @@ const routes = {
     path: "/v1/trails/{slug}/conditions",
     summary: "Report conditions or water (signed in; Idempotency-Key)",
     request: { params: slugParam, body: { content: { "application/json": { schema: input } } } },
-    responses: { 201: json("Posted", apiConditionSchema), 400: err("Bad input or not one of this trail's water points"), 401: err("Not signed in"), 404: err("No such trail") },
+    responses: { 201: json("Posted", apiConditionSchema), 400: err("Bad input or not one of this trail's water points"), 401: err("Not signed in"), 404: err("No such trail"), 409: err("You already have a current report of this type here") },
   }),
   still: createRoute({
     method: "post",
@@ -111,9 +111,8 @@ export function conditionRoutes({ db, screener, capUsd }: ConditionDeps) {
   });
 
   const writesOnly = (mw: MiddlewareHandler<AppEnv>): MiddlewareHandler<AppEnv> => async (c, next) => (c.req.method === "GET" ? next() : mw(c, next));
-  for (const path of ["/v1/trails/:slug/conditions", "/v1/conditions/:id/still", "/v1/conditions/:id/gone"]) {
-    app.use(path, writesOnly(requireUser), writesOnly(idempotent(db)), writesOnly(rateLimit(db, "condition")));
-  }
+  app.use("/v1/trails/:slug/conditions", writesOnly(requireUser), writesOnly(idempotent(db)), writesOnly(rateLimit(db, "condition")));
+  for (const path of ["/v1/conditions/:id/still", "/v1/conditions/:id/gone"]) app.use(path, requireUser, idempotent(db), rateLimit(db, "vote"));
 
   app.openapi(routes.create, async (c) => {
     const me = c.get("user");
@@ -123,6 +122,12 @@ export function conditionRoutes({ db, screener, capUsd }: ConditionDeps) {
     const { type, note, waterPoi } = c.req.valid("json");
     const water = (WATER_TYPES as readonly string[]).includes(type);
     if (water && !t.data.pois?.some((p) => p.kind === "water" && p.osm === waterPoi)) return c.json({ error: "not_a_water_point" }, 400);
+    // One current report per person, trail and type: a closure can't be posted ten times over.
+    const [mine] = await db
+      .select({ id: conditionReports.id })
+      .from(conditionReports)
+      .where(and(eq(conditionReports.trailId, t.id), eq(conditionReports.userId, me.id), eq(conditionReports.type, type), current));
+    if (mine) return c.json({ error: "already_reported" }, 409);
     const screened = await screenPost({ db, screener, capUsd }, { kind: "condition", text: note, trailName: t.data.name }, { ...me, approved: await approvedCount(db, me.id) });
     const id = uuidv7();
     const now = new Date();
@@ -136,8 +141,9 @@ export function conditionRoutes({ db, screener, capUsd }: ConditionDeps) {
       waterPoi: water ? (waterPoi ?? null) : null,
       moderationState: screened.state,
       moderationReasons: screened.reasons,
-      // A New member's report shows at once (safety first) but is marked unconfirmed until someone trusted confirms it.
-      unconfirmed: me.role === "member" && me.trustLevel < 1,
+      // Shows at once (safety first), marked unconfirmed until someone trusted confirms it: a closure from anyone below
+      // Trusted, anything else from a New member.
+      unconfirmed: type === "closed" ? !isTrusted(me.trustLevel as 0 | 1 | 2, me.role) : me.role === "member" && me.trustLevel < 1,
       expiresAt: expiresAt(type as ConditionType | WaterType, now),
     });
     const [made] = await load(eq(conditionReports.id, id), me.id);
@@ -157,14 +163,16 @@ export function conditionRoutes({ db, screener, capUsd }: ConditionDeps) {
     if (!r || !me) return c.json({ error: "not_found" }, 404);
     if (r.userId === me.id) return c.json({ error: "own_report" }, 400);
     const voted = await db.insert(conditionVotes).values({ reportId: id, userId: me.id, vote: "still" }).onConflictDoNothing().returning({ id: conditionVotes.reportId });
-    if (voted.length) {
+    // Only Members and above count, so a throwaway account can't keep a stale report alive.
+    const counts = me.role !== "member" || me.trustLevel >= 1;
+    if (voted.length && counts) {
       await db
         .update(conditionReports)
         .set({
           confirmations: sql`${conditionReports.confirmations} + 1`,
           // A Trusted member's confirmation takes the "unconfirmed" mark off; any confirmation restarts the expiry.
           ...(isTrusted(me.trustLevel as 0 | 1 | 2, me.role) ? { unconfirmed: false } : {}),
-          expiresAt: expiresAt(r.type as ConditionType | WaterType, new Date()),
+          expiresAt: expiresAt(r.type as ConditionType | WaterType, new Date(), r.createdAt),
           updatedAt: sql`now()`,
         })
         .where(eq(conditionReports.id, id));
@@ -185,7 +193,16 @@ export function conditionRoutes({ db, screener, capUsd }: ConditionDeps) {
       return c.json({ cleared: true }, 200);
     }
     await db.insert(conditionVotes).values({ reportId: id, userId: me.id, vote: "gone" }).onConflictDoNothing();
-    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(conditionVotes).where(and(eq(conditionVotes.reportId, id), eq(conditionVotes.vote, "gone")));
+    // A safety report (closure, flood, hazard, water) is never cleared by votes: it's marked disputed for a steward.
+    if (r.kind === "water" || SAFETY_TYPES.includes(r.type)) {
+      await db.update(conditionReports).set({ disputed: true, updatedAt: sql`now()` }).where(eq(conditionReports.id, id));
+      return c.json({ cleared: false }, 200);
+    }
+    const [{ n } = { n: 0 }] = await db
+      .select({ n: count() })
+      .from(conditionVotes)
+      .innerJoin(user, eq(user.id, conditionVotes.userId))
+      .where(and(eq(conditionVotes.reportId, id), eq(conditionVotes.vote, "gone"), sql`(${user.trustLevel} >= 1 or ${user.role} <> 'member')`));
     if (n >= GONE_VOTES_TO_CLEAR) {
       await clear();
       return c.json({ cleared: true }, 200);

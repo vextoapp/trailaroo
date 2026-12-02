@@ -2,11 +2,11 @@
 import { type ApiCondition, apiConditionListSchema } from "@trailaroo/core/api";
 import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import { sendAndWait } from "@/lib/send";
 import { isSignedIn } from "@/lib/signed-in";
-import { ConditionItem } from "./condition-item";
+import { ConditionItem, isExpired } from "./condition-item";
 import type { WaterPoint } from "./conditions";
 
 const ReportSheet = dynamic(() => import("./report-condition-sheet"), { ssr: false });
@@ -21,6 +21,14 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
   const [sheet, setSheet] = useState<"report" | "sign-in">();
   const [notes, setNotes] = useState<Record<string, Key>>({});
   const [now, setNow] = useState(() => Date.now());
+  const focusAfterVote = useRef<string>(undefined);
+  // After a vote the buttons give way to a short status line: move focus there, so keyboard users aren't dropped.
+  useEffect(() => {
+    const id = focusAfterVote.current;
+    if (!id) return;
+    document.getElementById(`vote-${id}`)?.focus();
+    focusAfterVote.current = undefined;
+  });
 
   const refresh = useCallback(async () => {
     const res = await fetch(`/v1/trails/${slug}/conditions`, { cache: "no-store" }).catch(() => undefined);
@@ -42,8 +50,12 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
   const vote = async (id: string, v: "still" | "gone") => {
     if (!isSignedIn()) return setSheet("sign-in");
     const res = await sendAndWait({ method: "POST", path: `/v1/conditions/${id}/${v}` });
-    if (res === "queued") return setNotes((n) => ({ ...n, [id]: "cond.offline" }));
+    if (res === "queued") {
+      focusAfterVote.current = id;
+      return setNotes((n) => ({ ...n, [id]: "cond.offline" }));
+    }
     const cleared = res.ok && v === "gone" && (res.body as { cleared?: boolean } | null)?.cleared;
+    focusAfterVote.current = id;
     setNotes((n) => ({ ...n, [id]: cleared ? "cond.cleared" : "cond.thanks" }));
     void refresh();
   };
@@ -57,9 +69,11 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
         </button>
       </div>
       {reports ? (
-        <div className="safety" aria-live="polite">
+        <div className="safety">
           {reports.length === 0 && <p className="meta">{ct("cond.none")}</p>}
-          {reports.map((r) => (
+          {reports
+            .filter((r) => !isExpired(r, now))
+            .map((r) => (
             <ConditionItem
               key={r.id}
               report={r}
@@ -69,7 +83,7 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
                 r.state === "live" && (
                   <div className="actions">
                     {notes[r.id] ? (
-                      <p className="meta" role="status">{ct(notes[r.id] as Key)}</p>
+                      <p className="meta" role="status" id={`vote-${r.id}`} tabIndex={-1}>{ct(notes[r.id] as Key)}</p>
                     ) : (
                       <>
                         {!r.mine && <button type="button" className="btn" onClick={() => vote(r.id, "still")}>{ct("cond.still")}</button>}

@@ -29,7 +29,7 @@ export const rateEvents = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["review", "photo", "report", "list", "edit", "condition"] }).notNull(),
+    kind: text("kind", { enum: ["review", "photo", "report", "list", "edit", "condition", "vote"] }).notNull(),
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [index("rate_events_user_kind_idx").on(t.userId, t.kind, t.createdAt)],

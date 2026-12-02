@@ -510,3 +510,5 @@ details.more summary { cursor: pointer; font-weight: 650; min-height: var(--tap)
 /* Report sheets (report.html): shared with the app */
 .tap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-2); }
 .tap-grid .chip { justify-content: flex-start; white-space: normal; text-align: left; min-height: 52px; }
+/* Community reports: dashed, so they never read as an official alert (official notices are solid). */
+.notice.community { background: transparent; border: 1.5px dashed var(--border); border-left: 6px dashed var(--warn); }

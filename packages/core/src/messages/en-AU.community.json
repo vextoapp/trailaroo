@@ -242,5 +242,7 @@
   "cond.type.tank-full": "Tank full",
   "cond.type.tank-empty": "Tank empty",
   "cond.type.water-flowing": "Water flowing",
-  "cond.type.creek-dry": "Creek dry"
+  "cond.type.creek-dry": "Creek dry",
+  "cond.headline": "Reported {what} by a hiker",
+  "cond.bylineAt": "Community report, not official. Reported {at} by {name}."
 }

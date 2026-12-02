@@ -208,7 +208,7 @@ export default async function TrailPage({ params }: Params) {
             <a className="btn" href={editUrl}><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
           </div>
           <Safety trail={trail} />
-          <Conditions slug={trail.slug} trailName={trail.name} reports={reports} waterPoints={waterPoints} now={Date.now()} />
+          <Conditions slug={trail.slug} trailName={trail.name} reports={reports} waterPoints={waterPoints} />
           <div style={{ margin: "var(--space-6) 0" }}><PreviewBanner /></div>
           <section aria-labelledby="route-h" style={{ marginBottom: "var(--space-7)" }}>
             <h2 id="route-h">{t("trail.route")}</h2>

@@ -23,13 +23,22 @@ export const WATER_EXPIRY_DAYS = 7;
 /** Report types that are about safety: reports never hide them on their own (they show as disputed instead). */
 export const SAFETY_TYPES: readonly string[] = ["closed", "flooded", "washed-out", "wildlife-hazard", "fallen-tree"];
 
-/** "Gone now" from this many different people clears a report, besides Trusted members, stewards and the author. */
+/** "Gone now" from this many different Members clears a non-safety report (Trusted members, stewards and the author clear at once). */
 export const GONE_VOTES_TO_CLEAR = 3;
+/** However often it's confirmed, a report never lasts longer than this many times its type's life. */
+export const MAX_LIFE_FACTOR = 2;
 
 const DAY_MS = 86_400_000;
 
-/** When a report expires, counted from when it was made (or last confirmed); null when it waits to be cleared. */
-export function expiresAt(type: ConditionType | WaterType, from: Date): Date | null {
-  const days = (WATER_TYPES as readonly string[]).includes(type) ? WATER_EXPIRY_DAYS : CONDITION_EXPIRY_DAYS[type as ConditionType];
-  return days === null ? null : new Date(from.getTime() + days * DAY_MS);
+const lifeDays = (type: ConditionType | WaterType) => ((WATER_TYPES as readonly string[]).includes(type) ? WATER_EXPIRY_DAYS : CONDITION_EXPIRY_DAYS[type as ConditionType]);
+
+/**
+ * When a report expires, counted from `from` (when it was made, or last confirmed); null when it waits to be cleared.
+ * With `createdAt`, never later than MAX_LIFE_FACTOR times the type's life after the report was made.
+ */
+export function expiresAt(type: ConditionType | WaterType, from: Date, createdAt?: Date): Date | null {
+  const days = lifeDays(type);
+  if (days === null) return null;
+  const end = from.getTime() + days * DAY_MS;
+  return new Date(createdAt ? Math.min(end, createdAt.getTime() + MAX_LIFE_FACTOR * days * DAY_MS) : end);
 }

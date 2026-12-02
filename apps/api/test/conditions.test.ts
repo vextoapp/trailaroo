@@ -46,17 +46,48 @@ describe("condition reports", () => {
     expect(after).toMatchObject({ unconfirmed: false, confirmations: 1 });
   });
 
-  it("clears at once for a steward; others need 3 different 'Gone now' votes", async () => {
+  it("clears at once for a steward; other Members need 3 different 'Gone now' votes; new accounts don't count", async () => {
     const a = await made(await post(newbie, { type: "overgrown" }));
     expect(await (await vote(steward, a.id, "gone")).json()).toEqual({ cleared: true });
     const b = await made(await post(newbie, { type: "snow" }));
-    expect(await (await vote(other, b.id, "gone")).json()).toEqual({ cleared: false });
-    expect(await (await vote(other, b.id, "gone")).json()).toEqual({ cleared: false }); // the same person twice counts once
-    const third = await signIn(api, "third@example.com", "192.0.2.83");
-    const fourth = await signIn(api, "fourth@example.com", "192.0.2.84");
-    expect(await (await vote(third, b.id, "gone")).json()).toEqual({ cleared: false });
-    expect(await (await vote(fourth, b.id, "gone")).json()).toEqual({ cleared: true });
-    expect((await list()).map((x) => x.id)).not.toContain(b.id);
+    const voters = [other, await signIn(api, "third@example.com", "192.0.2.83"), await signIn(api, "fourth@example.com", "192.0.2.84")];
+    for (const v of voters) expect(await (await vote(v, b.id, "gone")).json()).toEqual({ cleared: false }); // all New: not counted
+    await api.database.db.update(user).set({ trustLevel: 1 }).where(sql`${user.email} in ('second@example.com', 'third@example.com', 'fourth@example.com')`);
+    const c2 = await made(await post(newbie, { type: "markers-missing" }));
+    expect(await (await vote(voters[0] ?? "", c2.id, "gone")).json()).toEqual({ cleared: false });
+    expect(await (await vote(voters[0] ?? "", c2.id, "gone")).json()).toEqual({ cleared: false }); // the same person twice counts once
+    expect(await (await vote(voters[1] ?? "", c2.id, "gone")).json()).toEqual({ cleared: false });
+    expect(await (await vote(voters[2] ?? "", c2.id, "gone")).json()).toEqual({ cleared: true });
+    expect((await list()).map((x) => x.id)).not.toContain(c2.id);
+  });
+
+  it("never clears a safety report by votes: it's marked disputed for a steward instead", async () => {
+    const r = await made(await post(newbie, { type: "flooded", note: `creek ${Math.random()}` }));
+    for (const v of [other]) expect(await (await vote(v, r.id, "gone")).json()).toEqual({ cleared: false });
+    expect((await list()).find((x) => x.id === r.id)).toMatchObject({ disputed: true });
+  });
+
+  it("marks a Member's closure unconfirmed; only Trusted members and stewards post closures as confirmed", async () => {
+    const memberClosure = await made(await post(other, { type: "closed", note: `member ${Math.random()}` }));
+    expect(memberClosure.unconfirmed).toBe(true);
+    const stewardClosure = await made(await post(steward, { type: "closed" }));
+    expect(stewardClosure.unconfirmed).toBe(false);
+  });
+
+  it("allows one current report per person, trail and type", async () => {
+    const fresh = await signIn(api, "once@example.com", "192.0.2.85");
+    expect((await post(fresh, { type: "wildlife-hazard" })).status).toBe(201);
+    expect((await post(fresh, { type: "wildlife-hazard" })).status).toBe(409);
+  });
+
+  it("ignores 'Still there' from new accounts, and never extends a report past twice its life", async () => {
+    const r = await made(await post(steward, { type: "muddy", note: `mud ${Math.random()}` }));
+    const brandNew = await signIn(api, "sock@example.com", "192.0.2.86");
+    expect(await made(await vote(brandNew, r.id, "still"))).toMatchObject({ confirmations: 0 });
+    await api.database.db.update(conditionReports).set({ createdAt: sql`now() - interval '5 days 23 hours'` }).where(eq(conditionReports.id, r.id));
+    const after = await made(await vote(other, r.id, "still")); // other is a Member now
+    const life = (new Date(after.expiresAt ?? 0).getTime() - Date.now()) / 3_600_000;
+    expect(life).toBeLessThan(2); // capped at 6 days from creation, not 3 days from now
   });
 
   it("pins water reports to one of the trail's water points, for 7 days", async () => {
@@ -70,12 +101,13 @@ describe("condition reports", () => {
   });
 
   it("refuses unknown types and needs a session", async () => {
-    expect((await post(newbie, { type: "unicorns" })).status).toBe(400);
+    const fresh = await signIn(api, "types@example.com", "192.0.2.87");
+    expect((await post(fresh, { type: "unicorns" })).status).toBe(400);
     expect((await post("", { type: "muddy" })).status).toBe(401);
   });
 
   it("drops reports from deleted accounts", async () => {
-    const r = await made(await post(other, { type: "markers-missing" }));
+    const r = await made(await post(other, { type: "overgrown", note: "deleted soon" }));
     await api.database.db.update(user).set({ deletedAt: new Date() }).where(eq(user.email, "second@example.com"));
     expect((await list()).map((x) => x.id)).not.toContain(r.id);
   });
