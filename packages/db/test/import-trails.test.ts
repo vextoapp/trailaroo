@@ -39,6 +39,14 @@ describe("importTrails", () => {
     expect(await importTrails(database.db, file, photos)).toEqual({ added: 0, updated: 0, unchanged: file.trails.length, closed: 0 });
   }, 60_000);
 
+  it("moves the import date when a rebuild changes no trail", async () => {
+    const r = await importTrails(database.db, { ...file, importedAt: "2099-01-01" }, photos);
+    expect(r.updated).toBe(0);
+    const [row] = await database.db.select({ d: trails.importedAt }).from(trails).limit(1);
+    expect(row?.d).toBe("2099-01-01");
+    await importTrails(database.db, file, photos);
+  }, 60_000);
+
   it("keeps community data, versions a changed trail and closes vanished ones", async () => {
     const first = small.trails[0];
     if (!first) throw new Error("no trails");

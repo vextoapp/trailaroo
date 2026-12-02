@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { serve } from "@hono/node-server";
 import { trailFile, trailPhotos } from "@trailaroo/core/trails";
 import { importTrails, openDatabase } from "@trailaroo/db";
+import { z } from "zod";
 import { createApp } from "./app";
 import { createAuth } from "./auth/auth";
 import { emailSender } from "./auth/email";
@@ -20,7 +21,7 @@ if (url.startsWith("pglite://")) {
   console.log(`trails: ${r.added} added, ${r.updated} updated, ${r.closed} closed, ${r.unchanged} unchanged`);
 }
 
-const port = Number(process.env.PORT ?? 3200);
+const port = z.coerce.number().int().min(1).max(65_535).default(3200).parse(process.env.PORT || undefined);
 const env = envSchema.parse(process.env);
 const sendEmail = emailSender(env);
 const auth = createAuth({ db: database.db, env, sendEmail });
