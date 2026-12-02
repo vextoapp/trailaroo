@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { trailFile, trailPhotos } from "@trailaroo/core/trails";
 import { importTrails, openDatabase } from "@trailaroo/db";
+import { z } from "zod";
 import { createApp } from "./app";
 
 // Local dev needs no setup: an in-process PGlite database in .data/pglite. Production must name its Postgres.
@@ -15,7 +16,7 @@ if (url.startsWith("pglite://")) {
   console.log(`trails: ${r.added} added, ${r.updated} updated, ${r.closed} closed, ${r.unchanged} unchanged`);
 }
 
-const port = Number(process.env.PORT ?? 3200);
+const port = z.coerce.number().int().min(1).max(65_535).default(3200).parse(process.env.PORT || undefined);
 const server = serve({ fetch: createApp({ db: database.db }).fetch, port }, () => console.log(`api listening on http://localhost:${port}`));
 const stop = () => {
   server.close(() => void database.close().then(() => process.exit(0)));

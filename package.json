@@ -17,6 +17,7 @@
     "e2e": "pnpm --filter @trailaroo/web e2e",
     "data:trails": "tsx infra/pipelines/trails.ts && tsx infra/pipelines/trail-stats.ts && tsx infra/pipelines/parks.ts && tsx infra/pipelines/fire-districts.ts && tsx infra/pipelines/trail-features.ts && tsx infra/pipelines/wikidata.ts && tsx infra/pipelines/places.ts",
     "mockups:check": "node docs/mockups/check.mjs",
+    "db:setup": "pnpm --filter @trailaroo/api exec tsx src/db-cli.ts",
     "data:stats": "tsx infra/pipelines/trail-stats.ts",
     "data:parks": "tsx infra/pipelines/parks.ts",
     "data:tiles": "tsx infra/pipelines/tiles.ts",
