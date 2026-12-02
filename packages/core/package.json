@@ -2,6 +2,7 @@
   "name": "@trailaroo/core",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
