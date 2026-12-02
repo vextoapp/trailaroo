@@ -93,3 +93,22 @@ export const apiListDetailSchema = z.object({
 });
 export type ApiListDetail = z.infer<typeof apiListDetailSchema>;
 export const apiListsSchema = z.array(apiListSchema);
+
+/** A community condition or water report. Always shown below official alerts, with who and when. */
+export const apiConditionSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["condition", "water"]),
+  type: z.string(),
+  note: z.string().nullable(),
+  waterPoi: z.string().nullable(),
+  author: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string().nullable(),
+  unconfirmed: z.boolean(),
+  disputed: z.boolean(),
+  confirmations: z.number().int(),
+  mine: z.boolean(),
+  state: z.enum(["pending", "live", "hidden", "removed"]),
+});
+export type ApiCondition = z.infer<typeof apiConditionSchema>;
+export const apiConditionListSchema = z.array(apiConditionSchema);
