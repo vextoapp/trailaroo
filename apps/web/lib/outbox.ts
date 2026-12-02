@@ -27,6 +27,10 @@ export type OutboxEvent =
 
 /** The API keeps idempotency keys 7 days; an entry is never replayed after 6, so a replay can't outlive its key. */
 export const MAX_AGE_MS = 6 * 24 * 60 * 60 * 1000;
+/** After this many server errors in a row an entry is marked failed, so one bad write can't block the queue. */
+export const MAX_SERVER_ERRORS = 8;
+/** Wait before trying again after a server error or a rate limit: 5 s, doubling, up to 5 minutes. */
+export const backoffMs = (attempts: number) => Math.min(5000 * 2 ** Math.max(0, attempts - 1), 5 * 60_000);
 
 /** `autoFlush: false` lets tests decide when sending happens. */
 type Deps = { dexie?: DexieOptions; fetch?: typeof fetch; now?: () => number; name?: string; autoFlush?: boolean };
@@ -39,7 +43,17 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     for (const l of listeners) l(e);
   };
   let flushing: Promise<void> | undefined;
+  let again = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const later = (attempts: number) => {
+    if (!autoFlush || timer) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      void flush();
+    }, backoffMs(attempts));
+  };
 
+  /** "next": go on to the next entry. "stop": keep the order and stop (offline, signed out, or the server asks to wait). */
   async function sendOne(entry: OutboxEntry): Promise<"next" | "stop"> {
     if (now() - entry.createdAt > MAX_AGE_MS) {
       await db.outbox.update(entry.key, { state: "expired" });
@@ -55,8 +69,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
         credentials: "same-origin",
       });
     } catch {
-      await db.outbox.update(entry.key, { attempts: entry.attempts + 1 });
-      return "stop"; // offline or the server can't be reached: keep the order, try later
+      return "stop"; // offline or the server can't be reached: keep the order; the "online" event or the next start resends
     }
     const body: unknown = await res.json().catch(() => null);
     if (res.ok) {
@@ -69,7 +82,14 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       return "stop";
     }
     if (res.status === 429 || res.status === 409 || res.status >= 500) {
-      await db.outbox.update(entry.key, { attempts: entry.attempts + 1 });
+      const attempts = entry.attempts + 1;
+      if (res.status >= 500 && attempts >= MAX_SERVER_ERRORS) {
+        await db.outbox.update(entry.key, { attempts, state: "failed", error: "server_error" });
+        emit({ type: "failed", key: entry.key, status: res.status, error: "server_error" });
+        return "next";
+      }
+      await db.outbox.update(entry.key, { attempts });
+      later(attempts);
       return "stop";
     }
     const error = (body as { error?: string } | null)?.error ?? `http_${res.status}`;
@@ -78,12 +98,29 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     return "next";
   }
 
-  /** Sends queued writes oldest first, stopping at the first one that can't be sent yet. One flush runs at a time. */
+  /**
+   * Sends queued writes oldest first, stopping at the first one that can't be sent yet. One flush runs at a time;
+   * a flush asked for while one runs makes it go round again, so a write added mid-flush isn't left waiting.
+   */
   function flush(): Promise<void> {
-    flushing ??= (async () => {
+    if (flushing) {
+      again = true;
+      return flushing;
+    }
+    flushing = (async () => {
       try {
-        const queued = (await db.outbox.orderBy("createdAt").toArray()).filter((e) => e.state === "queued");
-        for (const entry of queued) if ((await sendOne(entry)) === "stop") break;
+        do {
+          again = false;
+          const queued = (await db.outbox.orderBy("createdAt").toArray()).filter((e) => e.state === "queued");
+          let stopped = false;
+          for (const entry of queued) {
+            if ((await sendOne(entry)) === "stop") {
+              stopped = true;
+              break;
+            }
+          }
+          if (stopped) break;
+        } while (again);
       } finally {
         flushing = undefined;
         emit({ type: "changed" });
@@ -118,7 +155,10 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    close: () => db.close(),
+    close: () => {
+      if (timer) clearTimeout(timer);
+      db.close();
+    },
   };
 }
 export type Outbox = ReturnType<typeof createOutbox>;

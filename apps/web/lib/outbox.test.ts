@@ -1,6 +1,6 @@
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
-import { createOutbox, MAX_AGE_MS, type OutboxEvent } from "./outbox";
+import { backoffMs, createOutbox, MAX_AGE_MS, MAX_SERVER_ERRORS, type OutboxEvent } from "./outbox";
 
 type Call = { path: string; key: string | null };
 /** A fake API: answers each request with the next status in `script` (or throws for "offline"), then stays offline. */
@@ -62,6 +62,30 @@ describe("outbox", () => {
     await settle(box);
     expect(events).toContainEqual({ type: "failed", key: bad, status: 400, error: "code_400" });
     expect((await box.entries()).map((e) => [e.key, e.state])).toEqual([[bad, "failed"]]);
+  });
+
+  it("marks an entry failed after repeated server errors, so the writes behind it still go", async () => {
+    const { box, api, events } = make([...Array<number>(MAX_SERVER_ERRORS).fill(500), 201]);
+    const bad = await box.enqueue({ method: "POST", path: "/v1/bad" });
+    const good = await box.enqueue({ method: "POST", path: "/v1/good" });
+    for (let i = 0; i < MAX_SERVER_ERRORS; i++) await box.flush();
+    expect(events).toContainEqual({ type: "failed", key: bad, status: 500, error: "server_error" });
+    expect(api.calls.at(-1)?.key).toBe(good);
+    expect((await box.entries()).map((e) => e.key)).toEqual([bad]);
+  });
+
+  it("sends a write added while a flush is running in the same flush", async () => {
+    const { box, api } = make([201, 201]);
+    const a = await box.enqueue({ method: "POST", path: "/v1/a" });
+    const running = box.flush();
+    const b = await box.enqueue({ method: "POST", path: "/v1/b" });
+    void box.flush();
+    await running;
+    expect(api.calls.map((c) => c.key)).toEqual([a, b]);
+  });
+
+  it("backs off 5 s, doubling, up to 5 minutes", () => {
+    expect([1, 2, 3, 10].map(backoffMs)).toEqual([5000, 10_000, 20_000, 300_000]);
   });
 
   it("keeps writes on 429 and 5xx to try later", async () => {

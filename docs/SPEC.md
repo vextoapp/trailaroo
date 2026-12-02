@@ -489,6 +489,7 @@ A community-run trail app lives or dies on data quality. Wrong closures or fake 
 - **Private by default:** recordings are private until the user chooses otherwise. Profiles can be private.
 - **Location data stays minimal:** no location history outside recordings, no background tracking, no selling or sharing location data, no ad trackers. Analytics are first-party and cookieless (for example Plausible or Umami).
 - **Photo metadata:** location and camera data are removed from public copies unless the photo is pinned to a trail on purpose.
+- **Automatic checks (added 2 Dec 2026):** before a review, report or photo is published, its text and the photo (with location and camera data already removed) are sent to Anthropic's API, where Claude Haiku checks them for spam and abuse and suggests alt text. Nothing else about the person is sent, and Anthropic doesn't train on API data. This is named in the privacy policy at launch.
 - **Rights:** full export (JSON, GPX, original photos) and one-tap account deletion that cascades within 30 days. Built to meet the Australian Privacy Act and GDPR from day one, since the app is global.
 - **Aggregates need enough people:** popular times and heatmaps only show when at least 20 different people contributed to that hour or tile.
 
