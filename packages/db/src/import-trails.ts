@@ -1,5 +1,5 @@
 import type { Trail, TrailFile, TrailPhotos } from "@trailaroo/core";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { v7 as uuidv7 } from "uuid";
 import type { Db } from "./client";
 import { trails, trailVersions } from "./schema";
@@ -49,6 +49,8 @@ export async function importTrails(db: Db, file: TrailFile, photos: TrailPhotos)
         result.unchanged++;
       }
     }
+    // A rebuild with no trail changes still moves the import date ("Data updated …" on trail pages).
+    await tx.update(trails).set({ importedAt: file.importedAt }).where(and(eq(trails.status, "published"), ne(trails.importedAt, file.importedAt)));
     for (const row of existing.values()) {
       if (seen.has(row.osmId) || row.status === "closed") continue;
       await tx.update(trails).set({ status: "closed", updatedAt: sql`now()` }).where(eq(trails.id, row.id));

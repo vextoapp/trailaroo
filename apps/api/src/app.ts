@@ -56,8 +56,9 @@ export function createApp({ db, auth, sendEmail, providers = { google: false }, 
   });
 
   app.openapi(trailListRoute, async (c) => {
+    const list = await listTrails(db); // read first: an error must not carry the public cache header
     c.header("Cache-Control", PUBLIC_CACHE);
-    return c.json(await listTrails(db), 200);
+    return c.json(list, 200);
   });
 
   app.openapi(trailRoute, async (c) => {
