@@ -17,7 +17,7 @@ export async function testApi(env: Record<string, string> = {}) {
   const parsed = envSchema.parse({ NODE_ENV: "test", BETTER_AUTH_URL: "http://localhost:3000", ...env });
   const auth = createAuth({ db: database.db, env: parsed, sendEmail });
   const app = createApp({ db: database.db, auth, sendEmail });
-  return { app, database, emails };
+  return { app, auth, database, emails };
 }
 
 /** JSON request headers as the browser sends them through the web app's same-origin proxy. */

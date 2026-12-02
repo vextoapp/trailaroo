@@ -1,0 +1,91 @@
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { describe, expect, it } from "vitest";
+import { createOutbox, MAX_AGE_MS, type OutboxEvent } from "./outbox";
+
+type Call = { path: string; key: string | null };
+/** A fake API: answers each request with the next status in `script` (or throws for "offline"), then stays offline. */
+function fakeApi(script: (number | "offline")[]) {
+  const calls: Call[] = [];
+  const fetch = (async (path: string, init?: RequestInit) => {
+    calls.push({ path, key: new Headers(init?.headers).get("Idempotency-Key") });
+    const next = script.shift() ?? "offline";
+    if (next === "offline") throw new TypeError("Failed to fetch");
+    return new Response(JSON.stringify(next < 300 ? { id: calls.length } : { error: `code_${next}` }), { status: next });
+  }) as typeof globalThis.fetch;
+  return { fetch, calls };
+}
+let n = 0;
+const make = (script: (number | "offline")[], now = () => Date.now()) => {
+  const api = fakeApi(script);
+  const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch: api.fetch, now, name: `t${n++}`, autoFlush: false });
+  const events: OutboxEvent[] = [];
+  box.subscribe((e) => events.push(e));
+  return { box, api, events };
+};
+const settle = (box: ReturnType<typeof createOutbox>) => box.flush();
+
+describe("outbox", () => {
+  it("sends a write once, with its idempotency key, and removes it", async () => {
+    const { box, api, events } = make([201]);
+    const key = await box.enqueue({ method: "POST", path: "/v1/x", body: { a: 1 } });
+    await settle(box);
+    expect(api.calls).toEqual([{ path: "/v1/x", key }]);
+    expect(await box.entries()).toEqual([]);
+    expect(events).toContainEqual({ type: "sent", key, status: 201, body: { id: 1 } });
+  });
+
+  it("keeps writes made offline, in order, and sends each exactly once when back online with the same key", async () => {
+    const { box, api } = make(["offline", "offline", 201, 201]);
+    const a = await box.enqueue({ method: "POST", path: "/v1/a" });
+    await settle(box);
+    const b = await box.enqueue({ method: "POST", path: "/v1/b" });
+    await settle(box);
+    expect((await box.entries()).map((e) => e.key)).toEqual([a, b]);
+    await box.flush(); // back online
+    expect((await box.entries()).map((e) => e.key)).toEqual([]);
+    expect(api.calls.map((c) => c.key)).toEqual([a, a, a, b]);
+  });
+
+  it("keeps a write and asks for sign-in on 401", async () => {
+    const { box, events } = make([401]);
+    await box.enqueue({ method: "POST", path: "/v1/x" });
+    await settle(box);
+    expect(events).toContainEqual({ type: "sign-in-needed" });
+    expect((await box.entries())[0]?.state).toBe("queued");
+  });
+
+  it("marks a refused write failed with the API's reason and moves on", async () => {
+    const { box, events } = make([400, 201]);
+    const bad = await box.enqueue({ method: "POST", path: "/v1/bad" });
+    await settle(box);
+    await box.enqueue({ method: "POST", path: "/v1/good" });
+    await settle(box);
+    expect(events).toContainEqual({ type: "failed", key: bad, status: 400, error: "code_400" });
+    expect((await box.entries()).map((e) => [e.key, e.state])).toEqual([[bad, "failed"]]);
+  });
+
+  it("keeps writes on 429 and 5xx to try later", async () => {
+    const { box } = make([429, 503]);
+    await box.enqueue({ method: "POST", path: "/v1/x" });
+    await settle(box);
+    await box.flush();
+    const [entry] = await box.entries();
+    expect(entry?.state).toBe("queued");
+    expect(entry?.attempts).toBe(2);
+  });
+
+  it("never replays a write older than 6 days; Send again makes a new key", async () => {
+    let t = 1_000_000;
+    const { box, api, events } = make(["offline"], () => t);
+    const old = await box.enqueue({ method: "POST", path: "/v1/x" });
+    await settle(box);
+    t += MAX_AGE_MS + 1;
+    await box.flush();
+    expect(events).toContainEqual({ type: "expired", key: old });
+    expect(api.calls).toHaveLength(1);
+    const fresh = await box.retry(old);
+    await settle(box);
+    expect(fresh).not.toBe(old);
+    expect(api.calls.at(-1)?.key).toBe(fresh);
+  });
+});

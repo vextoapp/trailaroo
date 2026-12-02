@@ -1,0 +1,136 @@
+// The offline outbox (CLAUDE.md > Conventions: "Every client write goes through the offline outbox with an
+// idempotency key"). A write is saved on the device first, then sent in order; each carries its own UUIDv7
+// Idempotency-Key, so a retry after lost signal never creates a second review or report.
+// Load only from lazy chunks: Dexie stays out of first-load JS.
+import Dexie, { type DexieOptions, type EntityTable } from "dexie";
+import { v7 as uuidv7 } from "uuid";
+
+export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
+export type EntryState = "queued" | "failed" | "expired";
+export type OutboxEntry = {
+  key: string;
+  method: WriteMethod;
+  path: string;
+  body?: unknown;
+  createdAt: number;
+  attempts: number;
+  state: EntryState;
+  /** The API's error code for a refused write (state "failed"). */
+  error?: string;
+};
+export type OutboxEvent =
+  | { type: "sent"; key: string; status: number; body: unknown }
+  | { type: "failed"; key: string; status: number; error: string }
+  | { type: "expired"; key: string }
+  | { type: "sign-in-needed" }
+  | { type: "changed" };
+
+/** The API keeps idempotency keys 7 days; an entry is never replayed after 6, so a replay can't outlive its key. */
+export const MAX_AGE_MS = 6 * 24 * 60 * 60 * 1000;
+
+/** `autoFlush: false` lets tests decide when sending happens. */
+type Deps = { dexie?: DexieOptions; fetch?: typeof fetch; now?: () => number; name?: string; autoFlush?: boolean };
+
+export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), now = Date.now, name = "trailaroo", autoFlush = true }: Deps = {}) {
+  const db = new Dexie(name, dexie) as Dexie & { outbox: EntityTable<OutboxEntry, "key"> };
+  db.version(1).stores({ outbox: "key, createdAt" });
+  const listeners = new Set<(e: OutboxEvent) => void>();
+  const emit = (e: OutboxEvent) => {
+    for (const l of listeners) l(e);
+  };
+  let flushing: Promise<void> | undefined;
+
+  async function sendOne(entry: OutboxEntry): Promise<"next" | "stop"> {
+    if (now() - entry.createdAt > MAX_AGE_MS) {
+      await db.outbox.update(entry.key, { state: "expired" });
+      emit({ type: "expired", key: entry.key });
+      return "next";
+    }
+    let res: Response;
+    try {
+      res = await doFetch(entry.path, {
+        method: entry.method,
+        headers: { "Content-Type": "application/json", "Idempotency-Key": entry.key },
+        body: entry.body === undefined ? undefined : JSON.stringify(entry.body),
+        credentials: "same-origin",
+      });
+    } catch {
+      await db.outbox.update(entry.key, { attempts: entry.attempts + 1 });
+      return "stop"; // offline or the server can't be reached: keep the order, try later
+    }
+    const body: unknown = await res.json().catch(() => null);
+    if (res.ok) {
+      await db.outbox.delete(entry.key);
+      emit({ type: "sent", key: entry.key, status: res.status, body });
+      return "next";
+    }
+    if (res.status === 401) {
+      emit({ type: "sign-in-needed" });
+      return "stop";
+    }
+    if (res.status === 429 || res.status === 409 || res.status >= 500) {
+      await db.outbox.update(entry.key, { attempts: entry.attempts + 1 });
+      return "stop";
+    }
+    const error = (body as { error?: string } | null)?.error ?? `http_${res.status}`;
+    await db.outbox.update(entry.key, { state: "failed", error });
+    emit({ type: "failed", key: entry.key, status: res.status, error });
+    return "next";
+  }
+
+  /** Sends queued writes oldest first, stopping at the first one that can't be sent yet. One flush runs at a time. */
+  function flush(): Promise<void> {
+    flushing ??= (async () => {
+      try {
+        const queued = (await db.outbox.orderBy("createdAt").toArray()).filter((e) => e.state === "queued");
+        for (const entry of queued) if ((await sendOne(entry)) === "stop") break;
+      } finally {
+        flushing = undefined;
+        emit({ type: "changed" });
+      }
+    })();
+    return flushing;
+  }
+
+  return {
+    /** Saves a write on this device and starts sending. Returns its key; watch `subscribe` for the result. */
+    async enqueue(req: { method: WriteMethod; path: string; body?: unknown }): Promise<string> {
+      const key = uuidv7();
+      await db.outbox.add({ key, ...req, createdAt: now(), attempts: 0, state: "queued" });
+      emit({ type: "changed" });
+      if (autoFlush) void flush();
+      return key;
+    },
+    flush,
+    entries: () => db.outbox.orderBy("createdAt").toArray(),
+    /** Sends a failed or expired write again as a new write (new key), or drops it. */
+    async retry(key: string): Promise<string | undefined> {
+      const old = await db.outbox.get(key);
+      if (!old) return undefined;
+      await db.outbox.delete(key);
+      return this.enqueue({ method: old.method, path: old.path, body: old.body });
+    },
+    discard: async (key: string) => {
+      await db.outbox.delete(key);
+      emit({ type: "changed" });
+    },
+    subscribe(listener: (e: OutboxEvent) => void): () => void {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    close: () => db.close(),
+  };
+}
+export type Outbox = ReturnType<typeof createOutbox>;
+
+let shared: Outbox | undefined;
+/** The app's one outbox. Sends again when the browser comes back online and when the app starts. */
+export function outbox(): Outbox {
+  if (!shared) {
+    const box = createOutbox();
+    shared = box;
+    window.addEventListener("online", () => void box.flush());
+    void box.flush();
+  }
+  return shared;
+}

@@ -13,6 +13,7 @@
     "./places": "./src/places.ts",
     "./trail-i18n": "./src/trail-i18n.ts",
     "./community-i18n": "./src/community-i18n.ts",
+    "./trust": "./src/trust.ts",
     "./trail-text": "./src/trail-text.ts",
     "./related": "./src/related.ts",
     "./exports": "./src/exports.ts",

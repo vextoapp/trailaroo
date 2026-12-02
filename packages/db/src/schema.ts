@@ -55,3 +55,4 @@ export const trailVersions = pgTable("trail_versions", {
 });
 
 export * from "./auth-schema";
+export * from "./ops-schema";
