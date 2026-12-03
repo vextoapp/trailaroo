@@ -24,7 +24,12 @@ const post = (cookie: string, body: object) =>
   api.app.request(`/v1/trails/${trail.slug}/conditions`, { method: "POST", headers: browser({ cookie, "Idempotency-Key": uuidv7() }), body: JSON.stringify(body) });
 const vote = (cookie: string, id: string, v: "still" | "gone") => api.app.request(`/v1/conditions/${id}/${v}`, { method: "POST", headers: browser({ cookie, "Idempotency-Key": uuidv7() }) });
 const list = async () => apiConditionListSchema.parse(await (await api.app.request(`/v1/trails/${trail.slug}/conditions`)).json());
-const made = async (r: Response) => apiConditionSchema.parse(await r.json());
+/** The report from a 2xx answer; any other answer fails with its status and body, so a rare CI failure says what happened. */
+const made = async (r: Response) => {
+  const body: unknown = await r.json();
+  if (!r.ok) throw new Error(`expected a report, got ${r.status}: ${JSON.stringify(body)}`);
+  return apiConditionSchema.parse(body);
+};
 
 describe("condition reports", () => {
   it("shows a New member's closure at once, marked unconfirmed, with no expiry", async () => {
