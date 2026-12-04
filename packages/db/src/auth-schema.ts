@@ -16,6 +16,8 @@ export const user = pgTable("user", {
   /** 0 New, 1 Member, 2 Trusted (computed); stewards and staff come from `role`. */
   trustLevel: integer("trust_level").notNull().default(0),
   role: text("role", { enum: ["member", "steward", "staff"] }).notNull().default("member"),
+  /** Set by staff: a banned account can't sign in or post. */
+  bannedAt: at("banned_at"),
   /** Set when the person deletes their account; the sweep removes the row 30 days later. */
   deletedAt: at("deleted_at"),
   createdAt: at("created_at").notNull().defaultNow(),

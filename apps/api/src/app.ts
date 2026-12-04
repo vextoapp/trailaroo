@@ -10,7 +10,9 @@ import { reviewRoutes } from "./community/reviews";
 import { conditionRoutes } from "./conditions/routes";
 import { editRoutes } from "./edits/routes";
 import { listRoutes } from "./lists/routes";
+import { meRoutes } from "./me/routes";
 import type { Screener } from "./moderation/ai";
+import { moderationRoutes } from "./moderation/routes";
 import { photoRoutes } from "./photos/routes";
 import { localStore, type PhotoStore } from "./photos/storage";
 import { getTrail, listRatings, listTrails } from "./trails";
@@ -81,6 +83,8 @@ export function createApp({ db, auth, sendEmail, providers = { google: false }, 
   app.route("/", listRoutes({ db }));
   app.route("/", editRoutes({ db, store, screener, capUsd: aiCapUsd }));
   app.route("/", conditionRoutes({ db, screener, capUsd: aiCapUsd }));
+  app.route("/", moderationRoutes({ db, store }));
+  app.route("/", meRoutes({ db, store }));
   app.route("/", photoRoutes({ db, store, screener, capUsd: aiCapUsd, serveLocalFiles: store.where.startsWith("local") }));
 
   app.get("/health", async (c) => {
