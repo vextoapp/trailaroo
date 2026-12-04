@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moderation mock-up</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockups.css">
+<script src="mockups.js"></script>
+<style>
+  .queue { display: grid; gap: var(--space-3); }
+  .item { display: grid; gap: var(--space-2); padding: var(--space-4); }
+  .item .why { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .reason { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--surface-2); font-size: var(--step--1); font-weight: 650; }
+  .quote { border-left: 3px solid var(--divider); padding-left: var(--space-3); }
+  .mod-layout { display: grid; gap: var(--space-5); }
+  @media (min-width: 1024px) { .mod-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
+  .log td, .log th { text-align: left; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--divider); font-size: var(--step--1); vertical-align: top; }
+  .log { width: 100%; border-collapse: collapse; }
+</style>
+</head>
+<body data-screen="profile">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main"></nav>
+<main id="main" class="main">
+  <div class="page-head"><h1>Moderation</h1><span class="meta">ACT and NSW · Steward</span></div>
+
+  <div class="tabs" role="tablist" aria-label="Queue">
+    <button type="button" role="tab" aria-selected="true">Waiting (4)</button>
+    <button type="button" role="tab" aria-selected="false">Reported (2)</button>
+    <button type="button" role="tab" aria-selected="false">Edits (3)</button>
+    <button type="button" role="tab" aria-selected="false">Appeals (1)</button>
+  </div>
+
+  <div class="mod-layout">
+    <div class="queue">
+      <article class="card item" aria-labelledby="q1">
+        <h2 id="q1" style="font-size: var(--step-0)">Review of Gibraltar Peak by @alexwalks</h2>
+        <p class="why"><span class="reason"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>New member, 1st of 3 checked</span><span class="reason">4 stars, 2 photos</span></p>
+        <p class="quote">Great views from the top. Muddy on the last climb after the rain.</p>
+        <div class="actions"><button type="button" class="btn btn-primary">Approve</button><button type="button" class="btn btn-danger">Remove…</button><a class="btn btn-quiet" href="trail.html">Open trail</a></div>
+      </article>
+      <article class="card item" aria-labelledby="q2">
+        <h2 id="q2" style="font-size: var(--step-0)">Photo on Mt Ainslie by @new_hiker_92</h2>
+        <p class="why"><span class="reason"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Automatic check: a person's face is clearly visible</span></p>
+        <img src="photos/ainslie-lookout.jpg" alt="Lookout over Canberra at dusk, with a person in the foreground" style="max-height: 200px; width: 100%; object-fit: cover; border-radius: var(--radius-s)">
+        <p class="meta">Alt text: “Lookout over Canberra at dusk”</p>
+        <div class="actions"><button type="button" class="btn btn-primary">Approve</button><button type="button" class="btn btn-danger">Remove…</button></div>
+      </article>
+      <article class="card item" aria-labelledby="q3">
+        <h2 id="q3" style="font-size: var(--step-0)">Condition report on Booroomba Rocks: Closed</h2>
+        <p class="why"><span class="reason">Reported 3 times</span><span class="reason">Still shown, marked “disputed”: safety reports never hide on reports alone</span></p>
+        <p class="quote">“Track closed at the car park, sign says hazard reduction burn.”</p>
+        <div class="actions"><button type="button" class="btn btn-primary">Keep and confirm</button><button type="button" class="btn">Clear it</button><button type="button" class="btn btn-danger">Remove…</button></div>
+      </article>
+
+      <section class="sheet-demo" aria-labelledby="rm-title" style="margin-top: var(--space-3)">
+        <div class="sheet-head"><h2 id="rm-title">Remove this review?</h2></div>
+        <form class="sheet-body" onsubmit="return false">
+          <fieldset class="field"><legend>Reason, shown to the author</legend>
+            <ul class="rows">
+              <li><label class="row"><input type="radio" name="why" checked><span class="grow">Spam or advertising</span></label></li>
+              <li><label class="row"><input type="radio" name="why"><span class="grow">Abusive or hateful</span></label></li>
+              <li><label class="row"><input type="radio" name="why"><span class="grow">Not about this trail</span></label></li>
+              <li><label class="row"><input type="radio" name="why"><span class="grow">Shares someone's private information</span></label></li>
+              <li><label class="row"><input type="radio" name="why"><span class="grow">Unsafe or false information</span></label></li>
+            </ul>
+          </fieldset>
+          <label class="field" for="rm-note"><span>Note <span class="meta">(optional, shown to the author)</span></span><input id="rm-note" type="text"></label>
+          <div class="actions"><button type="button" class="btn">Cancel</button><button type="submit" class="btn btn-danger">Remove review</button></div>
+        </form>
+      </section>
+    </div>
+
+    <aside aria-labelledby="log-h">
+      <h2 id="log-h" style="font-size: var(--step-1); margin-bottom: var(--space-3)">Recent decisions</h2>
+      <div class="card">
+        <table class="log">
+          <caption class="visually-hidden">Recent moderation decisions</caption>
+          <thead><tr><th scope="col">When</th><th scope="col">Decision</th></tr></thead>
+          <tbody>
+            <tr><td>10:12 am</td><td>Sam approved a review on Mt Tennent</td></tr>
+            <tr><td>9:40 am</td><td>Sam removed a photo on Hanging Rock: private information</td></tr>
+            <tr><td>Yesterday</td><td>Jo restored a review on Mt Majura after an appeal</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="meta" style="margin-top: var(--space-2)">Every decision is logged and can be appealed once.</p>
+    </aside>
+  </div>
+
+  <section class="section" aria-labelledby="appeal-h">
+    <h2 id="appeal-h">Appeals tab: one item</h2>
+    <article class="card item">
+      <p><strong>@trailmum</strong> appeals the removal of a review on Mt Majura</p>
+      <p class="meta">Removed by Sam on 28 Nov: “Not about this trail”. You can decide this one because you didn't remove it.</p>
+      <p class="quote">“It is about this trail: the Majura fire trail is the start of the walk.”</p>
+      <div class="actions"><button type="button" class="btn btn-primary">Restore</button><button type="button" class="btn">Keep removed</button></div>
+    </article>
+  </section>
+  <p class="sample-note">Sample data.</p>
+</main>
+</body>
+</html>

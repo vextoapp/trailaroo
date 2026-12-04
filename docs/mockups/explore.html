@@ -156,7 +156,7 @@
           <p class="where"><span class="meta">Near <strong id="where-name" style="color: var(--text)">Canberra</strong></span><button type="button" class="btn btn-quiet" data-open-sheet="location-sheet" aria-label="Change where trails are sorted from">Change</button></p></div>
         <p class="actions"><button type="button" class="chip area-chip" aria-pressed="true" data-set="area=off" aria-label="In this map area: show all trails again">In this map area<svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button>
           <button type="button" class="chip" data-open-sheet="filters-sheet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-filter"/></svg>Filters (2)</button>
-        <label class="sort">Sort <select name="sort"><option>Closest</option><option>Most relevant</option><option>Newest</option><option>Shortest</option><option>Longest</option><option>Least climbing</option><option>Most climbing</option></select></label></p></div>
+        <label class="sort">Sort <select name="sort"><option>Closest</option><option>Most relevant</option><option>Highest rated</option><option>Most reviewed</option><option>Newest</option><option>Shortest</option><option>Longest</option><option>Least climbing</option><option>Most climbing</option></select></label></p></div>
       <!-- Only when closures can't be used: no badges then, and one line says why, with its source and a time. -->
       <div class="notice results-note" data-closures-line="stale" data-severity="warning" role="note">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
@@ -244,12 +244,16 @@
     <div class="filter-group"><h3 id="fg-time">Time</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-time" data-single>
         <button type="button" class="chip" aria-pressed="false">Under 1 h</button><button type="button" class="chip" aria-pressed="true">1 to 3 h</button><button type="button" class="chip" aria-pressed="false">Over 3 h</button></div></div>
+    <div class="filter-group"><h3 id="fg-rating">Rating</h3>
+      <div class="chips wrap" role="group" aria-labelledby="fg-rating" data-single>
+        <button type="button" class="chip" aria-pressed="true">Any</button><button type="button" class="chip" aria-pressed="false">3.5 and up</button><button type="button" class="chip" aria-pressed="false">4 and up</button><button type="button" class="chip" aria-pressed="false">4.5 and up</button></div>
+      <p class="meta">Trails without reviews yet are hidden by a rating filter.</p></div>
     <div class="filter-group"><h3 id="fg-route">Route type</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-route" data-single>
         <button type="button" class="chip" aria-pressed="true">Loop</button><button type="button" class="chip" aria-pressed="false">One way</button></div></div>
     <div class="filter-group"><h3 id="fg-feat">Features</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-feat">
-        <button type="button" class="chip" aria-pressed="false">Views</button><button type="button" class="chip" aria-pressed="false">Waterfall</button><button type="button" class="chip" aria-pressed="false">Lake</button><button type="button" class="chip" aria-pressed="false">River</button><button type="button" class="chip" aria-pressed="false">Beach</button><button type="button" class="chip" aria-pressed="false">Forest</button><button type="button" class="chip" aria-pressed="false">Historic</button><button type="button" class="chip" aria-pressed="false">Cave</button></div></div>
+        <button type="button" class="chip" aria-pressed="false">Views</button><button type="button" class="chip" aria-pressed="false">Waterfall</button><button type="button" class="chip" aria-pressed="false">Lake</button><button type="button" class="chip" aria-pressed="false">River</button><button type="button" class="chip" aria-pressed="false">Beach</button><button type="button" class="chip" aria-pressed="false">Forest</button><button type="button" class="chip" aria-pressed="false">Historic</button><button type="button" class="chip" aria-pressed="false">Cave</button><button type="button" class="chip" aria-pressed="false">Wildflowers</button><button type="button" class="chip" aria-pressed="false">Wildlife</button></div></div>
     <div class="filter-group"><h3 id="fg-suit">Suitable for</h3>
       <div class="chips wrap" role="group" aria-labelledby="fg-suit">
         <button type="button" class="chip" aria-pressed="false">Dogs allowed (where tagged)</button><button type="button" class="chip" aria-pressed="false">Kid-friendly (where tagged)</button><button type="button" class="chip" aria-pressed="false">Wheelchair-friendly (where tagged)</button></div>

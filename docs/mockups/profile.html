@@ -42,6 +42,16 @@
 
   <div class="settings section">
     <div style="display: grid; gap: var(--space-5)">
+      <section aria-labelledby="contrib-h">
+        <h2 id="contrib-h">Your contributions</h2>
+        <ul class="rows">
+          <li class="row"><span class="grow"><strong>Review of Gibraltar Peak</strong><span class="status-line" data-state="pending"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Waiting for a moderator</span></span></li>
+          <li class="row"><span class="grow"><strong>Muddy on Mt Majura</strong><span class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Live, confirmed by 2 people. Expires in 1 day.</span></span></li>
+          <li class="row"><span class="grow"><strong>Photo on Mt Ainslie</strong><span class="status-line" data-state="removed"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Removed: shares someone's private information</span></span><button type="button" class="btn">Appeal</button></li>
+        </ul>
+        <p class="meta" style="margin-top: var(--space-2)">Member since 4 Nov. After 3 approved contributions, yours go live without waiting.</p>
+      </section>
+
       <section aria-labelledby="priv-h">
         <h2 id="priv-h">Privacy</h2>
         <ul class="rows">
@@ -77,7 +87,9 @@
       <section aria-labelledby="acct-h">
         <h2 id="acct-h">Account and devices</h2>
         <ul class="rows">
-          <li><a class="row" href="#"><span class="grow"><strong>Sign-in</strong><span class="meta">Passkey on this phone, email link</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
+          <li><a class="row" href="#"><span class="grow"><strong>Sign-in</strong><span class="meta">Passkey on this phone, email code, Google</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
+          <li><a class="row" href="moderation.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-shield"/></svg><span class="grow"><strong>Moderation</strong><span class="meta">Stewards and staff only. 4 waiting.</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
+          <li><button type="button" class="row"><span class="grow"><strong>Sign out</strong></span></button></li>
           <li><a class="row" href="#"><span class="grow"><strong>Notifications</strong><span class="meta">Condition alerts and replies by push, weekly summary by email</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
           <li><a class="row" href="saved.html#downloads"><span class="grow"><strong>Offline storage</strong><span class="meta">142 MB in 4 downloads</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
           <li><a class="row" href="#"><span class="grow"><strong>Connected apps and devices</strong><span class="meta">Garmin, Strava, Apple Health or Health Connect. Import files from any watch.</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
@@ -88,8 +100,8 @@
       <section aria-labelledby="data-h">
         <h2 id="data-h">Your data</h2>
         <ul class="rows">
-          <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-export"/></svg><span class="grow"><strong>Download everything</strong><span class="meta">Activities as GPX, photos as originals, the rest as JSON</span></span></button></li>
-          <li><button type="button" class="row"><svg class="icon danger-text" aria-hidden="true"><use href="icons.svg#i-close"/></svg><span class="grow"><strong class="danger-text">Delete account</strong><span class="meta">Removes everything within 30 days. Asks you to confirm first.</span></span></button></li>
+          <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-export"/></svg><span class="grow"><strong>Download everything</strong><span class="meta">Reviews, reports, lists and activities as JSON and GPX, photos as originals</span></span></button></li>
+          <li><button type="button" class="row"><svg class="icon danger-text" aria-hidden="true"><use href="icons.svg#i-close"/></svg><span class="grow"><strong class="danger-text">Delete account</strong><span class="meta">Removes your reviews, photos, reports and lists now, and everything else within 30 days. Published trail descriptions stay under their open licence, credited to a former member. Asks you to confirm first.</span></span></button></li>
         </ul>
       </section>
 

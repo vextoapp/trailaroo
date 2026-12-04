@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reports and edits mock-up</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockups.css">
+<script src="mockups.js"></script>
+<style>
+  .tap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-2); }
+  .tap-grid .chip { justify-content: flex-start; white-space: normal; text-align: left; min-height: 52px; }
+</style>
+</head>
+<body data-screen="explore">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main"></nav>
+<main id="main" class="main">
+  <div class="page-head"><h1>Reports and edits</h1></div>
+  <p class="meta" style="max-width: 60ch; margin-bottom: var(--space-5)">Sheets opened from the trail page: Report conditions, a water point on the map, Report a problem and Suggest an edit.</p>
+
+  <div class="demos">
+    <div>
+      <p class="demo-label">Report conditions: one tap is enough</p>
+      <form class="sheet-demo" aria-labelledby="rc-title" onsubmit="return false">
+        <div class="sheet-head"><h2 id="rc-title">What's it like on Gibraltar Peak?</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-body">
+          <div class="tap-grid" role="group" aria-label="Condition">
+            <button type="button" class="chip" aria-pressed="true">Muddy</button><button type="button" class="chip" aria-pressed="false">Flooded</button><button type="button" class="chip" aria-pressed="false">Snow or ice</button><button type="button" class="chip" aria-pressed="false">Fallen tree</button><button type="button" class="chip" aria-pressed="false">Overgrown</button><button type="button" class="chip" aria-pressed="false">Washed out</button><button type="button" class="chip" aria-pressed="false">Wildlife hazard</button><button type="button" class="chip" aria-pressed="false">Markers missing</button><button type="button" class="chip" aria-pressed="false">Closed</button>
+          </div>
+          <label class="field" for="rc-note"><span>Where, or anything else? <span class="meta">(optional)</span></span><input id="rc-note" type="text" value="Last 500 m before the summit"></label>
+          <div class="actions"><button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-camera"/></svg>Add a photo</button><button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-locate"/></svg>Use where I am</button></div>
+          <p class="hint meta">Muddy reports disappear after 3 days unless someone confirms them. Official park alerts always show above community reports.</p>
+        </div>
+        <div class="sheet-foot"><button type="submit" class="btn btn-primary">Post report</button></div>
+      </form>
+    </div>
+
+    <div>
+      <p class="demo-label">Water point, from the map or the facilities list</p>
+      <form class="sheet-demo" aria-labelledby="wa-title" onsubmit="return false">
+        <div class="sheet-head"><h2 id="wa-title">Water tank at Nil Desperandum hut</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-body">
+          <div class="notice" role="note"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-water"/></svg><div><strong>Tank full</strong> <span class="unconfirmed">1 report</span></div><p class="src">Reported 3 days ago by a hiker. Expires in 4 days.</p></div>
+          <fieldset class="field"><legend>Is there water today?</legend>
+            <div class="tap-grid"><button type="button" class="chip" aria-pressed="false">Tank full</button><button type="button" class="chip" aria-pressed="false">Tank empty</button><button type="button" class="chip" aria-pressed="false">Water flowing</button><button type="button" class="chip" aria-pressed="false">Creek dry</button></div>
+          </fieldset>
+          <p class="hint meta">Always treat water before drinking. Water reports expire after 7 days.</p>
+        </div>
+        <div class="sheet-foot"><button type="submit" class="btn btn-primary">Post water report</button></div>
+      </form>
+    </div>
+
+    <div>
+      <p class="demo-label">Report a problem (trail, review, photo or report)</p>
+      <form class="sheet-demo" aria-labelledby="rp-title" onsubmit="return false">
+        <div class="sheet-head"><h2 id="rp-title">Report a problem</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-body">
+          <fieldset class="field"><legend>What's wrong with this trail page?</legend>
+            <ul class="rows">
+              <li><label class="row"><input type="radio" name="rp" checked><span class="grow">Wrong information</span></label></li>
+              <li><label class="row"><input type="radio" name="rp"><span class="grow">The trail is closed</span></label></li>
+              <li><label class="row"><input type="radio" name="rp"><span class="grow">A hazard on the trail</span></label></li>
+              <li><label class="row"><input type="radio" name="rp"><span class="grow">It's a duplicate of another trail</span></label></li>
+              <li><label class="row"><input type="radio" name="rp"><span class="grow">Something else</span></label></li>
+            </ul>
+          </fieldset>
+          <label class="field" for="rp-note"><span>Tell us more <span class="meta">(optional)</span></span><textarea id="rp-note">The car park listed is on the other side of the creek.</textarea></label>
+          <p class="hint meta">A moderator reads every report. In an emergency, call 000.</p>
+        </div>
+        <div class="sheet-foot"><button type="submit" class="btn btn-primary">Send report</button></div>
+      </form>
+    </div>
+
+    <div>
+      <p class="demo-label">Suggest an edit</p>
+      <form class="sheet-demo" id="suggest-edit" aria-labelledby="se-title" onsubmit="return false">
+        <div class="sheet-head"><h2 id="se-title">Suggest an edit</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-body">
+          <div class="field"><span>What would you change?</span>
+            <div class="chips wrap" role="group" aria-label="What to change"><button type="button" class="chip" aria-pressed="true">Description</button><button type="button" class="chip" aria-pressed="false">Difficulty</button><button type="button" class="chip" aria-pressed="false">Name</button><button type="button" class="chip" aria-pressed="false">Closure</button><button type="button" class="chip" aria-pressed="false">Toilets, water, parking</button></div>
+          </div>
+          <label class="field" for="se-desc"><span>Description</span><textarea id="se-desc" rows="6">A steady climb from the Mount Franklin Road car park through snow gums to granite tors with views over Canberra. The last section is steep with loose gravel.</textarea></label>
+          <p class="hint meta">Your words replace “Written from map data” once checked, credited to you under CC BY-SA. Route or name wrong on the map? <a href="https://www.openstreetmap.org/edit?relation=7654321">Fix it in OpenStreetMap</a>.</p>
+        </div>
+        <div class="sheet-foot"><button type="submit" class="btn btn-primary">Send for checking</button></div>
+      </form>
+    </div>
+  </div>
+  <p class="sample-note">Sample data.</p>
+</main>
+</body>
+</html>
