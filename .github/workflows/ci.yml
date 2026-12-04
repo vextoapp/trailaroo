@@ -36,6 +36,20 @@ jobs:
       - run: pnpm test
       - run: pnpm mockups:check
       - run: pnpm build
+      # The bundles Railway runs (migrations, the API, the cron jobs), started for real: unit tests import the source, not these.
+      - name: Built API starts
+        working-directory: apps/api
+        env:
+          DATABASE_URL: postgres://trailaroo:trailaroo@localhost:5432/trailaroo_built
+          PORT: "3299"
+        run: |
+          psql "$TEST_DATABASE_URL" -c "create database trailaroo_built"
+          node dist/db-cli.js
+          node dist/jobs.js sweeps
+          node dist/jobs.js summaries
+          node dist/main.js &
+          for i in $(seq 30); do curl -fsS localhost:3299/health && exit 0; sleep 1; done
+          echo "the built API didn't answer /health in 30 seconds"; exit 1
       - run: pnpm --filter @trailaroo/web exec playwright install --with-deps chromium
       - run: pnpm e2e
       - uses: actions/upload-artifact@v5

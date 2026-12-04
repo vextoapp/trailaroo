@@ -96,10 +96,19 @@ describe("sessions", () => {
 
 describe("hardening", () => {
   it("blocks Better Auth's own email endpoints, so every sign-in email goes through the limited route", async () => {
-    for (const path of ["/api/auth/email-otp/send-verification-otp", "/api/auth/sign-in/magic-link"]) {
+    const paths = ["/api/auth/email-otp/send-verification-otp", "/api/auth/sign-in/magic-link", "/api/auth/sign-in/magic-link/", "/api/auth//sign-in/magic-link"];
+    const before = api.emails.length;
+    for (const path of paths) {
       const res = await api.app.request(path, { method: "POST", headers: browser(), body: JSON.stringify({ email: "x@example.com", type: "sign-in" }) });
-      expect(res.status).toBe(404);
+      expect(res.status, path).toBe(404);
     }
+    expect(api.emails.length).toBe(before);
+  });
+
+  it("blocks Better Auth's update-user: profile edits go through /v1/me, which refuses banned accounts", async () => {
+    const cookie = await signIn(api, "rename@example.com", "203.0.113.55");
+    const res = await api.app.request("/api/auth/update-user", { method: "POST", headers: browser({ cookie }), body: JSON.stringify({ name: "Renamed" }) });
+    expect(res.status).toBe(404);
   });
 
   it("marks personal responses private and uncacheable, and keeps trail reads public", async () => {

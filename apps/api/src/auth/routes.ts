@@ -66,9 +66,6 @@ export function networkOf(ip: string): string {
   return `${groups.slice(0, 4).join(":")}::/64`;
 }
 
-/** Better Auth endpoints that send email on their own; all sign-in email goes through /v1/auth/email and its limits instead. */
-const BLOCKED_AUTH_PATHS = new Set(["/api/auth/email-otp/send-verification-otp", "/api/auth/sign-in/magic-link", "/api/auth/forget-password/email-otp"]);
-
 const providersRoute = createRoute({
   method: "get",
   path: "/v1/auth/providers",
@@ -81,7 +78,8 @@ export function authRoutes(auth: Auth, sendEmail: SendEmail, providers: { google
   const perEmail = limiter(perAddress, 10 * 60_000);
   const perIp = limiter(perNetwork, 10 * 60_000);
 
-  app.on(["GET", "POST"], "/api/auth/*", (c) => (BLOCKED_AUTH_PATHS.has(c.req.path) ? c.json({ error: "not_found" }, 404) : auth.handler(c.req.raw)));
+  // Better Auth's own routes; the ones we don't want reachable are in its disabledPaths (auth.ts).
+  app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
 
   app.openapi(emailRoute, async (c) => {
     const email = c.req.valid("json").email.toLowerCase();
