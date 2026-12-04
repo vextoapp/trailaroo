@@ -8,6 +8,7 @@ import { createAuth } from "./auth/auth";
 import { emailSender } from "./auth/email";
 import { envSchema } from "./env";
 import { claudeScreener } from "./moderation/ai";
+import { chooseStore } from "./photos/storage";
 
 // Local dev needs no setup: an in-process PGlite database in .data/pglite. Production must name its Postgres.
 const url = process.env.DATABASE_URL || (process.env.NODE_ENV === "production" ? undefined : "pglite://.data/pglite");
@@ -28,7 +29,9 @@ const auth = createAuth({ db: database.db, env, sendEmail });
 const providers = { google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) };
 const screener = env.ANTHROPIC_API_KEY ? claudeScreener(new Anthropic({ apiKey: env.ANTHROPIC_API_KEY })) : undefined;
 if (!screener) console.log("no ANTHROPIC_API_KEY: automatic checks off; new members' posts and all photos wait for a moderator");
-const app = createApp({ db: database.db, auth, sendEmail, providers, emailsPerNetwork: env.EMAIL_LIMIT_PER_NETWORK, screener, aiCapUsd: env.AI_MONTHLY_CAP_USD });
+const store = chooseStore(process.env);
+console.log(`photos: ${store.where}`);
+const app = createApp({ store, db: database.db, auth, sendEmail, providers, emailsPerNetwork: env.EMAIL_LIMIT_PER_NETWORK, emailsPerAddress: env.EMAIL_LIMIT_PER_ADDRESS, screener, aiCapUsd: env.AI_MONTHLY_CAP_USD });
 const server = serve({ fetch: app.fetch, port }, () => console.log(`api listening on http://localhost:${port}`));
 const stop = () => {
   server.close(() => void database.close().then(() => process.exit(0)));

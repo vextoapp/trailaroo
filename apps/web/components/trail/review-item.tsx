@@ -12,6 +12,7 @@ const initials = (name: string) =>
     .slice(0, 2)
     .toUpperCase();
 type Key = Parameters<typeof ct>[0];
+const LICENCE = { "CC-BY-SA-4.0": "CC BY-SA 4.0", "CC-BY-4.0": "CC BY 4.0" } as const;
 
 /** Filled stars for a rating, read as "4 stars". */
 export function Stars({ rating }: { rating: number }) {
@@ -26,7 +27,7 @@ export function Stars({ rating }: { rating: number }) {
 }
 
 /** One review (docs/mockups/trail.html `.review`). Shared by the server-rendered list and the client tools. */
-export function ReviewItem({ review, status }: { review: ApiReview; status?: ReactNode }) {
+export function ReviewItem({ review, status, actions }: { review: ApiReview; status?: ReactNode; actions?: ReactNode }) {
   const meta = [ct("reviews.hiked", { date: dateFmt.format(new Date(`${review.hikedOn}T00:00:00Z`)) }), review.difficultyFelt && ct("reviews.felt", { level: ct(`felt.${review.difficultyFelt}` as Key).toLowerCase() })]
     .filter(Boolean)
     .join(" · ");
@@ -43,6 +44,29 @@ export function ReviewItem({ review, status }: { review: ApiReview; status?: Rea
       </header>
       <Stars rating={review.rating} />
       {review.body && <p style={{ whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{review.body}</p>}
+      {review.photos.length > 0 && (
+        <>
+          <div className="review-photos">
+            {review.photos.map((p) => (
+              <a key={p.id} href={p.urls.w1600} aria-label={ct("photos.open", { alt: p.alt })}>
+                {/* biome-ignore lint/performance/noImgElement: our CDN already serves sized WebP copies; next/image would resize them again */}
+                <img
+                  src={p.urls.w400}
+                  srcSet={`${p.urls.w400} 400w, ${p.urls.w960} 960w`}
+                  sizes="120px"
+                  width={120}
+                  height={120}
+                  alt={p.alt}
+                  loading="lazy"
+                  decoding="async"
+                  style={{ backgroundImage: `url(${p.placeholder})` }}
+                />
+              </a>
+            ))}
+          </div>
+          <p className="meta">{ct("photos.credit", { name: review.author.name, licence: [...new Set(review.photos.map((p) => LICENCE[p.license]))].join(", ") })}</p>
+        </>
+      )}
       {chips.length > 0 && (
         <p className="actions">
           {chips.map((k) => (
@@ -50,6 +74,7 @@ export function ReviewItem({ review, status }: { review: ApiReview; status?: Rea
           ))}
         </p>
       )}
+      {actions}
     </article>
   );
 }

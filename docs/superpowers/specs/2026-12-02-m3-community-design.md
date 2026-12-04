@@ -39,7 +39,7 @@ Feature inventory items M3 also delivers: 9. Community (reviews; photos; conditi
 ## Constraints
 
 - CLAUDE.md non-negotiables and conventions: TypeScript strict, Zod at every boundary, i18n strings, UUIDv7, EPSG:4326, metres and seconds, WCAG 2.2 AA, offline-first, AGPL.
-- Running costs near zero (SPEC > Decisions > Running costs). New services: Postgres with PostGIS and the API, both on Railway in the VextoApps workspace, about US$3–6 a month together while idle. AI (Claude Haiku) is capped at US$5 a month. Resend and Sentry on free tiers. No Redis or BullMQ yet: the two scheduled jobs (summaries, trust and expiry sweeps) run as Railway cron runs of the existing worker image.
+- Running costs near zero (SPEC > Decisions > Running costs). New services: Postgres with PostGIS and the API, both on Railway in the VextoApps workspace, about US$3–6 a month together while idle. AI (Claude Haiku) is capped at US$5 a month. Resend and Sentry on free tiers. No Redis or BullMQ yet: the two scheduled jobs (summaries, trust and expiry sweeps) run as Railway cron runs of the API image (`node dist/jobs.js summaries|sweeps`), which already has the database, photo store and AI cap; the conditions worker image stays small for the Raspberry Pi (changed during PR 12).
 - First-load JS: trail page has 1.6 kB of headroom, Explore 10 kB. Everything for signed-in actions loads on tap.
 - CodeRabbit's free plan gives about one review an hour across the repo. PRs are spaced accordingly.
 
@@ -113,7 +113,7 @@ Feature inventory items M3 also delivers: 9. Community (reviews; photos; conditi
 - An approved community description replaces "Generated from map data" and is labelled with its authors and CC BY-SA.
 
 ### AI review summary
-- A worker role `summaries` runs weekly as a Railway cron. For each trail with 10+ approved reviews and new reviews since the last run, it asks Claude Haiku for 2–3 sentences with numbered citations, then checks that every citation points to a real review id before saving. It's labelled "Summary written by AI from N reviews", and every number links to its review. It counts toward the US$5 cap.
+- A `summaries` job runs weekly as a Railway cron. For each trail with 10+ approved reviews and new reviews since the last run, it asks Claude Haiku for 2–3 sentences with numbered citations, then checks that every citation points to a real review id before saving. It's labelled "Summary written by AI from N reviews", and every number links to its review. It counts toward the US$5 cap.
 
 ### Alerts (check 5)
 - No new code path. M2's conditions worker already publishes every 30 minutes and the web matches alerts to trails. M3 adds an e2e test that matched alerts render on trail pages after a refresh, and the check is ticked once the Railway cron is running in production and a live alert has been seen on its trail within 30 minutes.
@@ -140,7 +140,7 @@ Exact copy and i18n keys, table column details beyond the above, rate-limit numb
 
 ## Needs the maintainer (cannot be done by Claude)
 
-- Approve and create on Railway (VextoApps): a Postgres (PostGIS) service, the API service, and two cron runs of the worker (summaries weekly, sweeps nightly).
+- Approve and create on Railway (VextoApps): a Postgres (PostGIS) service, the API service, and two cron runs of the API image (summaries weekly, sweeps nightly).
 - Google Cloud OAuth client (client id and secret), Resend domain verification for trailaroo.com (DNS), an Anthropic API key with a spend limit, an R2 token for the photos prefix, and setting the env vars.
 - Phone checks: sign-in in Safari and the installed app on iPhone, and in Chrome and the installed app on Android; a 30-second review with photos timed on a phone.
 - The Railway conditions cron from M2 (needed for check 5).

@@ -36,6 +36,7 @@ import { Icon } from "@/components/icon";
 import { LazyMap } from "@/components/lazy-map";
 import { PreviewBanner } from "@/components/preview-banner";
 import { Rating } from "@/components/rating";
+import { SaveButton } from "@/components/save-button";
 import { type BBox, useChosenLocation } from "@/lib/location";
 import { highlight } from "@/lib/map-events";
 import { addRecent } from "@/lib/recent";
@@ -346,6 +347,7 @@ export function ExploreView({ cards: builtCards, closuresMessages, locale }: { c
                   onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && highlight(null)}
                 >
                   {c.cover}
+                  <SaveButton slug={c.slug} name={c.name} />
                   <div>
                     <h3><Link className="title-link" href={`/trails/${c.slug}`}>{c.name}</Link></h3>
                     <p className="facts num">{c.difficulty && <DifficultyBadge level={c.difficulty} />}{c.rating && <Rating avg={c.rating.avg} count={c.rating.count} />}<span>{c.facts}</span></p>

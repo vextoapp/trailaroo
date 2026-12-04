@@ -13,7 +13,12 @@ const timestamps = {
 };
 
 /** Community edits accepted by moderators, applied over the imported data when trails are read. Re-imports never touch them. */
-export type TrailOverrides = Partial<Pick<Trail, "name" | "description">>;
+export type TrailOverrides = Partial<Pick<Trail, "name" | "description">> & {
+  /** Who wrote the community description (shown with CC BY-SA); absent while the description comes from map data. */
+  descriptionBy?: string[];
+  /** The edit suggestion the description came from, so a moderator can take it back. */
+  descriptionSuggestion?: string;
+};
 export type CommunityTag = { tag: string; count: number };
 
 export const trails = pgTable(
@@ -56,4 +61,8 @@ export const trailVersions = pgTable("trail_versions", {
 
 export * from "./auth-schema";
 export * from "./community-schema";
+export * from "./conditions-schema";
+export * from "./lists-schema";
+export * from "./moderation-schema";
 export * from "./ops-schema";
+export * from "./photos-schema";

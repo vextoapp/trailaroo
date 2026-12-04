@@ -18,6 +18,8 @@ export const envSchema = z
     EMAIL_OUTBOX_DIR: z.string().default(".data/outbox"),
     /** Sign-in emails allowed per network (IP) every 10 minutes. e2e raises it: every test shares one address. */
     EMAIL_LIMIT_PER_NETWORK: z.coerce.number().int().positive().default(10),
+    /** Sign-in emails allowed per address every 10 minutes. e2e raises it: its staff accounts sign in many times. */
+    EMAIL_LIMIT_PER_ADDRESS: z.coerce.number().int().positive().default(3),
     /** Claude Haiku checks new posts and suggests alt text (SPEC > Decisions > AI checks). Empty: no AI, new members' posts wait. */
     ANTHROPIC_API_KEY: z.string().optional(),
     /** Hard monthly cap on AI spend, in US dollars. */

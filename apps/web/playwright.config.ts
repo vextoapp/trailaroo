@@ -2,8 +2,10 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
 /** Where the e2e API writes sign-in emails instead of sending them (e2e/auth.ts reads them). */
-/** Accounts that publish at once in e2e (one per project, so parallel projects don't collide). */
-export const STAFF = ["staff-phone@example.com", "staff-desktop@example.com"];
+/** Accounts that publish at once in e2e: one per project and test file, so tests running in parallel never share a sign-in code. */
+const STAFF_FILES = ["reviews", "photos", "moderation", "appeals"] as const;
+export const staffFor = (project: string, file: (typeof STAFF_FILES)[number]) => `staff-${project}-${file}@example.com`;
+const STAFF = ["phone", "desktop"].flatMap((p) => STAFF_FILES.map((f) => staffFor(p, f)));
 export const OUTBOX_DIR = fileURLToPath(new URL(".data/e2e-outbox", import.meta.url)); // not test-results/, which Playwright clears while the API writes
 
 const port = 3100;
@@ -35,7 +37,7 @@ export default defineConfig({
     { command: `PORT=${port} API_URL=http://127.0.0.1:${apiProxyPort} OPEN_METEO_URL=http://127.0.0.1:${openMeteoPort} ALERTS_URL=http://127.0.0.1:${alertsPort}/conditions/alerts.json pnpm start`, port, reuseExistingServer: false, // always ours, so it always gets the stand-in URLs
       timeout: 60_000 },
     // The trail API on a fresh in-memory database, filled from the repo's trails.json.
-    { command: `pnpm --filter @trailaroo/api exec tsx src/main.ts`, env: { DATABASE_URL: "pglite://memory", PORT: String(apiPort), BETTER_AUTH_URL: `http://localhost:${port}`, EMAIL_OUTBOX_DIR: OUTBOX_DIR, EMAIL_LIMIT_PER_NETWORK: "10000", STAFF_EMAILS: STAFF.join(",") }, url: `http://127.0.0.1:${apiPort}/health`, reuseExistingServer: !process.env.CI, timeout: 120_000 },
+    { command: `pnpm --filter @trailaroo/api exec tsx src/main.ts`, env: { DATABASE_URL: "pglite://memory", PORT: String(apiPort), BETTER_AUTH_URL: `http://localhost:${port}`, EMAIL_OUTBOX_DIR: OUTBOX_DIR, EMAIL_LIMIT_PER_NETWORK: "10000", EMAIL_LIMIT_PER_ADDRESS: "1000", STAFF_EMAILS: STAFF.join(",") }, url: `http://127.0.0.1:${apiPort}/health`, reuseExistingServer: !process.env.CI, timeout: 120_000 },
     { command: "node e2e/api-proxy-fixture.mjs", url: `http://127.0.0.1:${apiProxyPort}/health`, reuseExistingServer: !process.env.CI, timeout: 10_000 },
     { command: "node e2e/open-meteo-fixture.mjs", url: `http://127.0.0.1:${openMeteoPort}/count`, reuseExistingServer: !process.env.CI, timeout: 10_000 },
     { command: "node e2e/alerts-fixture.mjs", url: `http://127.0.0.1:${alertsPort}/conditions/alerts.json`, reuseExistingServer: !process.env.CI, timeout: 10_000 },

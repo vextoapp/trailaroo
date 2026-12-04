@@ -233,5 +233,9 @@
   "filters.ratingNote": "Trails without reviews yet are hidden by a rating filter.",
   "card.rating": "{avg} ({count})",
   "card.ratingLabel": "Rated {avg} out of 5 from {count} reviews",
-  "card.ratingLabelOne": "Rated {avg} out of 5 from 1 review"
+  "card.ratingLabelOne": "Rated {avg} out of 5 from 1 review",
+  "nav.saved": "Saved",
+  "save.save": "Save {name}",
+  "save.saved": "Saved: {name}. Change lists",
+  "save.label": "Save"
 }

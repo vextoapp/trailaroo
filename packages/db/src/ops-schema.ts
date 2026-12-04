@@ -1,5 +1,5 @@
 // Safe writing: idempotency keys, rate-limit events, AI spend and reputation (SPEC > Community, moderation).
-import { index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 
 const at = (name: string) => timestamp(name, { withTimezone: true });
@@ -29,7 +29,7 @@ export const rateEvents = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["review", "photo", "report", "list", "edit", "condition"] }).notNull(),
+    kind: text("kind", { enum: ["review", "photo", "report", "list", "edit", "condition", "vote"] }).notNull(),
     createdAt: at("created_at").notNull().defaultNow(),
   },
   (t) => [index("rate_events_user_kind_idx").on(t.userId, t.kind, t.createdAt)],
@@ -56,5 +56,6 @@ export const reputationEvents = pgTable(
     ref: jsonb("ref").$type<{ type: string; id: string }>().notNull(),
     createdAt: at("created_at").notNull().defaultNow(),
   },
-  (t) => [index("reputation_events_user_idx").on(t.userId)],
+  // One event per person, kind and item: approving or removing the same thing twice counts once.
+  (t) => [index("reputation_events_user_idx").on(t.userId), uniqueIndex("reputation_events_once").on(t.userId, t.kind, t.ref)],
 );

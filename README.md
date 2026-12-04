@@ -22,3 +22,5 @@ Then open http://localhost:3000. That's all. Trail data and the ACT map are in t
 Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build && pnpm e2e` for the browser tests (the first run needs `pnpm --filter @trailaroo/web exec playwright install chromium`).
 
 Maintainers refresh the trail data with `pnpm data:trails` (needs `osmium-tool` and the Geofabrik Australia extract in `.data/`; see the script header).
+
+Scheduled jobs run from the API image as Railway cron services: `node dist/jobs.js summaries` (weekly AI review summaries; needs `ANTHROPIC_API_KEY`, counts toward `AI_MONTHLY_CAP_USD`) and `node dist/jobs.js sweeps` (nightly clean-up and trust levels). Both need `DATABASE_URL`; the sweep also uses the photo storage variables. To try one locally against Postgres: `DATABASE_URL=postgres://… pnpm --filter @trailaroo/api exec tsx src/jobs.ts sweeps`.

@@ -371,6 +371,9 @@ export default function TrailMap(props: Props) {
     map.on("error", (e) => {
       if (!navigator.onLine && !map.loaded()) setOffline(true);
       console.error("map", e.error);
+      // MapLibre counts a failed source as done but draws no new frame, and "load" is only checked while drawing:
+      // a failure that lands after the map went idle (tile server down, slow device) would leave it loading forever.
+      map.triggerRepaint();
     });
 
     if (all) {
