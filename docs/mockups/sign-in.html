@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign-in mock-up</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockups.css">
+<script src="mockups.js"></script>
+</head>
+<body data-screen="profile">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main"></nav>
+<main id="main" class="main">
+  <div class="page-head"><h1>Sign in</h1></div>
+  <p class="meta" style="max-width: 60ch; margin-bottom: var(--space-5)">Opened when a signed-out person taps Write a review, Save, Report or You. Browsing never needs an account.</p>
+
+  <div class="demos">
+    <div>
+      <p class="demo-label">Step 1: choose how</p>
+      <section class="sheet-demo" aria-labelledby="si-title">
+        <div class="sheet-head"><h2 id="si-title">Sign in to post your review</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-body">
+          <p>Free, with no ads. We only use your email to sign you in.</p>
+          <div style="display: grid; gap: var(--space-2)">
+            <button type="button" class="btn btn-primary btn-block"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-key"/></svg>Use a passkey</button>
+            <button type="button" class="btn btn-block"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-you"/></svg>Continue with Google</button>
+          </div>
+          <p class="divider-or">or</p>
+          <form class="field" onsubmit="return false">
+            <label class="field" for="si-email"><span>Email</span>
+              <input id="si-email" type="email" autocomplete="email webauthn" inputmode="email" placeholder="you@example.com"></label>
+            <button type="submit" class="btn btn-block" style="margin-top: var(--space-2)"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-mail"/></svg>Email me a sign-in code</button>
+          </form>
+          <p class="meta">New here? The same buttons create your account. By continuing you agree to the <a href="#">terms</a> and <a href="#">privacy policy</a>.</p>
+        </div>
+      </section>
+    </div>
+
+    <div>
+      <p class="demo-label">Step 2: the code from the email (the link in it works too)</p>
+      <section class="sheet-demo" aria-labelledby="code-title">
+        <div class="sheet-head"><h2 id="code-title">Check your email</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-body">
+          <p>We sent a 6-digit code to <strong>alex@example.com</strong>. It works for 10 minutes.</p>
+          <label class="field" for="si-code"><span>Sign-in code</span>
+            <input id="si-code" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" value="4821" aria-describedby="code-hint"></label>
+          <p id="code-hint" class="hint meta">On an iPhone with this app on the Home Screen, type the code here: the link opens in Safari instead.</p>
+          <div class="actions"><button type="button" class="btn btn-quiet">Send a new code</button><button type="button" class="btn btn-quiet">Use a different email</button></div>
+        </div>
+        <div class="sheet-foot"><button type="button" class="btn btn-primary">Sign in</button></div>
+      </section>
+    </div>
+
+    <div>
+      <p class="demo-label">After a first sign-in by email: offer a passkey once</p>
+      <section class="sheet-demo" aria-labelledby="pk-title">
+        <div class="sheet-head"><h2 id="pk-title">Sign in faster next time</h2></div>
+        <div class="sheet-body">
+          <p>Add a passkey and sign in with your face, fingerprint or phone PIN, with no email to wait for. You can add or remove passkeys in You, under Sign-in.</p>
+        </div>
+        <div class="sheet-foot"><button type="button" class="btn">Not now</button><button type="button" class="btn btn-primary">Add a passkey</button></div>
+      </section>
+    </div>
+
+    <div>
+      <p class="demo-label">A wrong or old code</p>
+      <section class="sheet-demo" aria-labelledby="err-title">
+        <div class="sheet-head"><h2 id="err-title">Check your email</h2></div>
+        <div class="sheet-body">
+          <label class="field" for="si-code2"><span>Sign-in code</span>
+            <input id="si-code2" class="code-input" type="text" inputmode="numeric" maxlength="6" value="482100" aria-invalid="true" aria-describedby="code-err"></label>
+          <p id="code-err" class="status-line" data-state="removed" role="alert"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>That code has expired. Send a new one and use it within 10 minutes.</p>
+          <button type="button" class="btn">Send a new code</button>
+        </div>
+      </section>
+    </div>
+  </div>
+  <p class="sample-note">Sample data.</p>
+</main>
+</body>
+</html>
