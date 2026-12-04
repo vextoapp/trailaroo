@@ -37,6 +37,21 @@ export async function latestEmail(to: string): Promise<OutboxEmail> {
   return found;
 }
 
+/** Completes the sign-in sheet that's already open, by emailed code; skips the passkey offer. */
+export async function signInInSheet(page: Page, email: string) {
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Email").fill(email);
+  await sheet.getByRole("button", { name: "Email me a sign-in code" }).click();
+  await expect(sheet.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  const { code } = await latestEmail(email);
+  await sheet.getByLabel("Sign-in code").fill(code ?? "");
+  await sheet.getByRole("button", { name: "Sign in" }).click();
+  // The code step ends in the passkey offer (first email sign-in in this browser) or the sheet closing.
+  await expect(sheet.getByRole("heading", { name: "Check your email" })).toBeHidden();
+  const offer = page.getByRole("heading", { name: "Sign in faster next time" });
+  if (await offer.isVisible()) await page.getByRole("button", { name: "Not now" }).click();
+}
+
 /** Signs in on /you with an emailed code; skips the passkey offer unless `keepOffer`. */
 export async function signInByEmail(page: Page, email: string, { keepOffer = false } = {}) {
   await page.goto("/you");
