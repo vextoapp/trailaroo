@@ -81,7 +81,10 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       emit({ type: "sign-in-needed" });
       return "stop";
     }
-    if (res.status === 429 || res.status === 409 || res.status >= 500) {
+    // A 409 is retried only when the same write is still running (in_progress) or its claim needs taking over
+    // (try_again). Others ("already reviewed", "already decided") are final answers: retrying would block the queue.
+    const busy = res.status === 409 && ["in_progress", "try_again"].includes((body as { error?: string } | null)?.error ?? "");
+    if (res.status === 429 || busy || res.status >= 500) {
       const attempts = entry.attempts + 1;
       if (res.status >= 500 && attempts >= MAX_SERVER_ERRORS) {
         await db.outbox.update(entry.key, { attempts, state: "failed", error: "server_error" });

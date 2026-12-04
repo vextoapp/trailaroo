@@ -1,16 +1,20 @@
 "use client";
 import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
+import { Contributions } from "@/components/you/contributions";
 import { authClient } from "@/lib/auth-client";
 import { markSignedIn } from "@/lib/signed-in";
 
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
+const EditProfileSheet = dynamic(() => import("@/components/you/edit-profile-sheet"), { ssr: false });
+const DeleteAccountSheet = dynamic(() => import("@/components/you/delete-account-sheet"), { ssr: false });
 
 type Me = { id: string; name: string; handle: string; image: string | null; trustLevel: number; role: "member" | "steward" | "staff" };
 type State = { kind: "loading" } | { kind: "signed-out" } | { kind: "signed-in"; me: Me } | { kind: "offline" };
-type Note = "you.signedInLink" | "you.linkError" | "auth.passkeyOffer.added" | "auth.error.passkey";
+type Note = "you.signedInLink" | "you.linkError" | "auth.passkeyOffer.added" | "auth.error.passkey" | "profile.saved" | "data.exportFailed" | "delete.done";
 
 const initials = (name: string) =>
   name
@@ -23,7 +27,8 @@ const initials = (name: string) =>
 /** The You tab: sign in, or who you are, your contributions and account (docs/mockups/profile.html). */
 export function YouView() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [sheet, setSheet] = useState(false);
+  const [sheet, setSheet] = useState<"sign-in" | "edit" | "delete">();
+  const [exporting, setExporting] = useState(false);
   const [note, setNote] = useState<Note>();
 
   const load = useCallback(async () => {
@@ -54,6 +59,21 @@ export function YouView() {
     markSignedIn(false);
     setState({ kind: "signed-out" });
   };
+  // The export is a download of everything this person made; the file is built by the API.
+  const download = async () => {
+    setExporting(true);
+    try {
+      const res = await fetch("/v1/me/export", { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: `trailaroo-${state.kind === "signed-in" ? state.me.handle : "data"}.json` });
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setNote("data.exportFailed");
+    }
+    setExporting(false);
+  };
   const addPasskey = async () => {
     const res = await authClient.passkey.addPasskey();
     setNote(res?.error ? "auth.error.passkey" : "auth.passkeyOffer.added");
@@ -63,7 +83,7 @@ export function YouView() {
     <>
       <h1 className="visually-hidden">{ct("you.title")}</h1>
       {note && (
-        <p className="status-line" data-state={note === "you.linkError" || note === "auth.error.passkey" ? "removed" : "live"} role="status" style={{ marginBottom: "var(--space-4)" }}>
+        <p className="status-line" data-state={note === "you.linkError" || note === "auth.error.passkey" || note === "data.exportFailed" ? "removed" : "live"} role="status" style={{ marginBottom: "var(--space-4)" }}>
           {ct(note)}
         </p>
       )}
@@ -73,7 +93,7 @@ export function YouView() {
         <section className="card card-pad" style={{ display: "grid", gap: "var(--space-4)", maxWidth: "60ch" }}>
           <p>{ct("you.signedOut")}</p>
           <div>
-            <button type="button" className="btn btn-primary" onClick={() => setSheet(true)}>{ct("auth.signIn")}</button>
+            <button type="button" className="btn btn-primary" onClick={() => setSheet("sign-in")}>{ct("auth.signIn")}</button>
           </div>
         </section>
       )}
@@ -88,15 +108,28 @@ export function YouView() {
               </p>
             </div>
           </div>
+          <div className="actions" style={{ marginTop: "var(--space-4)" }}>
+            <button type="button" className="btn" onClick={() => setSheet("edit")}>{ct("profile.edit")}</button>
+            <Link className="btn btn-quiet" href={`/u/${state.me.handle}`} prefetch={false}>{ct("profile.view")}</Link>
+          </div>
           <div className="settings section">
             <section aria-labelledby="contrib-h">
               <h2 id="contrib-h">{ct("you.contributions")}</h2>
-              <div className="card card-pad"><p className="meta">{ct("you.contributionsEmpty")}</p></div>
+              <Contributions />
               {state.me.trustLevel === 0 && state.me.role === "member" && <p className="meta" style={{ marginTop: "var(--space-2)" }}>{ct("you.newMemberNote")}</p>}
             </section>
             <section aria-labelledby="acct-h">
               <h2 id="acct-h">{ct("you.account")}</h2>
               <ul className="rows">
+                {state.me.role !== "member" && (
+                  <li>
+                    <Link className="row" href="/moderation" prefetch={false}>
+                      <Icon id="i-shield" />
+                      <span className="grow"><strong>{ct("mod.link")}</strong><span className="meta">{ct("mod.linkMeta")}</span></span>
+                      <Icon id="i-chevron" />
+                    </Link>
+                  </li>
+                )}
                 <li>
                   <button type="button" className="row" onClick={addPasskey}>
                     <Icon id="i-key" />
@@ -110,10 +143,50 @@ export function YouView() {
                 </li>
               </ul>
             </section>
+            <section aria-labelledby="data-h">
+              <h2 id="data-h">{ct("data.heading")}</h2>
+              <ul className="rows">
+                <li>
+                  <button type="button" className="row" onClick={download} disabled={exporting}>
+                    <Icon id="i-export" />
+                    <span className="grow"><strong>{exporting ? ct("data.exporting") : ct("data.export")}</strong><span className="meta">{ct("data.exportMeta")}</span></span>
+                  </button>
+                </li>
+                <li>
+                  <button type="button" className="row" onClick={() => setSheet("delete")}>
+                    <Icon id="i-close" className="danger-text" />
+                    <span className="grow"><strong className="danger-text">{ct("data.delete")}</strong><span className="meta">{ct("data.deleteMeta")}</span></span>
+                  </button>
+                </li>
+              </ul>
+            </section>
           </div>
         </>
       )}
-      <SignInSheet open={sheet} onClose={() => setSheet(false)} onSignedIn={load} />
+      <SignInSheet open={sheet === "sign-in"} onClose={() => setSheet(undefined)} onSignedIn={load} />
+      {sheet === "edit" && state.kind === "signed-in" && (
+        <EditProfileSheet
+          name={state.me.name}
+          handle={state.me.handle}
+          onClose={() => setSheet(undefined)}
+          onSaved={(p) => {
+            setSheet(undefined);
+            setState({ kind: "signed-in", me: { ...state.me, name: p.name, handle: p.handle } });
+            setNote("profile.saved");
+          }}
+        />
+      )}
+      {sheet === "delete" && (
+        <DeleteAccountSheet
+          onClose={() => setSheet(undefined)}
+          onDeleted={() => {
+            setSheet(undefined);
+            markSignedIn(false);
+            setState({ kind: "signed-out" });
+            setNote("delete.done");
+          }}
+        />
+      )}
     </>
   );
 }

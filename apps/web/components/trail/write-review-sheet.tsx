@@ -3,6 +3,7 @@ import { type ApiReview, apiReviewSchema } from "@trailaroo/core/api";
 import { ct } from "@trailaroo/core/community-i18n";
 import { DIFFICULTY_FELT, PARKING, REVIEW_CONDITIONS, REVIEW_TAGS } from "@trailaroo/core/ratings";
 import { type FormEvent, useEffect, useRef, useState } from "react";
+import { v7 as uuidv7 } from "uuid";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
 import { outbox } from "@/lib/outbox";
@@ -73,7 +74,7 @@ export default function WriteReviewSheet({ open, onClose, slug, trailName, onPos
       if (patch.altText || patch.license || patch.pinToTrail) await box.enqueue({ method: "PATCH", path: `/v1/photos/${up.id}`, body: patch });
     }
     const payload = { rating, body: body.trim() || undefined, tags, conditions, hikedOn, difficultyFelt: felt, parking, photoIds: uploaded.map((p) => p.upload?.id).filter(Boolean) };
-    let key = "";
+    const key = uuidv7(); // known before sending, so only this write's answer counts
     const outcome = new Promise<Posted | { error: Key }>((resolve) => {
       const timer = setTimeout(() => resolve({ state: "queued" }), WAIT_MS);
       const off = box.subscribe((ev) => {
@@ -89,7 +90,7 @@ export default function WriteReviewSheet({ open, onClose, slug, trailName, onPos
         off();
       });
     });
-    key = await box.enqueue({ method: "POST", path: `/v1/trails/${slug}/reviews`, body: payload });
+    await box.enqueue({ method: "POST", path: `/v1/trails/${slug}/reviews`, body: payload, key });
     if (!navigator.onLine) {
       setBusy(false);
       reset();
