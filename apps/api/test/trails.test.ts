@@ -1,20 +1,16 @@
 import { apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
 import { trailFile, trailPhotos } from "@trailaroo/core/trails";
-import { type Database, importTrails, openDatabase, trails } from "@trailaroo/db";
-import { eq } from "drizzle-orm";
+import { type Database, eq, trails } from "@trailaroo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createApp } from "../src/app";
+import { testApi } from "./helpers";
 
 let database: Database;
-let app: ReturnType<typeof createApp>;
+let app: Awaited<ReturnType<typeof testApi>>["app"];
 const first = trailFile.trails[0];
 if (!first) throw new Error("no trails");
 
 beforeAll(async () => {
-  database = await openDatabase("pglite://memory");
-  await database.migrate();
-  await importTrails(database.db, trailFile, trailPhotos);
-  app = createApp({ db: database.db });
+  ({ app, database } = await testApi());
 }, 60_000);
 afterAll(() => database.close());
 

@@ -12,6 +12,7 @@ import {
   filterParams,
   formatDistance,
   HOME_AREA,
+  isCommunityTag,
   type LENGTHS,
   type MessageKey,
   matches,
@@ -28,11 +29,14 @@ import type { ClosuresMessages } from "@trailaroo/core/trail-i18n";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { type ComponentType, type ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import * as z from "zod/mini";
 import { DifficultyBadge } from "@/components/difficulty-badge";
 import type { Closures, ClosuresProps } from "@/components/explore/alert-badge";
 import { Icon } from "@/components/icon";
 import { LazyMap } from "@/components/lazy-map";
 import { PreviewBanner } from "@/components/preview-banner";
+import { Rating } from "@/components/rating";
+import { SaveButton } from "@/components/save-button";
 import { type BBox, useChosenLocation } from "@/lib/location";
 import { highlight } from "@/lib/map-events";
 import { addRecent } from "@/lib/recent";
@@ -54,6 +58,35 @@ const FAMILIES: { key: Family | undefined; label: MessageKey; icon: string }[] =
 ];
 const LENGTH_LABELS: Record<keyof typeof LENGTHS, MessageKey> = { short: "explore.short", mid: "explore.mid", long: "explore.long" };
 const CLIMB_LABELS: Record<keyof typeof CLIMBS, MessageKey> = { low: "explore.climbLow", mid: "explore.climbMid", high: "explore.climbHigh" };
+
+const ratingsSchema = z.array(z.object({ slug: z.string(), avg: z.nullable(z.number()), count: z.number(), tags: z.array(z.string()) }));
+
+/**
+ * Ratings and community tags change with every review, but the page is cached for 5 minutes: after load, fetch the
+ * small /v1/ratings list and lay it over the cards. Offline or on error the built values stay.
+ */
+function useFreshRatings(built: ExploreCard[]): ExploreCard[] {
+  const [fresh, setFresh] = useState<Map<string, { avg: number | null; count: number; tags: string[] }>>();
+  useEffect(() => {
+    const ctrl = new AbortController();
+    fetch("/v1/ratings", { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((body: unknown) => {
+        const parsed = ratingsSchema.safeParse(body);
+        if (parsed.success) setFresh(new Map(parsed.data.map((r) => [r.slug, r])));
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, []);
+  return useMemo(() => {
+    if (!fresh) return built;
+    return built.map((c) => {
+      const f = fresh.get(c.slug);
+      const tags = [...c.tags.filter((tag) => !isCommunityTag(tag)), ...(f?.tags ?? []).filter(isCommunityTag)];
+      return { ...c, tags, rating: f && f.avg !== null && f.count > 0 ? { avg: f.avg, count: f.count } : undefined };
+    });
+  }, [built, fresh]);
+}
 
 /** One row of single-choice chips with an "Any" chip first. */
 function ChipRow<K extends string>({ label, any, value, options, onChange, render }: {
@@ -77,7 +110,8 @@ function effectiveSort(choice: Sort | undefined, searching: boolean): Sort {
   return searching ? "relevant" : "closest";
 }
 
-export function ExploreView({ cards, closuresMessages, locale }: { cards: ExploreCard[]; closuresMessages: ClosuresMessages; locale: string }) {
+export function ExploreView({ cards: builtCards, closuresMessages, locale }: { cards: ExploreCard[]; closuresMessages: ClosuresMessages; locale: string }) {
+  const cards = useFreshRatings(builtCards);
   const [view, setView] = useState<View>("list");
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -285,7 +319,7 @@ export function ExploreView({ cards, closuresMessages, locale }: { cards: Explor
               </button>
               <label className="sort">{t("sort.label")}
                 <select name="sort" value={sort} onChange={(e) => setSortChoice(e.target.value as Sort)}>
-                  {SORTS.filter((x) => x !== "relevant" || query).map((x) => <option key={x} value={x}>{t(`sort.${x}`)}</option>)}
+                  {SORTS.filter((x) => (x !== "relevant" || query) && ((x !== "rated" && x !== "reviewed") || chips.rated)).map((x) => <option key={x} value={x}>{t(`sort.${x}`)}</option>)}
                 </select>
               </label>
             </p>
@@ -313,9 +347,10 @@ export function ExploreView({ cards, closuresMessages, locale }: { cards: Explor
                   onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && highlight(null)}
                 >
                   {c.cover}
+                  <SaveButton slug={c.slug} name={c.name} />
                   <div>
                     <h3><Link className="title-link" href={`/trails/${c.slug}`}>{c.name}</Link></h3>
-                    <p className="facts num">{c.difficulty && <DifficultyBadge level={c.difficulty} />}<span>{c.facts}</span></p>
+                    <p className="facts num">{c.difficulty && <DifficultyBadge level={c.difficulty} />}{c.rating && <Rating avg={c.rating.avg} count={c.rating.count} />}<span>{c.facts}</span></p>
                     <p className="meta num">{[c.metaBase, t("explore.away", { distance: formatDistance(distanceM(from, c.start)) })].join(" · ")}</p>
                   </div>
                   {/* Over the cover (CSS), but after the title in the DOM, so the trail's name is read first. */}

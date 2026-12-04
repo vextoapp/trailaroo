@@ -9,6 +9,7 @@ export * from "./fire";
 export * from "./format";
 export * from "./geo";
 export * from "./i18n";
+export * from "./ratings";
 export * from "./regions";
 export * from "./search";
 export * from "./steepness";

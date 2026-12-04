@@ -1,4 +1,5 @@
 import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, trailFacts, windowGrades } from "@trailaroo/core";
+import { FORMER_MEMBER } from "@trailaroo/core/api";
 import placesData from "@trailaroo/core/data/places.json";
 import { tourOrder } from "@trailaroo/core/flyover";
 import { placeFileSchema } from "@trailaroo/core/places";
@@ -6,27 +7,32 @@ import { safetyMessages, tt } from "@trailaroo/core/trail-i18n";
 import { describeTrail, nearestTown, routeInWords } from "@trailaroo/core/trail-text";
 import { cellOf } from "@trailaroo/core/weather";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DifficultyBadge } from "@/components/difficulty-badge";
 import { ElevationProfile } from "@/components/elevation-profile";
 import { Icon } from "@/components/icon";
+import { IntentLink } from "@/components/intent-link";
 import { LazyMap } from "@/components/lazy-map";
 import { NewHere } from "@/components/new-here";
 import { PhotoCarousel } from "@/components/photo-carousel";
 import { PreviewBanner } from "@/components/preview-banner";
+import { Rating } from "@/components/rating";
 import { RememberViewed } from "@/components/remember-viewed";
+import { SaveButton } from "@/components/save-button";
 import { ShareButton } from "@/components/share-button";
+import { Conditions } from "@/components/trail/conditions";
+import { HashSheets } from "@/components/trail/hash-sheets";
 import { LazySafety } from "@/components/trail/lazy-safety";
 import { LazyWeather } from "@/components/trail/lazy-weather";
 import { RelatedTrails } from "@/components/trail/related";
+import { Reviews } from "@/components/trail/reviews";
 import { Sights } from "@/components/trail/sights";
 import { SurfaceBreakdown } from "@/components/trail/surface-breakdown";
 import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { OFFICIAL } from "@/lib/alerts";
 import { OG_SIZE, SITE_URL } from "@/lib/site";
-import { getTrail, listTrails } from "@/lib/trails";
+import { getConditions, getReviews, getTrail, listTrails } from "@/lib/trails";
 
 /** Screen-reader cue for a link that opens a new tab. */
 const NewTab = () => <span className="visually-hidden"> {tt("trail.newTab")}</span>;
@@ -124,7 +130,8 @@ const dateFmt = new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month:
 export default async function TrailPage({ params }: Params) {
   const trail = await getTrail((await params).slug);
   if (!trail) notFound();
-  const { importedAt, trails } = await listTrails();
+  const [{ importedAt, trails }, reviews, reports] = await Promise.all([listTrails(), getReviews(trail.slug), getConditions(trail.slug)]);
+  const waterPoints = (trail.pois ?? []).filter((p) => p.kind === "water").map((p) => ({ osm: p.osm, name: p.name }));
   const [lon, lat] = trail.start;
   const directions = (mode: "driving" | "transit" | "walking") => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=${mode}`;
   const osmUrl = `https://www.openstreetmap.org/relation/${trail.osmId}`;
@@ -170,7 +177,7 @@ export default async function TrailPage({ params }: Params) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
       <div className="trail-top">
-        <Link href="/explore" className="btn btn-quiet"><Icon id="i-back" small />{t("trail.back")}</Link>
+        <IntentLink href="/explore" className="btn btn-quiet"><Icon id="i-back" small />{t("trail.back")}</IntentLink>
         <NewHere />
         <RememberViewed slug={trail.slug} name={trail.name} park={trail.park} />
       </div>
@@ -179,6 +186,7 @@ export default async function TrailPage({ params }: Params) {
         <h1>{trail.name}</h1>
         <div className="sub">
           {place && <span>{place}</span>}
+          {trail.rating.avg !== null && trail.rating.count > 0 && <Rating avg={trail.rating.avg} count={trail.rating.count} />}
           <span className="pill-tag num">{length}</span>
           <span>{t(trail.family === "bike" ? "trail.kindBike" : "trail.kindFoot")}</span>
         </div>
@@ -194,13 +202,17 @@ export default async function TrailPage({ params }: Params) {
             </div>
           )}
           <div className="actions fact-actions">
+            <SaveButton slug={trail.slug} name={trail.name} labelled />
             <ShareButton title={trail.name} url={url} label={tt("trail.share")} />
             <a className="btn" href="#getting-there"><Icon id="i-pin" small />{tt("trail.directionsShort")}</a>
             <a className="btn" href={`${routeUrl}.gpx`} download><Icon id="i-export" small />{tt("trail.exportGpx")}</a>
             <a className="btn" href={`${routeUrl}.kml`} download><Icon id="i-export" small />{tt("trail.exportKml")}</a>
-            <a className="btn" href={editUrl}><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
+            <a className="btn" href="#suggest-edit"><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
+            <a className="btn btn-quiet" href="#report-problem"><Icon id="i-flag" small />{tt("trail.reportProblem")}</a>
           </div>
+          <HashSheets slug={trail.slug} description={trail.descriptionBy ? (trail.description ?? "") : (trail.description ?? describeTrail(trail, nearestTown(trail.start, places)))} descriptionId={trail.descriptionId} osmEditUrl={editUrl} />
           <Safety trail={trail} />
+          <Conditions slug={trail.slug} trailName={trail.name} reports={reports} waterPoints={waterPoints} />
           <div style={{ margin: "var(--space-6) 0" }}><PreviewBanner /></div>
           <section aria-labelledby="route-h" style={{ marginBottom: "var(--space-7)" }}>
             <h2 id="route-h">{t("trail.route")}</h2>
@@ -236,10 +248,22 @@ export default async function TrailPage({ params }: Params) {
           </section>
           <section className="prose" aria-labelledby="trail-about-h" style={{ marginBottom: "var(--space-7)" }}>
             <h2 id="trail-about-h">{tt("trail.aboutTrail")}</h2>
-            <p>{describeTrail(trail, nearestTown(trail.start, places))}</p>
-            {trail.from && trail.to && <p>{t("trail.from", { from: trail.from, to: trail.to })}</p>}
-            {trail.description && <p>{trail.description}</p>}
-            <p className="byline">{tt("trail.byline")} <a href={editUrl}>{tt("trail.suggestEditOsm")}</a></p>
+            {trail.descriptionBy ? (
+              <>
+                {/* A community description replaces the one generated from map data (SPEC > AI features, used carefully). */}
+                <p style={{ whiteSpace: "pre-line" }}>{trail.description}</p>
+                <p className="byline">
+                  {tt("trail.bylineCommunity", { names: trail.descriptionBy.map((n) => (n === FORMER_MEMBER ? tt("trail.formerMember") : n)).join(", ") })} <a href="#suggest-edit">{tt("trail.suggestEdit")}</a> · <a href="#report-description">{tt("trail.reportDescription")}</a>
+                </p>
+              </>
+            ) : (
+              <>
+                <p>{describeTrail(trail, nearestTown(trail.start, places))}</p>
+                {trail.from && trail.to && <p>{t("trail.from", { from: trail.from, to: trail.to })}</p>}
+                {trail.description && <p>{trail.description}</p>}
+                <p className="byline">{tt("trail.byline")} <a href="#suggest-edit">{tt("trail.writeBetter")}</a> · <a href={editUrl}>{tt("trail.suggestEditOsm")}</a></p>
+              </>
+            )}
             <h3 id="getting-there">{tt("trail.gettingThere")}</h3>
             <p className="actions">
               <a className="btn" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{tt("trail.drive")}<NewTab /></a>
@@ -255,6 +279,7 @@ export default async function TrailPage({ params }: Params) {
             <LazyWeather cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} routeType={trail.stats?.routeType} />
             <noscript><p className="meta">{tt("weather.noscript")}</p></noscript>
           </section>
+          <Reviews slug={trail.slug} trailName={trail.name} list={reviews} />
           <RelatedTrails trail={trail} trails={trails} />
           <section aria-labelledby="about-h" style={{ marginTop: "var(--space-7)" }}>
             <h2 id="about-h">{t("trail.aboutData")}</h2>

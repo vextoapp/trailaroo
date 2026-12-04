@@ -7,17 +7,6 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="mockups.css">
 <script src="mockups.js"></script>
-<style>
-  .queue { display: grid; gap: var(--space-3); }
-  .item { display: grid; gap: var(--space-2); padding: var(--space-4); }
-  .item .why { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-  .reason { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--surface-2); font-size: var(--step--1); font-weight: 650; }
-  .quote { border-left: 3px solid var(--divider); padding-left: var(--space-3); }
-  .mod-layout { display: grid; gap: var(--space-5); }
-  @media (min-width: 1024px) { .mod-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
-  .log td, .log th { text-align: left; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--divider); font-size: var(--step--1); vertical-align: top; }
-  .log { width: 100%; border-collapse: collapse; }
-</style>
 </head>
 <body data-screen="profile">
 <a class="skip" href="#main">Skip to content</a>
@@ -33,23 +22,23 @@
   </div>
 
   <div class="mod-layout">
-    <div class="queue">
-      <article class="card item" aria-labelledby="q1">
+    <div class="mod-queue">
+      <article class="card mod-item" aria-labelledby="q1">
         <h2 id="q1" style="font-size: var(--step-0)">Review of Gibraltar Peak by @alexwalks</h2>
-        <p class="why"><span class="reason"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>New member, 1st of 3 checked</span><span class="reason">4 stars, 2 photos</span></p>
+        <p class="why"><span class="mod-reason"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>New member, 1st of 3 checked</span><span class="mod-reason">4 stars, 2 photos</span></p>
         <p class="quote">Great views from the top. Muddy on the last climb after the rain.</p>
         <div class="actions"><button type="button" class="btn btn-primary">Approve</button><button type="button" class="btn btn-danger">Remove…</button><a class="btn btn-quiet" href="trail.html">Open trail</a></div>
       </article>
-      <article class="card item" aria-labelledby="q2">
+      <article class="card mod-item" aria-labelledby="q2">
         <h2 id="q2" style="font-size: var(--step-0)">Photo on Mt Ainslie by @new_hiker_92</h2>
-        <p class="why"><span class="reason"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Automatic check: a person's face is clearly visible</span></p>
+        <p class="why"><span class="mod-reason"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Automatic check: a person's face is clearly visible</span></p>
         <img src="photos/ainslie-lookout.jpg" alt="Lookout over Canberra at dusk, with a person in the foreground" style="max-height: 200px; width: 100%; object-fit: cover; border-radius: var(--radius-s)">
         <p class="meta">Alt text: “Lookout over Canberra at dusk”</p>
         <div class="actions"><button type="button" class="btn btn-primary">Approve</button><button type="button" class="btn btn-danger">Remove…</button></div>
       </article>
-      <article class="card item" aria-labelledby="q3">
+      <article class="card mod-item" aria-labelledby="q3">
         <h2 id="q3" style="font-size: var(--step-0)">Condition report on Booroomba Rocks: Closed</h2>
-        <p class="why"><span class="reason">Reported 3 times</span><span class="reason">Still shown, marked “disputed”: safety reports never hide on reports alone</span></p>
+        <p class="why"><span class="mod-reason">Reported 3 times</span><span class="mod-reason">Still shown, marked “disputed”: safety reports never hide on reports alone</span></p>
         <p class="quote">“Track closed at the car park, sign says hazard reduction burn.”</p>
         <div class="actions"><button type="button" class="btn btn-primary">Keep and confirm</button><button type="button" class="btn">Clear it</button><button type="button" class="btn btn-danger">Remove…</button></div>
       </article>
@@ -91,7 +80,7 @@
 
   <section class="section" aria-labelledby="appeal-h">
     <h2 id="appeal-h">Appeals tab: one item</h2>
-    <article class="card item">
+    <article class="card mod-item">
       <p><strong>@trailmum</strong> appeals the removal of a review on Mt Majura</p>
       <p class="meta">Removed by Sam on 28 Nov: “Not about this trail”. You can decide this one because you didn't remove it.</p>
       <p class="quote">“It is about this trail: the Majura fire trail is the start of the walk.”</p>

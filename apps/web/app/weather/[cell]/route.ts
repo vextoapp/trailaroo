@@ -33,6 +33,7 @@ const cache = createForecastCache(process.env.OPEN_METEO_URL ?? "https://api.ope
 export async function GET(_request: Request, { params }: { params: Promise<{ cell: string }> }) {
   const { cell } = await params;
   const cells = await weatherCells();
+  // Never loaded (the API was down since this server started): say "unavailable" so the app keeps its last forecast.
   if (!cells) return Response.json({ error: "unavailable" }, { status: 503 });
   if (!cells.has(cell)) return Response.json({ error: "unknown-cell" }, { status: 404 });
   try {

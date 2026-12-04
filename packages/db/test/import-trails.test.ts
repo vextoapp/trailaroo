@@ -15,7 +15,7 @@ let database: Database;
 beforeAll(async () => {
   database = await openDatabase(process.env.TEST_DATABASE_URL ?? "pglite://memory");
   await database.migrate();
-  await database.db.execute(sql`TRUNCATE trail_versions, trails`);
+  await database.db.execute(sql`TRUNCATE trail_versions, trails CASCADE`);
 }, 60_000);
 afterAll(() => database.close());
 

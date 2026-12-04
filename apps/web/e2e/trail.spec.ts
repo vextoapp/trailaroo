@@ -70,7 +70,8 @@ test("exports and edit link", async ({ page }) => {
   await page.goto(fixtureUrl);
   await expect(page.getByRole("link", { name: "Export GPX", exact: true })).toHaveAttribute("href", `${fixtureUrl}/route.gpx`);
   await expect(page.getByRole("link", { name: "Export KML", exact: true })).toHaveAttribute("href", `${fixtureUrl}/route.kml`);
-  await expect(page.getByRole("link", { name: "Suggest an edit", exact: true })).toHaveAttribute("href", /openstreetmap\.org\/edit\?relation=1459181$/);
+  await expect(page.getByRole("link", { name: "Suggest an edit on OpenStreetMap", exact: true })).toHaveAttribute("href", /openstreetmap\.org\/edit\?relation=1459181$/);
+  await expect(page.getByRole("link", { name: "Suggest an edit", exact: true }).first()).toHaveAttribute("href", "#suggest-edit");
 });
 
 test("share copies the link when Web Share is missing", async ({ page, context }) => {
@@ -315,6 +316,7 @@ test.describe(() => {
     await context.setOffline(true);
     await context.setOffline(false);
     await expect.poll(() => served).toBe(2);
+    await page.unrouteAll({ behavior: "wait" }); // let the second answer finish before the test ends
   });
 });
 

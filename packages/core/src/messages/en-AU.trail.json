@@ -285,5 +285,10 @@
   "closures.mapKey": "Map key",
   "closures.legend": "Closed (NSW NPWS)",
   "closures.credit": "Park alerts from {npws}, © State of NSW and DCCEEW (CC BY 4.0)",
-  "closures.creditName": "NSW National Parks and Wildlife Service"
+  "closures.creditName": "NSW National Parks and Wildlife Service",
+  "trail.bylineCommunity": "Written by the community ({names}), CC BY-SA 4.0.",
+  "trail.writeBetter": "Write a better description",
+  "trail.reportProblem": "Report a problem",
+  "trail.reportDescription": "Report this description",
+  "trail.formerMember": "a former member"
 }
