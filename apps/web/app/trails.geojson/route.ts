@@ -1,10 +1,12 @@
 import { simplify } from "@trailaroo/core";
-import { trails } from "@trailaroo/core/trails";
+import { listTrails } from "@/lib/trails";
 
 export const dynamic = "force-static";
+export const revalidate = 300;
 
 /** All trail lines for the Explore map. Static, so the service worker and CDN can cache it. */
-export function GET() {
+export async function GET() {
+  const { trails } = await listTrails();
   return Response.json({
     type: "FeatureCollection",
     features: trails.map((trail) => ({

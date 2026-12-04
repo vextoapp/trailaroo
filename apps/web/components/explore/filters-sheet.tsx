@@ -1,6 +1,6 @@
 "use client";
 import type { chipsWithData } from "@trailaroo/core/client";
-import { type Filters, type MessageKey, NO_FILTERS, TIMES, t, WITHIN_KM } from "@trailaroo/core/client";
+import { type Filters, type MessageKey, MIN_RATINGS, NO_FILTERS, TIMES, t, WITHIN_KM } from "@trailaroo/core/client";
 import type { ClosuresMessages } from "@trailaroo/core/trail-i18n";
 import { type ReactNode, useId } from "react";
 import { Sheet } from "./sheet";
@@ -88,6 +88,13 @@ export default function FiltersSheet({ open, onClose, filters: f, setFilters, ch
       <Group title={closures["closures.group"]} note={closures[canHideClosed ? "closures.note" : "closures.needs"]} noteId={closuresNote}>
         <Chip on={f.hideClosed} label={closures["closures.hide"]} toggle={() => set({ hideClosed: !f.hideClosed })} disabled={!canHideClosed && !f.hideClosed} describedBy={closuresNote} />
       </Group>
+      {chips.rated && (
+        <Group title={t("filters.rating")} note={t("filters.ratingNote")}>
+          {MIN_RATINGS.map((k) => (
+            <Chip key={k} on={f.rating === k} label={t("filters.ratingAtLeast", { rating: k })} toggle={() => set({ rating: f.rating === k ? undefined : k })} />
+          ))}
+        </Group>
+      )}
       <Group title={t("filters.within", { place })}>
         {WITHIN_KM.map((k) => (
           <Chip key={k} on={f.within === k} label={t(`within.${k}` as MessageKey)} toggle={() => set({ within: f.within === k ? undefined : k })} />

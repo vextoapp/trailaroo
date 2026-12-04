@@ -1,17 +1,17 @@
 import { APP_NAME, formatClimb, formatDistance, t } from "@trailaroo/core";
-import { getTrail, getTrailPhotos, trails } from "@trailaroo/core/trails";
 import { notFound } from "next/navigation";
 import { ImageResponse } from "next/og";
 import { routePath } from "@/components/route-svg";
 import { OG_SIZE } from "@/lib/site";
 import { TILES_URL } from "@/lib/tiles";
+import { getTrail, listTrails } from "@/lib/trails";
 
 // The link preview for a trail: its first picked photo, or the drawn route on Golden hour green
 // (the same look as .cover.drawn). Built once per trail at build time, at a stable URL so the
 // Open Graph tags and the JSON-LD can share it (opengraph-image.tsx adds a changing hash).
 export const dynamic = "force-static";
-export const dynamicParams = false;
-export const generateStaticParams = () => trails.map((trail) => ({ slug: trail.slug }));
+export const revalidate = 300;
+export const generateStaticParams = async () => (await listTrails()).trails.map((trail) => ({ slug: trail.slug }));
 
 const WATTLE = "#F2B705";
 
@@ -28,9 +28,9 @@ async function photoDataUrl(file: string): Promise<string | undefined> {
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ slug: string }> }) {
-  const trail = getTrail((await params).slug);
+  const trail = await getTrail((await params).slug);
   if (!trail) notFound();
-  const picked = getTrailPhotos(trail.osmId)[0];
+  const picked = trail.photos[0];
   const photoSrc = picked && (await photoDataUrl(picked.file));
   const photo = photoSrc ? picked : undefined;
   // Credit every source the image shows: the photo, OSM (name, route, length), elevation (climb) and CAPAD (park).

@@ -8,7 +8,7 @@ export function NewHere() {
   return (
     <div className="newhere" role="note">
       <span>{t("newHere.text", { app: APP_NAME })}</span>
-      <Link href="/">{t("newHere.link")}</Link>
+      <Link href="/" prefetch={false}>{t("newHere.link")}</Link>
     </div>
   );
 }

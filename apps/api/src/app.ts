@@ -1,11 +1,35 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiErrorSchema, apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
-import type { Db } from "@trailaroo/db";
-import { sql } from "drizzle-orm";
+import { type Db, sql } from "@trailaroo/db";
 import { compress } from "hono/compress";
-import { getTrail, listTrails } from "./trails";
+import type { Auth } from "./auth/auth";
+import type { SendEmail } from "./auth/email";
+import { authRoutes } from "./auth/routes";
+import { type AppEnv, sessionMiddleware } from "./auth/session";
+import { reviewRoutes } from "./community/reviews";
+import { conditionRoutes } from "./conditions/routes";
+import { editRoutes } from "./edits/routes";
+import { listRoutes } from "./lists/routes";
+import { meRoutes } from "./me/routes";
+import type { Screener } from "./moderation/ai";
+import { moderationRoutes } from "./moderation/routes";
+import { photoRoutes } from "./photos/routes";
+import { localStore, type PhotoStore } from "./photos/storage";
+import { getTrail, listRatings, listTrails } from "./trails";
 
-export type Deps = { db: Db };
+export type Deps = {
+  db: Db;
+  auth: Auth;
+  sendEmail: SendEmail;
+  providers?: { google: boolean };
+  emailsPerNetwork?: number;
+  emailsPerAddress?: number;
+  /** Claude Haiku checks; absent when there is no API key. */
+  screener?: Screener;
+  aiCapUsd?: number;
+  /** Where photos go: R2 in production, a local folder in dev and tests. */
+  store?: PhotoStore;
+};
 
 /** Public reads are cached for 5 minutes by browsers, the CDN and the web app's revalidation. */
 const PUBLIC_CACHE = "public, max-age=300";
@@ -15,6 +39,18 @@ const trailListRoute = createRoute({
   path: "/v1/trails",
   summary: "Every published trail, with ratings and community tags",
   responses: { 200: { description: "All published trails (ODbL)", content: { "application/json": { schema: apiTrailListSchema } } } },
+});
+
+const ratingsRoute = createRoute({
+  method: "get",
+  path: "/v1/ratings",
+  summary: "Ratings and community tags of every trail that has any",
+  responses: {
+    200: {
+      description: "Trails with reviews or community tags",
+      content: { "application/json": { schema: z.array(z.object({ slug: z.string(), avg: z.number().nullable(), count: z.number().int(), tags: z.array(z.string()) })) } },
+    },
+  },
 });
 
 const trailRoute = createRoute({
@@ -28,14 +64,28 @@ const trailRoute = createRoute({
   },
 });
 
-export function createApp({ db }: Deps) {
-  const app = new OpenAPIHono({
+export function createApp({ db, auth, sendEmail, providers = { google: false }, emailsPerNetwork, emailsPerAddress, screener, aiCapUsd = 5, store = localStore() }: Deps) {
+  const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) return c.json({ error: "invalid_request" }, 400);
     },
   });
 
   app.use(compress());
+  // Anything not explicitly public is personal or a write: never cache it anywhere (a CDN, the browser, the service worker).
+  app.use(async (c, next) => {
+    await next();
+    if (!c.res.headers.has("Cache-Control")) c.res.headers.set("Cache-Control", "private, no-store");
+  });
+  app.use(sessionMiddleware(auth));
+  app.route("/", authRoutes(auth, sendEmail, providers, emailsPerNetwork, emailsPerAddress));
+  app.route("/", reviewRoutes({ db, store, screener, capUsd: aiCapUsd }));
+  app.route("/", listRoutes({ db }));
+  app.route("/", editRoutes({ db, store, screener, capUsd: aiCapUsd }));
+  app.route("/", conditionRoutes({ db, screener, capUsd: aiCapUsd }));
+  app.route("/", moderationRoutes({ db, store }));
+  app.route("/", meRoutes({ db, store }));
+  app.route("/", photoRoutes({ db, store, screener, capUsd: aiCapUsd, serveLocalFiles: store.where.startsWith("local") }));
 
   app.get("/health", async (c) => {
     const ok = await db.execute(sql`select 1`).then(
@@ -49,6 +99,11 @@ export function createApp({ db }: Deps) {
     const list = await listTrails(db); // read first: an error must not carry the public cache header
     c.header("Cache-Control", PUBLIC_CACHE);
     return c.json(list, 200);
+  });
+
+  app.openapi(ratingsRoute, async (c) => {
+    c.header("Cache-Control", "public, max-age=60");
+    return c.json(await listRatings(db), 200);
   });
 
   app.openapi(trailRoute, async (c) => {

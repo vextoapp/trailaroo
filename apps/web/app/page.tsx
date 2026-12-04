@@ -1,5 +1,4 @@
 import { APP_NAME, distanceM, formatDistance, HOME_AREA, t } from "@trailaroo/core";
-import { trails } from "@trailaroo/core/trails";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { HOME_PHOTOS } from "@/components/home-photos";
@@ -8,6 +7,7 @@ import { PhotoCredit } from "@/components/photo-credit";
 import { SeenHome } from "@/components/seen-home";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { TrailCard } from "@/components/trail-card";
+import { listTrails } from "@/lib/trails";
 
 export const metadata: Metadata = { title: { absolute: `${APP_NAME}: ${t("home.titleTag")}` } };
 
@@ -18,7 +18,10 @@ const MOODS = [
   { key: "", photo: HOME_PHOTOS.all, label: "home.moodAll" },
 ] as const;
 
-export default function Home() {
+export const revalidate = 300;
+
+export default async function Home() {
+  const { trails } = await listTrails();
   const home: [number, number] = [HOME_AREA.lon, HOME_AREA.lat];
   const near = trails.slice(0, 8);
   const [osmCreditBefore, osmCreditAfter] = t("credit.osm").split("{osm}");

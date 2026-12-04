@@ -16,6 +16,7 @@ export * from "./format";
 export * from "./geo";
 export * from "./i18n";
 export * from "./place-kinds";
+export * from "./ratings";
 export * from "./regions";
 export * from "./search";
 export * from "./steepness";

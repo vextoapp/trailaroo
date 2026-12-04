@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { isOpenPhotoLicence, photoPosition, trailPhotosSchema } from "../src/trail";
-import { getTrailPhotos } from "../src/trails";
 
 describe("isOpenPhotoLicence", () => {
   it.each(["cc-by-2.0", "cc-by-4.0", "cc-by-sa-3.0", "cc-by-sa-4.0", "cc-by-sa-2.5-au", "CC-BY-SA-3.0-AU", "cc0", "pd", " pd "])("accepts %s", (code) =>
@@ -38,10 +37,6 @@ describe("trailPhotosSchema", () => {
   it("rejects a photo without an author", () => expect(trailPhotosSchema.safeParse({ "1234": [{ ...photo, author: "" }] }).success).toBe(false));
   it("rejects a file outside photos/", () => expect(trailPhotosSchema.safeParse({ "1234": [{ ...photo, file: "https://example.com/a.jpg" }] }).success).toBe(false));
   it("rejects a key that isn't an OSM relation id", () => expect(trailPhotosSchema.safeParse({ "mt-ainslie-1234": [photo] }).success).toBe(false));
-});
-
-describe("getTrailPhotos", () => {
-  it("returns an empty list for a trail without photos", () => expect(getTrailPhotos(-1)).toEqual([]));
 });
 
 describe("photoPosition", () => {

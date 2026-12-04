@@ -8,13 +8,8 @@
 <link rel="stylesheet" href="mockups.css">
 <script src="mockups.js"></script>
 <style>
-  .profile-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-4); align-items: center; }
-  .profile-head .who { display: grid; gap: 2px; }
   .counts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-5); font-size: var(--step--1); }
   .counts strong { font-size: var(--step-0); }
-  .settings { display: grid; gap: var(--space-5); }
-  @media (min-width: 1024px) { .settings { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
-  .settings h2 { font-size: var(--step-0); color: var(--text-muted); font-weight: 650; margin-bottom: var(--space-2); }
   .settings .row > label { flex: 1; display: grid; gap: 2px; cursor: pointer; }
   fieldset { border: 0; padding: 0; margin: 0; }
   .radio-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -103,6 +98,25 @@
           <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-export"/></svg><span class="grow"><strong>Download everything</strong><span class="meta">Reviews, reports, lists and activities as JSON and GPX, photos as originals</span></span></button></li>
           <li><button type="button" class="row"><svg class="icon danger-text" aria-hidden="true"><use href="icons.svg#i-close"/></svg><span class="grow"><strong class="danger-text">Delete account</strong><span class="meta">Removes your reviews, photos, reports and lists now, and everything else within 30 days. Published trail descriptions stay under their open licence, credited to a former member. Asks you to confirm first.</span></span></button></li>
         </ul>
+      </section>
+
+      <section class="sheet-demo" aria-labelledby="edit-title">
+        <div class="sheet-head"><h2 id="edit-title">Edit profile</h2></div>
+        <form class="sheet-body" onsubmit="return false">
+          <label class="field" for="ep-name"><span>Name</span><input id="ep-name" type="text" value="Alex Chen" autocomplete="name"></label>
+          <label class="field" for="ep-handle"><span>Handle</span><input id="ep-handle" type="text" value="alexwalks" autocomplete="username" spellcheck="false"><span class="hint meta">3 to 20 lower-case letters, numbers or underscores. Your profile is at /u/alexwalks.</span></label>
+          <label class="field" for="ep-bio"><span>Bio <span class="meta">(optional)</span></span><textarea id="ep-bio">Weekend hiker, slow on the climbs, fast to the summit snacks.</textarea></label>
+          <div class="actions"><button type="button" class="btn">Cancel</button><button type="submit" class="btn btn-primary">Save profile</button></div>
+        </form>
+      </section>
+
+      <section class="sheet-demo" aria-labelledby="del-title">
+        <div class="sheet-head"><h2 id="del-title">Delete your account?</h2></div>
+        <form class="sheet-body" onsubmit="return false">
+          <p>Your reviews, photos, condition reports and lists are deleted now, and your account within 30 days. Trail descriptions you wrote that are already published stay under their open licence, credited to “a former member”.</p>
+          <p class="meta">Download your data first if you want a copy. This can't be undone.</p>
+          <div class="actions"><button type="button" class="btn">Keep my account</button><button type="submit" class="btn btn-danger">Delete my account</button></div>
+        </form>
       </section>
 
       <section aria-labelledby="help-h">

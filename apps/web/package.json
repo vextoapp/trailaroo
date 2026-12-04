@@ -6,22 +6,27 @@
     "predev": "node scripts/sync-assets.mjs",
     "dev": "next dev",
     "prebuild": "node scripts/sync-assets.mjs",
-    "build": "next build",
+    "build": "node scripts/with-api.mjs next build",
     "start": "node .next/standalone/apps/web/server.js",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
-    "postbuild": "node scripts/prepare-standalone.mjs"
+    "postbuild": "node scripts/prepare-standalone.mjs",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.29",
     "@fontsource-variable/fraunces": "5.3.0",
     "@fontsource-variable/public-sans": "5.3.0",
     "@protomaps/basemaps": "5.7.2",
     "@trailaroo/core": "workspace:*",
+    "better-auth": "1.7.29",
+    "dexie": "4.4.7",
     "maplibre-gl": "5.24.1",
     "next": "16.4.6",
     "pmtiles": "4.5.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "uuid": "14.0.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -34,9 +39,11 @@
     "@types/react": "19.3.1",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.8",
     "serwist": "9.6.0",
     "sharp": "0.35.5",
     "tailwindcss": "4.3.5",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "5.1.1"
   }
 }

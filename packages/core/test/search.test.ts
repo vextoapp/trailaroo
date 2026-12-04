@@ -62,10 +62,17 @@ describe("rank", () => {
     const words = ["mount", "creek", "falls", "lookout", "reserve", "national", "park", "track", "walk", "peak"];
     const items = Array.from({ length: 11_000 }, (_, i) => item(`${words[i % 10]} ${words[(i * 7) % 10]} ${i.toString(36)}`, 149 + (i % 100) / 100));
     rank("lokout", items, from, 3); // warm up (builds the word cache)
-    const t0 = performance.now();
-    const out = rank("lokout", items, from, 3);
+    // The fastest of 5 runs: other test files and packages share the CI machine's CPUs, so a single run can be
+    // paused for 200 ms or more by work that isn't ours. The fastest run still shows a real slowdown.
+    let best = Number.POSITIVE_INFINITY;
+    let out: ReturnType<typeof rank> = [];
+    for (let i = 0; i < 5; i++) {
+      const t0 = performance.now();
+      out = rank("lokout", items, from, 3);
+      best = Math.min(best, performance.now() - t0);
+    }
     // About 15 ms on a laptop. The limit leaves room for slow shared CI machines and still catches a 10x slowdown.
-    expect(performance.now() - t0).toBeLessThan(150);
+    expect(best).toBeLessThan(150);
     expect(out).toHaveLength(3);
   });
 });
