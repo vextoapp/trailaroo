@@ -1,4 +1,4 @@
-import { HELD_FIRST, publishesInstantly } from "@trailaroo/core/trust";
+import { canModerate, HELD_FIRST, publishesInstantly } from "@trailaroo/core/trust";
 import { aiUsage, and, type Db, eq, sql } from "@trailaroo/db";
 import type { SessionUser } from "../auth/session";
 import type { Reason, Screener, ScreenInput } from "./ai";
@@ -8,13 +8,13 @@ export type ScreenDeps = { db: Db; screener?: Screener; capUsd: number; now?: ()
 export type ScreenResult = { state: "live" | "pending"; reasons: (Reason | "new_member" | "ai_unavailable")[]; altText?: string };
 export type Author = Pick<SessionUser, "trustLevel" | "role"> & { /** Contributions a moderator approved so far. */ approved: number };
 
-const monthOf = (d: Date) => d.toISOString().slice(0, 7);
+export const monthOf = (d: Date) => d.toISOString().slice(0, 7);
 
 /** Set aside before each call, so posts screened in parallel can't spend past the cap. Corrected to the real cost after. */
 export const AI_ESTIMATE_USD = 0.002;
 
 /** Reserves the estimate for one call if it fits under this month's cap (atomically); false once the cap is reached. */
-async function reserveAi(db: Db, month: string, capUsd: number): Promise<boolean> {
+export async function reserveAi(db: Db, month: string, capUsd: number): Promise<boolean> {
   await db.insert(aiUsage).values({ month }).onConflictDoNothing();
   const reserved = await db
     .update(aiUsage)
@@ -25,7 +25,7 @@ async function reserveAi(db: Db, month: string, capUsd: number): Promise<boolean
 }
 
 /** Swaps the estimate for the real cost. A failed call keeps the estimate: it may still have been billed. */
-async function settleAi(db: Db, month: string, usd: number): Promise<void> {
+export async function settleAi(db: Db, month: string, usd: number): Promise<void> {
   if (usd <= 0) return;
   await db
     .update(aiUsage)
@@ -39,7 +39,8 @@ async function settleAi(db: Db, month: string, usd: number): Promise<void> {
  * - then Claude Haiku, while this month's spend is under the cap; it also suggests alt text for photos;
  * - anything flagged waits; an AI failure waits ("fail closed");
  * - a New member's first 3 posts wait; Members and above go live when nothing is flagged;
- * - a photo never goes live unchecked: with no AI (no key, cap spent) it waits for a person;
+ * - a photo never goes live unchecked: with no AI (no key, cap spent) it waits for a person, unless that person
+ *   is a steward or staff (they are the people who would check it);
  * - condition and water reports are safety information: a New member's go live (shown as unconfirmed) unless flagged.
  */
 export async function screenPost(deps: ScreenDeps, input: ScreenInput, author: Author): Promise<ScreenResult> {
@@ -52,7 +53,7 @@ export async function screenPost(deps: ScreenDeps, input: ScreenInput, author: A
     altText = verdict.altText;
     if (verdict.verdict === "flag") reasons.push(...verdict.reasons);
     if (verdict.verdict === "error") reasons.push("ai_unavailable");
-  } else if (input.imageWebpBase64) {
+  } else if (input.imageWebpBase64 && !canModerate(author.role)) {
     reasons.push("ai_unavailable");
   }
   const held = !publishesInstantly(author.trustLevel as 0 | 1 | 2, author.role) && author.approved < HELD_FIRST;

@@ -100,6 +100,25 @@
         </ul>
       </section>
 
+      <section class="sheet-demo" aria-labelledby="edit-title">
+        <div class="sheet-head"><h2 id="edit-title">Edit profile</h2></div>
+        <form class="sheet-body" onsubmit="return false">
+          <label class="field" for="ep-name"><span>Name</span><input id="ep-name" type="text" value="Alex Chen" autocomplete="name"></label>
+          <label class="field" for="ep-handle"><span>Handle</span><input id="ep-handle" type="text" value="alexwalks" autocomplete="username" spellcheck="false"><span class="hint meta">3 to 20 lower-case letters, numbers or underscores. Your profile is at /u/alexwalks.</span></label>
+          <label class="field" for="ep-bio"><span>Bio <span class="meta">(optional)</span></span><textarea id="ep-bio">Weekend hiker, slow on the climbs, fast to the summit snacks.</textarea></label>
+          <div class="actions"><button type="button" class="btn">Cancel</button><button type="submit" class="btn btn-primary">Save profile</button></div>
+        </form>
+      </section>
+
+      <section class="sheet-demo" aria-labelledby="del-title">
+        <div class="sheet-head"><h2 id="del-title">Delete your account?</h2></div>
+        <form class="sheet-body" onsubmit="return false">
+          <p>Your reviews, photos, condition reports and lists are deleted now, and your account within 30 days. Trail descriptions you wrote that are already published stay under their open licence, credited to “a former member”.</p>
+          <p class="meta">Download your data first if you want a copy. This can't be undone.</p>
+          <div class="actions"><button type="button" class="btn">Keep my account</button><button type="submit" class="btn btn-danger">Delete my account</button></div>
+        </form>
+      </section>
+
       <section aria-labelledby="help-h">
         <h2 id="help-h">Help</h2>
         <ul class="rows">

@@ -115,6 +115,16 @@ test("the flyover button hides while offline", async ({ page, context }) => {
   await expect(flyButton(page)).toBeVisible();
 });
 
+test("the map loads, flat, when the tile server fails after a delay", async ({ page }) => {
+  // A failure that lands after the map has gone idle; on a slow CI runner the usual instant failure can too.
+  await page.route("https://tiles.trailaroo.com/**", async (route) => {
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.abort();
+  });
+  await page.goto(fixtureUrl);
+  await expect(flyButton(page)).toBeVisible({ timeout: 15_000 });
+});
+
 test("a theme change stops the flyover", async ({ page }) => {
   await startFlyover(page);
   await page.getByRole("button", { name: /^Switch to (light|dark) theme$/ }).click();

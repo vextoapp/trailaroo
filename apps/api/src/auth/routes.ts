@@ -76,9 +76,9 @@ const providersRoute = createRoute({
   responses: { 200: { description: "Available providers", content: { "application/json": { schema: z.object({ google: z.boolean() }) } } } },
 });
 
-export function authRoutes(auth: Auth, sendEmail: SendEmail, providers: { google: boolean }, perNetwork = 10) {
+export function authRoutes(auth: Auth, sendEmail: SendEmail, providers: { google: boolean }, perNetwork = 10, perAddress = 3) {
   const app = new OpenAPIHono<AppEnv>();
-  const perEmail = limiter(3, 10 * 60_000);
+  const perEmail = limiter(perAddress, 10 * 60_000);
   const perIp = limiter(perNetwork, 10 * 60_000);
 
   app.on(["GET", "POST"], "/api/auth/*", (c) => (BLOCKED_AUTH_PATHS.has(c.req.path) ? c.json({ error: "not_found" }, 404) : auth.handler(c.req.raw)));

@@ -168,8 +168,9 @@ describe("screening", () => {
     expect((await screenPost(deps, { kind: "review", text: "Lovely" }, { ...newbie, approved: 3 })).state).toBe("live");
   });
 
-  it("never publishes a photo unchecked: with no AI it waits for a person, even from a Member", async () => {
+  it("never publishes a photo unchecked: with no AI it waits for a person, even from a Member (stewards excepted)", async () => {
     expect(await screenPost({ db: api.database.db, capUsd: 5 }, { kind: "photo", imageWebpBase64: "AA" }, member)).toMatchObject({ state: "pending", reasons: ["ai_unavailable"] });
+    expect((await screenPost({ db: api.database.db, capUsd: 5 }, { kind: "photo", imageWebpBase64: "AA" }, { ...member, role: "steward" })).state).toBe("live");
   });
 
   it("adds each call's cost to the month's spend", async () => {
