@@ -1,4 +1,5 @@
 import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, trailFacts, windowGrades } from "@trailaroo/core";
+import { FORMER_MEMBER } from "@trailaroo/core/api";
 import placesData from "@trailaroo/core/data/places.json";
 import { tourOrder } from "@trailaroo/core/flyover";
 import { placeFileSchema } from "@trailaroo/core/places";
@@ -6,11 +7,11 @@ import { safetyMessages, tt } from "@trailaroo/core/trail-i18n";
 import { describeTrail, nearestTown, routeInWords } from "@trailaroo/core/trail-text";
 import { cellOf } from "@trailaroo/core/weather";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DifficultyBadge } from "@/components/difficulty-badge";
 import { ElevationProfile } from "@/components/elevation-profile";
 import { Icon } from "@/components/icon";
+import { IntentLink } from "@/components/intent-link";
 import { LazyMap } from "@/components/lazy-map";
 import { NewHere } from "@/components/new-here";
 import { PhotoCarousel } from "@/components/photo-carousel";
@@ -176,7 +177,7 @@ export default async function TrailPage({ params }: Params) {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
       <div className="trail-top">
-        <Link href="/explore" className="btn btn-quiet"><Icon id="i-back" small />{t("trail.back")}</Link>
+        <IntentLink href="/explore" className="btn btn-quiet"><Icon id="i-back" small />{t("trail.back")}</IntentLink>
         <NewHere />
         <RememberViewed slug={trail.slug} name={trail.name} park={trail.park} />
       </div>
@@ -252,7 +253,7 @@ export default async function TrailPage({ params }: Params) {
                 {/* A community description replaces the one generated from map data (SPEC > AI features, used carefully). */}
                 <p style={{ whiteSpace: "pre-line" }}>{trail.description}</p>
                 <p className="byline">
-                  {tt("trail.bylineCommunity", { names: trail.descriptionBy.join(", ") })} <a href="#suggest-edit">{tt("trail.suggestEdit")}</a> · <a href="#report-description">{tt("trail.reportDescription")}</a>
+                  {tt("trail.bylineCommunity", { names: trail.descriptionBy.map((n) => (n === FORMER_MEMBER ? tt("trail.formerMember") : n)).join(", ") })} <a href="#suggest-edit">{tt("trail.suggestEdit")}</a> · <a href="#report-description">{tt("trail.reportDescription")}</a>
                 </p>
               </>
             ) : (
