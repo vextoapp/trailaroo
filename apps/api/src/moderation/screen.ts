@@ -8,13 +8,13 @@ export type ScreenDeps = { db: Db; screener?: Screener; capUsd: number; now?: ()
 export type ScreenResult = { state: "live" | "pending"; reasons: (Reason | "new_member" | "ai_unavailable")[]; altText?: string };
 export type Author = Pick<SessionUser, "trustLevel" | "role"> & { /** Contributions a moderator approved so far. */ approved: number };
 
-const monthOf = (d: Date) => d.toISOString().slice(0, 7);
+export const monthOf = (d: Date) => d.toISOString().slice(0, 7);
 
 /** Set aside before each call, so posts screened in parallel can't spend past the cap. Corrected to the real cost after. */
 export const AI_ESTIMATE_USD = 0.002;
 
 /** Reserves the estimate for one call if it fits under this month's cap (atomically); false once the cap is reached. */
-async function reserveAi(db: Db, month: string, capUsd: number): Promise<boolean> {
+export async function reserveAi(db: Db, month: string, capUsd: number): Promise<boolean> {
   await db.insert(aiUsage).values({ month }).onConflictDoNothing();
   const reserved = await db
     .update(aiUsage)
@@ -25,7 +25,7 @@ async function reserveAi(db: Db, month: string, capUsd: number): Promise<boolean
 }
 
 /** Swaps the estimate for the real cost. A failed call keeps the estimate: it may still have been billed. */
-async function settleAi(db: Db, month: string, usd: number): Promise<void> {
+export async function settleAi(db: Db, month: string, usd: number): Promise<void> {
   if (usd <= 0) return;
   await db
     .update(aiUsage)

@@ -39,10 +39,43 @@ export function Reviews({ slug, trailName, list }: { slug: string; trailName: st
           </ul>
         </div>
       ) : null}
+      {list.aiSummary && <AiSummary summary={list.aiSummary} />}
       <LazyReviewTools slug={slug} trailName={trailName} total={summary.count} nextCursor={list.nextCursor}>
         {list.reviews.length ? list.reviews.map((r) => <ReviewItem key={r.id} review={r} />) : <p className="meta">{ct("reviews.none")}</p>}
       </LazyReviewTools>
       <p className="meta" style={{ marginTop: "var(--space-3)" }}>{ct("reviews.licence")}</p>
+    </section>
+  );
+}
+
+const stars = (n: number) => (n === 1 ? ct("reviews.starsOne") : ct("reviews.stars", { count: n }));
+
+/** The weekly AI summary (docs/mockups/trail.html .ai-summary): every number links to the review it came from. */
+function AiSummary({ summary }: { summary: NonNullable<ApiReviewList["aiSummary"]> }) {
+  return (
+    <section className="ai-summary" aria-label={ct("reviews.ai.label")} style={{ marginTop: "var(--space-4)" }}>
+      <p>
+        {summary.sentences.map((s, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: sentences are fixed for the page and never reorder
+          <span key={i}>
+            {i > 0 && " "}
+            {s.text}
+            {s.sources.map((n) => (
+              <sup key={n}>
+                <a href={`#src-${n}`} aria-label={ct("reviews.ai.source", { n })}>{n}</a>
+              </sup>
+            ))}
+          </span>
+        ))}
+      </p>
+      <ol className="ai-sources" aria-label={ct("reviews.ai.sources")}>
+        {summary.sources.map((r, i) => (
+          <li key={r.id} id={`src-${i + 1}`}>
+            {ct("reviews.ai.quote", { excerpt: r.excerpt })} <span className="meta">{ct("reviews.ai.by", { author: r.author, stars: stars(r.rating) })}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="meta">{ct("reviews.ai.note", { count: summary.reviewCount })}</p>
     </section>
   );
 }

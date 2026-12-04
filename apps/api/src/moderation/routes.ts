@@ -82,6 +82,8 @@ type Target = {
   field?: string;
   trailId?: string;
   flags?: ("unconfirmed" | "disputed")[];
+  /** Suggestions: the author's display name, which a community description credits (as edits/routes.ts does). */
+  authorName?: string;
   reasons: string[];
   createdAt: Date;
 };
@@ -128,12 +130,12 @@ async function describe(db: Db, refs: readonly Ref[]): Promise<Map<string, Targe
   }
   if (uuids("suggestion").length) {
     const rows = await db
-      .select({ id: editSuggestions.id, state: editSuggestions.state, authorId: editSuggestions.userId, author: user.handle, trailId: trails.id, slug: trails.slug, name: trailName, text: editSuggestions.value, kind: editSuggestions.field, reasons: editSuggestions.moderationReasons, createdAt: editSuggestions.createdAt })
+      .select({ id: editSuggestions.id, state: editSuggestions.state, authorId: editSuggestions.userId, author: user.handle, authorName: user.name, trailId: trails.id, slug: trails.slug, name: trailName, text: editSuggestions.value, kind: editSuggestions.field, reasons: editSuggestions.moderationReasons, createdAt: editSuggestions.createdAt })
       .from(editSuggestions)
       .innerJoin(user, eq(user.id, editSuggestions.userId))
       .innerJoin(trails, eq(trails.id, editSuggestions.trailId))
       .where(inArray(editSuggestions.id, uuids("suggestion")));
-    for (const r of rows) put({ ref: { type: "suggestion", id: r.id }, state: r.state, authorId: r.authorId, author: r.author, trail: trailOf(r.slug, r.name), text: r.text, rating: null, kind: r.kind, field: r.kind, trailId: r.trailId, reasons: r.reasons, createdAt: r.createdAt });
+    for (const r of rows) put({ ref: { type: "suggestion", id: r.id }, state: r.state, authorId: r.authorId, author: r.author, trail: trailOf(r.slug, r.name), text: r.text, rating: null, kind: r.kind, field: r.kind, trailId: r.trailId, authorName: r.authorName, reasons: r.reasons, createdAt: r.createdAt });
   }
   if (ids("trail").length) {
     const rows = await db.select({ slug: trails.slug, name: trailName, createdAt: trails.createdAt }).from(trails).where(inArray(trails.slug, ids("trail")));
@@ -291,7 +293,7 @@ async function decide(deps: ModerationDeps, me: SessionUser, t: Target, asked: A
       if (type === "condition") await db.update(conditionReports).set({ unconfirmed: false }).where(eq(conditionReports.id, id));
       earned = t.state === "pending";
     } else if (type === "suggestion" && action === "restore") {
-      await applySuggestion(db, t, t.author ?? "", { unlessReplaced: true });
+      await applySuggestion(db, t, t.authorName ?? "", { unlessReplaced: true });
       await db.update(editSuggestions).set({ state: "accepted", decidedBy: me.id, decidedAt: sql`now()` }).where(eq(editSuggestions.id, id));
     }
     if (action === "restore") {
@@ -321,7 +323,7 @@ async function decide(deps: ModerationDeps, me: SessionUser, t: Target, asked: A
     if (type !== "suggestion") return bad("not_supported");
     if (t.state !== "pending" && t.state !== "live") return bad("already_decided", 409);
     if (action === "accept") {
-      if (t.state === "pending") await applySuggestion(db, t, t.author ?? "");
+      if (t.state === "pending") await applySuggestion(db, t, t.authorName ?? "");
       await db.update(editSuggestions).set({ state: "accepted", decidedBy: me.id, decidedAt: sql`now()` }).where(eq(editSuggestions.id, id));
       earned = true;
     } else {
@@ -430,7 +432,8 @@ export function moderationRoutes(deps: ModerationDeps) {
   });
   app.use("/v1/moderation/*", requireModerator);
   app.on("POST", "/v1/moderation/*", idempotent(db));
-  app.use("/v1/users/:id/*", requireUser, requireStaff, idempotent(db));
+  // Named paths, not /v1/users/:id/*: that would also catch public profiles at /v1/users/{handle}.
+  for (const path of ["/v1/users/:id/role", "/v1/users/:id/ban"]) app.use(path, requireUser, requireStaff, idempotent(db));
   app.use("/v1/appeals", requireUser, idempotent(db));
   app.use("/v1/appeals/:id/decide", requireModerator, idempotent(db));
   app.use("/v1/me/contributions", requireUser);

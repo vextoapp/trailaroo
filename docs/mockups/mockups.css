@@ -487,6 +487,8 @@ fieldset.field { border: 0; padding: 0; margin: 0; }
 .dist i::before { content: ""; display: block; height: 100%; width: var(--w); background: var(--diff-moderate); }
 .ai-summary { padding: var(--space-4); border-radius: var(--radius-m); background: var(--surface); display: grid; gap: var(--space-2); }
 .ai-summary sup a { font-weight: 650; text-decoration: none; padding: 0 2px; }
+.ai-sources { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-1); font-size: var(--step--1); overflow-wrap: anywhere; }
+.ai-sources li:target { background: var(--surface-2); border-radius: var(--radius-s); }
 .review { padding: var(--space-4) 0; border-top: 1px solid var(--divider); display: grid; gap: var(--space-2); }
 .review header { display: flex; gap: var(--space-3); align-items: center; }
 .stars { display: inline-flex; color: var(--diff-moderate); }

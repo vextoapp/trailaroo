@@ -37,3 +37,6 @@ export function communityTags(reviewTags: readonly (readonly string[])[], min = 
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([tag, count]) => ({ tag, count }));
 }
+
+/** Fewer live reviews than this and a trail has no AI review summary (SPEC > AI review summary). */
+export const AI_SUMMARY_MIN_REVIEWS = 10;

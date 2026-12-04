@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",
-    "build": "esbuild src/main.ts src/db-cli.ts --bundle --platform=node --format=esm --outdir=dist --external:@electric-sql/pglite --external:@electric-sql/pglite-postgis --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" && rm -rf migrations && cp -R ../../packages/db/migrations migrations",
+    "build": "esbuild src/main.ts src/db-cli.ts src/jobs.ts --bundle --platform=node --format=esm --outdir=dist --external:@electric-sql/pglite --external:@electric-sql/pglite-postgis --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" && rm -rf migrations && cp -R ../../packages/db/migrations migrations",
     "start": "node dist/main.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
