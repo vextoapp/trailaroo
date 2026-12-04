@@ -1,0 +1,27 @@
+import { serve } from "@hono/node-server";
+import { trailFile, trailPhotos } from "@trailaroo/core/trails";
+import { importTrails, openDatabase } from "@trailaroo/db";
+import { z } from "zod";
+import { createApp } from "./app";
+
+// Local dev needs no setup: an in-process PGlite database in .data/pglite. Production must name its Postgres.
+const url = process.env.DATABASE_URL || (process.env.NODE_ENV === "production" ? undefined : "pglite://.data/pglite");
+if (!url) throw new Error("DATABASE_URL is not set (see .env.example)");
+const database = await openDatabase(url);
+
+// Local PGlite: this process owns the database, so it migrates and imports itself. On Postgres the deploy does that first.
+if (url.startsWith("pglite://")) {
+  await database.migrate();
+  const r = await importTrails(database.db, trailFile, trailPhotos);
+  console.log(`trails: ${r.added} added, ${r.updated} updated, ${r.closed} closed, ${r.unchanged} unchanged`);
+}
+
+const port = z.coerce.number().int().min(1).max(65_535).default(3200).parse(process.env.PORT || undefined);
+const server = serve({ fetch: createApp({ db: database.db }).fetch, port }, () => console.log(`api listening on http://localhost:${port}`));
+const stop = () => {
+  server.close(() => void database.close().then(() => process.exit(0)));
+  // Keep-alive sockets from the web app would otherwise hold the process open until the platform kills it.
+  if ("closeIdleConnections" in server) server.closeIdleConnections();
+};
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
