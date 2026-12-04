@@ -46,6 +46,9 @@ export function createAuth({ db, env, sendEmail }: { db: Db; env: Env; sendEmail
     basePath: "/api/auth",
     secret: env.BETTER_AUTH_SECRET,
     trustedOrigins: [site.origin],
+    // Off over HTTP only (our own code still calls them through auth.api). The email senders: all sign-in email goes through
+    // /v1/auth/email and its limits. update-user: profile edits go through PATCH /v1/me, which refuses banned accounts.
+    disabledPaths: ["/email-otp/send-verification-otp", "/sign-in/magic-link", "/forget-password/email-otp", "/update-user"],
     database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification, passkey: passkeyTable } }),
     // Origin and CSRF checks stay on everywhere, tests included (Better Auth skips them under Vitest by default).
     advanced: { cookiePrefix: "ta", disableOriginCheck: false, disableCSRFCheck: false, database: { generateId: () => uuidv7() } },
