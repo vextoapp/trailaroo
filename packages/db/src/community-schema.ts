@@ -48,3 +48,23 @@ export const reviews = pgTable(
     index("reviews_search_idx").using("gin", t.search),
   ],
 );
+
+/** One sentence of an AI review summary and the reviews it draws on (by id). */
+export type SummarySentence = { text: string; sources: string[] };
+
+/**
+ * The weekly AI review summary of a trail (SPEC > AI review summary). Written by the `summaries` job only for trails
+ * with 10+ live reviews; every sentence cites the reviews it came from, checked before saving.
+ */
+export const reviewSummaries = pgTable("review_summaries", {
+  trailId: uuid("trail_id")
+    .primaryKey()
+    .references(() => trails.id),
+  sentences: jsonb("sentences").$type<SummarySentence[]>().notNull(),
+  /** How many live reviews there were when it was written ("from N reviews"). */
+  reviewCount: integer("review_count").notNull(),
+  /** The newest review it saw: the job only rewrites a summary when there's a newer one. */
+  newestReviewAt: at("newest_review_at").notNull(),
+  model: text("model").notNull(),
+  updatedAt: at("updated_at").notNull().defaultNow(),
+});

@@ -43,9 +43,16 @@ export async function livePhotosOf(db: Db, store: PhotoStore, parentType: "revie
   return out;
 }
 
-/** Hides a photo again: removes its public copies (used when its review is deleted, hidden or removed). */
+/**
+ * Hides a photo again (its review is deleted, hidden or removed). Its public copies move back to private, so a
+ * moderator can still see it and a restore can publish it again; a deleted photo's copies are removed for good.
+ */
 export async function withdrawPhoto(db: Db, store: PhotoStore, id: string, deleted = false): Promise<void> {
-  for (const w of WIDTHS) await store.remove("public", variantKey(id, w));
+  for (const w of WIDTHS) {
+    const bytes = deleted ? undefined : await store.get("public", variantKey(id, w));
+    if (bytes) await store.put("private", pendingKey(id, w), bytes, "image/webp");
+    await store.remove("public", variantKey(id, w));
+  }
   if (deleted) {
     for (const w of WIDTHS) await store.remove("private", pendingKey(id, w));
     await db.update(photos).set({ deletedAt: sql`now()` }).where(eq(photos.id, id));

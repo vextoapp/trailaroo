@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { type ApiPhoto, type ApiReview, apiErrorSchema, apiReviewListSchema, apiReviewSchema } from "@trailaroo/core/api";
-import { DIFFICULTY_FELT, PARKING, REVIEW_CONDITIONS, REVIEW_TAGS } from "@trailaroo/core/ratings";
-import { and, asc, count, type Db, desc, eq, inArray, isNull, photos, reputationEvents, reviews, sql, trails, user } from "@trailaroo/db";
+import { type ApiPhoto, type ApiReview, type ApiReviewList, apiErrorSchema, apiReviewListSchema, apiReviewSchema } from "@trailaroo/core/api";
+import { AI_SUMMARY_MIN_REVIEWS, DIFFICULTY_FELT, PARKING, REVIEW_CONDITIONS, REVIEW_TAGS } from "@trailaroo/core/ratings";
+import { and, asc, count, type Db, desc, eq, inArray, isNull, photos, reputationEvents, reviewSummaries, reviews, sql, trails, user } from "@trailaroo/db";
 import { v7 as uuidv7 } from "uuid";
 import { type AppEnv, requireUser } from "../auth/session";
 import type { Screener } from "../moderation/ai";
@@ -130,6 +130,35 @@ function orderBy(sort: z.infer<typeof listQuery>["sort"]) {
   }
 }
 
+/** Characters of a cited review shown under the summary. */
+const EXCERPT = 140;
+
+/** The trail's AI summary as the page shows it, or null when it has too few reviews or cites one that's gone. */
+async function aiSummaryOf(db: Db, trailId: string, liveCount: number): Promise<ApiReviewList["aiSummary"]> {
+  if (liveCount < AI_SUMMARY_MIN_REVIEWS) return null;
+  const [s] = await db.select().from(reviewSummaries).where(eq(reviewSummaries.trailId, trailId));
+  if (!s) return null;
+  const ids = [...new Set(s.sentences.flatMap((x) => x.sources))];
+  const cited = await db
+    .select({ id: reviews.id, rating: reviews.rating, body: reviews.body, author: user.handle })
+    .from(reviews)
+    .innerJoin(user, eq(user.id, reviews.userId))
+    .where(and(liveReview(trailId), inArray(reviews.id, ids)));
+  // A cited review that was removed or deleted: the summary may repeat what it said, so it's not shown.
+  if (cited.length !== ids.length) return null;
+  const byId = new Map(cited.map((r) => [r.id, r]));
+  const clip = (t: string) => (t.length > EXCERPT ? `${t.slice(0, EXCERPT - 1).trimEnd()}…` : t);
+  return {
+    sentences: s.sentences.map((x) => ({ text: x.text, sources: x.sources.map((id) => ids.indexOf(id) + 1) })),
+    sources: ids.map((id) => {
+      const r = byId.get(id);
+      return { id, author: r?.author ?? "", rating: r?.rating ?? 0, excerpt: clip((r?.body ?? "").trim()) };
+    }),
+    reviewCount: s.reviewCount,
+    updatedAt: s.updatedAt.toISOString(),
+  };
+}
+
 async function trailIdOf(db: Db, slug: string): Promise<string | undefined> {
   const [t] = await db.select({ id: trails.id }).from(trails).where(and(eq(trails.slug, slug), eq(trails.status, "published")));
   return t?.id;
@@ -180,6 +209,8 @@ export function reviewRoutes({ db, store, screener, capUsd }: CommunityDeps) {
         reviews: rows.slice(0, PAGE).map((r) => toReview(r, false, shown.get(r.id))),
         nextCursor: rows.length > PAGE ? cursor + PAGE : null,
         mine: mine.map((r) => toReview(r, true, shown.get(r.id))),
+        // Only the first, unfiltered page shows the summary.
+        aiSummary: cursor === 0 && !q && !stars && !withPhotos ? await aiSummaryOf(db, trailId, total) : null,
       },
       200,
     );

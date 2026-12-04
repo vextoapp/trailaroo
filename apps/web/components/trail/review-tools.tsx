@@ -10,6 +10,7 @@ import type { Posted } from "./write-review-sheet";
 
 const WriteReviewSheet = dynamic(() => import("./write-review-sheet"), { ssr: false });
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
+const ReportSheet = dynamic(() => import("./report-sheet"), { ssr: false });
 
 export type ReviewToolsProps = { slug: string; trailName: string; total: number; nextCursor: number | null; initial: ReactNode };
 type Sort = "newest" | "highest" | "lowest";
@@ -57,6 +58,15 @@ export default function ReviewTools({ slug, trailName, total, nextCursor, initia
   const [mine, setMine] = useState<ApiReview[]>([]);
   const [posted, setPosted] = useState<Posted[]>([]);
   const [sheet, setSheet] = useState<"write" | "sign-in">();
+  const [reporting, setReporting] = useState<string>();
+  const reportButton = (r: ApiReview) => (
+    <p className="actions">
+      <button type="button" className="btn btn-quiet" aria-label={ct("report.reviewLabel", { name: r.author.name })} onClick={() => (isSignedIn() ? setReporting(r.id) : setSheet("sign-in"))}>
+        <Icon id="i-flag" small />
+        {ct("report.button")}
+      </button>
+    </p>
+  );
 
   const load = useCallback(
     async (x: Query, cursor: number) => {
@@ -179,10 +189,10 @@ export default function ReviewTools({ slug, trailName, total, nextCursor, initia
         )}
       </div>
 
-      {results ? results.reviews.map((r) => <ReviewItem key={r.id} review={r} />) : (
+      {results ? results.reviews.map((r) => <ReviewItem key={r.id} review={r} actions={reportButton(r)} />) : (
         <>
-          {base ? (base.total === 0 ? <p className="meta">{ct("reviews.none")}</p> : base.reviews.map((r) => <ReviewItem key={r.id} review={r} />)) : initial}
-          {more.reviews.map((r) => <ReviewItem key={r.id} review={r} />)}
+          {base ? (base.total === 0 ? <p className="meta">{ct("reviews.none")}</p> : base.reviews.map((r) => <ReviewItem key={r.id} review={r} actions={reportButton(r)} />)) : initial}
+          {more.reviews.map((r) => <ReviewItem key={r.id} review={r} actions={reportButton(r)} />)}
         </>
       )}
       {next !== null && (
@@ -204,6 +214,7 @@ export default function ReviewTools({ slug, trailName, total, nextCursor, initia
           if (p.state === "live") void refresh(); // it's in the list now
         }}
       />
+      {reporting && <ReportSheet target={{ type: "review", id: reporting }} onClose={() => setReporting(undefined)} />}
       <SignInSheet open={sheet === "sign-in"} reason="review" onClose={() => setSheet(undefined)} onSignedIn={() => setTimeout(() => setSheet("write"), 0)} />
     </>
   );

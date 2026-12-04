@@ -11,6 +11,7 @@ import type { WaterPoint } from "./conditions";
 
 const ReportSheet = dynamic(() => import("./report-condition-sheet"), { ssr: false });
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
+const ReportItemSheet = dynamic(() => import("./report-sheet"), { ssr: false });
 
 export type ConditionToolsProps = { slug: string; trailName: string; waterPoints: WaterPoint[]; initial: ReactNode };
 type Key = Parameters<typeof ct>[0];
@@ -20,6 +21,7 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
   const [reports, setReports] = useState<ApiCondition[]>();
   const [sheet, setSheet] = useState<"report" | "sign-in">();
   const [notes, setNotes] = useState<Record<string, Key>>({});
+  const [reporting, setReporting] = useState<string>();
   const [now, setNow] = useState(() => Date.now());
   const focusAfterVote = useRef<string>(undefined);
   // After a vote the buttons give way to a short status line: move focus there, so keyboard users aren't dropped.
@@ -88,6 +90,12 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
                       <>
                         {!r.mine && <button type="button" className="btn" onClick={() => vote(r.id, "still")}>{ct("cond.still")}</button>}
                         <button type="button" className="btn btn-quiet" onClick={() => vote(r.id, "gone")}>{ct("cond.gone")}</button>
+                        {!r.mine && (
+                          <button type="button" className="btn btn-quiet" aria-label={ct("report.conditionLabel")} onClick={() => (isSignedIn() ? setReporting(r.id) : setSheet("sign-in"))}>
+                            <Icon id="i-flag" small />
+                            {ct("report.button")}
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -111,6 +119,7 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
           }}
         />
       )}
+      {reporting && <ReportItemSheet target={{ type: "condition", id: reporting }} onClose={() => setReporting(undefined)} />}
       {sheet === "sign-in" && <SignInSheet open reason="report" onClose={() => setSheet(undefined)} onSignedIn={() => setTimeout(() => setSheet("report"), 0)} />}
     </>
   );

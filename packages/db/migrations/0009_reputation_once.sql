@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "reputation_events_once" ON "reputation_events" USING btree ("user_id","kind","ref");

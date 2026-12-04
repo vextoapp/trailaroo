@@ -27,7 +27,7 @@ export function Stars({ rating }: { rating: number }) {
 }
 
 /** One review (docs/mockups/trail.html `.review`). Shared by the server-rendered list and the client tools. */
-export function ReviewItem({ review, status }: { review: ApiReview; status?: ReactNode }) {
+export function ReviewItem({ review, status, actions }: { review: ApiReview; status?: ReactNode; actions?: ReactNode }) {
   const meta = [ct("reviews.hiked", { date: dateFmt.format(new Date(`${review.hikedOn}T00:00:00Z`)) }), review.difficultyFelt && ct("reviews.felt", { level: ct(`felt.${review.difficultyFelt}` as Key).toLowerCase() })]
     .filter(Boolean)
     .join(" · ");
@@ -74,6 +74,7 @@ export function ReviewItem({ review, status }: { review: ApiReview; status?: Rea
           ))}
         </p>
       )}
+      {actions}
     </article>
   );
 }

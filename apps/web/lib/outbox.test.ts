@@ -4,18 +4,20 @@ import { backoffMs, createOutbox, MAX_AGE_MS, MAX_SERVER_ERRORS, type OutboxEven
 
 type Call = { path: string; key: string | null };
 /** A fake API: answers each request with the next status in `script` (or throws for "offline"), then stays offline. */
-function fakeApi(script: (number | "offline")[]) {
+type Step = number | "offline" | { status: number; error: string };
+function fakeApi(script: Step[]) {
   const calls: Call[] = [];
   const fetch = (async (path: string, init?: RequestInit) => {
     calls.push({ path, key: new Headers(init?.headers).get("Idempotency-Key") });
     const next = script.shift() ?? "offline";
     if (next === "offline") throw new TypeError("Failed to fetch");
+    if (typeof next === "object") return new Response(JSON.stringify({ error: next.error }), { status: next.status });
     return new Response(JSON.stringify(next < 300 ? { id: calls.length } : { error: `code_${next}` }), { status: next });
   }) as typeof globalThis.fetch;
   return { fetch, calls };
 }
 let n = 0;
-const make = (script: (number | "offline")[], now = () => Date.now()) => {
+const make = (script: Step[], now = () => Date.now()) => {
   const api = fakeApi(script);
   const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch: api.fetch, now, name: `t${n++}`, autoFlush: false });
   const events: OutboxEvent[] = [];
@@ -82,6 +84,18 @@ describe("outbox", () => {
     void box.flush();
     await running;
     expect(api.calls.map((c) => c.key)).toEqual([a, b]);
+  });
+
+  it("retries a 409 only while the same write is still running; other 409s are final", async () => {
+    const { box, events } = make([{ status: 409, error: "in_progress" }, { status: 409, error: "already_decided" }, 201]);
+    const a = await box.enqueue({ method: "POST", path: "/v1/a" });
+    await settle(box);
+    expect((await box.entries())[0]).toMatchObject({ key: a, state: "queued", attempts: 1 });
+    await box.flush();
+    expect(events).toContainEqual({ type: "failed", key: a, status: 409, error: "already_decided" });
+    const b = await box.enqueue({ method: "POST", path: "/v1/b" });
+    await settle(box);
+    expect(events).toContainEqual(expect.objectContaining({ type: "sent", key: b }));
   });
 
   it("backs off 5 s, doubling, up to 5 minutes", () => {

@@ -1,6 +1,6 @@
 // Server only: trails come from the API (Postgres), revalidated every 5 minutes (SPEC > M3 Community).
 import { distanceM, HOME_AREA, type Position } from "@trailaroo/core";
-import { type ApiCondition, type ApiReviewList, type ApiTrail, apiConditionListSchema, apiReviewListSchema, apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
+import { type ApiCondition, type ApiProfile, type ApiReviewList, type ApiTrail, apiConditionListSchema, apiProfileSchema, apiReviewListSchema, apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
 
 export type { ApiTrail } from "@trailaroo/core/api";
 
@@ -34,13 +34,21 @@ export type { ApiReview as Review, ApiReviewList as ReviewList } from "@trailaro
 
 /** The first page of a trail's live reviews, for the server-rendered trail page. Empty if the API can't be read. */
 export async function getReviews(slug: string): Promise<ApiReviewList> {
-  const empty: ApiReviewList = { summary: { avg: null, count: 0, distribution: {} }, reviews: [], nextCursor: null, mine: [] };
+  const empty: ApiReviewList = { summary: { avg: null, count: 0, distribution: {} }, reviews: [], nextCursor: null, mine: [], aiSummary: null };
   try {
     const res = await fetch(`${apiUrl()}/v1/trails/${encodeURIComponent(slug)}/reviews`, { next: { revalidate: REVALIDATE_S, tags: [`reviews:${slug}`] } });
     return res.ok ? apiReviewListSchema.parse(await res.json()) : empty;
   } catch {
     return empty;
   }
+}
+
+/** A public profile, or undefined when there's no such person (or they've left). Never cached. */
+export async function getProfile(handle: string): Promise<ApiProfile | undefined> {
+  const res = await fetch(`${apiUrl()}/v1/users/${encodeURIComponent(handle)}`, { cache: "no-store" });
+  if (res.status === 404) return undefined;
+  if (!res.ok) throw new Error(`API /v1/users/${handle} answered ${res.status}`);
+  return apiProfileSchema.parse(await res.json());
 }
 
 /** A trail's current community reports, for the server-rendered page; empty if the API can't be read. */
