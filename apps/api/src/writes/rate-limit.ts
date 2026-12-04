@@ -4,10 +4,10 @@ import { createMiddleware } from "hono/factory";
 import { v7 as uuidv7 } from "uuid";
 import type { AppEnv } from "../auth/session";
 
-export type WriteKind = "review" | "photo" | "report" | "list" | "edit" | "condition";
+export type WriteKind = "review" | "photo" | "report" | "list" | "edit" | "condition" | "vote";
 
 /** Writes per hour by kind. New accounts get half (SPEC: "rate limits and new-account limits"). */
-export const PER_HOUR: Record<WriteKind, number> = { review: 10, photo: 20, report: 20, list: 60, edit: 10, condition: 20 };
+export const PER_HOUR: Record<WriteKind, number> = { review: 10, photo: 20, report: 20, list: 60, edit: 10, condition: 20, vote: 60 };
 
 /** Refuses a write past the hourly limit with 429 and Retry-After; counts it otherwise. Put after `idempotent`, so replays don't count. */
 export const rateLimit = (db: Db, kind: WriteKind) =>
