@@ -20,7 +20,10 @@ export const envSchema = z
     EMAIL_LIMIT_PER_NETWORK: z.coerce.number().int().positive().default(10),
     /** Sign-in emails allowed per address every 10 minutes. e2e raises it: its staff accounts sign in many times. */
     EMAIL_LIMIT_PER_ADDRESS: z.coerce.number().int().positive().default(3),
-    /** Claude Haiku checks new posts and suggests alt text (SPEC > Decisions > AI checks). Empty: no AI, new members' posts wait. */
+    /** AI that checks new posts and suggests alt text (SPEC > Decisions > AI checks): Cloudflare Workers AI, or Claude with
+     * ANTHROPIC_API_KEY (not both). None: no AI, new members' posts and all photos wait for a moderator. */
+    CLOUDFLARE_AI_TOKEN: z.string().optional(),
+    CLOUDFLARE_ACCOUNT_ID: z.string().optional(),
     ANTHROPIC_API_KEY: z.string().optional(),
     /** Hard monthly cap on AI spend, in US dollars. */
     AI_MONTHLY_CAP_USD: z.coerce.number().nonnegative().default(5),
