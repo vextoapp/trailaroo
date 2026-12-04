@@ -40,6 +40,11 @@ test("save a trail to Favourites and a new list, then find both under Saved", as
 test("a save made offline is kept and sent when back online", async ({ page, context }) => {
   await signInByEmail(page, newEmail("offline-save"));
   await page.goto(`/trails/${ACT_SLUG}`);
+  // The save sheet loads on the first tap: offline, only the service worker's copy can answer.
+  // A worker that activates while this page loads can miss claiming it; a reload always comes under its control.
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await context.setOffline(true);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved on this phone")).toBeVisible();
