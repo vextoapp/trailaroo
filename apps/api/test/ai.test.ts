@@ -70,7 +70,8 @@ describe("cloudflareScreener", () => {
     const screen = (reply: () => unknown) => cloudflareScreener(fakeCloudflare(reply).cf)({ kind: "review", text: "x" });
     expect(await screen(() => 400)).toEqual({ verdict: "error", reasons: [], costUsd: 0 });
     expect((await screen(() => ({ choices: [{ message: { content: "not json" } }] }))).verdict).toBe("error");
-    expect((await screen(() => answer({ verdict: "maybe", reasons: [], altText: "" }))).verdict).toBe("error");
+    // A rejected answer was still billed: its real cost goes to the cap, not just the reservation.
+    expect(await screen(() => answer({ verdict: "maybe", reasons: [], altText: "" }))).toEqual({ verdict: "error", reasons: [], costUsd: 1000 * 0.27e-6 + 200 * 0.85e-6 });
     expect((await screen(() => ({ choices: [] }))).verdict).toBe("error");
     // Llama repeats reasons; more than 3 means it ran away, so a person checks it.
     expect((await screen(() => answer({ verdict: "flag", reasons: ["spam", "spam"], altText: "" }))).reasons).toEqual(["spam"]);

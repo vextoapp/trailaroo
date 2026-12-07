@@ -80,10 +80,10 @@ const chatReplySchema = z.object({
 
 /**
  * One chat call on Workers AI's OpenAI-compatible endpoint with a JSON-schema answer, parsed with `schema`.
- * Throws on any failure (HTTP error, timeout, JSON mode not met, an answer that doesn't fit `schema`); `costUsd` is
- * whatever was spent before that.
+ * Throws when nothing was answered (HTTP error, timeout, JSON mode not met). An answer that isn't JSON or doesn't fit
+ * `schema` gives `value: undefined` with its real cost, so the monthly cap counts what was spent.
  */
-export async function cloudflareChat<T>(cf: CloudflareAi, system: string, user: ChatContent, schema: z.ZodType<T>, name: string): Promise<{ value: T; costUsd: number }> {
+export async function cloudflareChat<T>(cf: CloudflareAi, system: string, user: ChatContent, schema: z.ZodType<T>, name: string): Promise<{ value?: T; costUsd: number }> {
   const res = await (cf.fetch ?? fetch)(`https://api.cloudflare.com/client/v4/accounts/${cf.accountId}/ai/v1/chat/completions`, {
     method: "POST",
     headers: { Authorization: `Bearer ${cf.token}`, "Content-Type": "application/json" },
@@ -101,8 +101,12 @@ export async function cloudflareChat<T>(cf: CloudflareAi, system: string, user: 
   if (!res.ok) throw new Error(`Workers AI HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const reply = chatReplySchema.parse(await res.json());
   const costUsd = reply.usage ? reply.usage.prompt_tokens * CF_PRICE.input + reply.usage.completion_tokens * CF_PRICE.output : 0;
-  const value = schema.parse(JSON.parse(reply.choices[0]?.message.content ?? ""));
-  return { value, costUsd };
+  try {
+    return { value: schema.parse(JSON.parse(reply.choices[0]?.message.content ?? "")), costUsd };
+  } catch (error) {
+    console.error(`Workers AI answer rejected: ${error instanceof Error ? error.message.slice(0, 200) : String(error)}`);
+    return { costUsd };
+  }
 }
 
 /** Llama lists reasons without end unless the schema caps them (seen live: 15 repeated reasons, then a timeout on a photo). */
@@ -126,6 +130,7 @@ export function cloudflareScreener(cf: CloudflareAi): Screener {
     });
     try {
       const { value, costUsd } = await cloudflareChat(cf, CF_SYSTEM, content, cfVerdictSchema, "verdict");
+      if (!value) return { verdict: "error", reasons: [], costUsd };
       return { verdict: value.verdict, reasons: [...new Set(value.reasons)], altText: value.altText.trim() || undefined, costUsd };
     } catch (error) {
       console.error(`ai screen failed: ${error instanceof Error ? error.message : String(error)}`);

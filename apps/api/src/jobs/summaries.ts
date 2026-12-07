@@ -69,8 +69,8 @@ const cfOutputSchema = outputSchema.extend({ sentences: outputSchema.shape.sente
 export function cloudflareSummariser(cf: CloudflareAi): Summariser {
   return async (input) => {
     try {
-      const { value, costUsd } = await cloudflareChat(cf, SYSTEM, reviewsText(input), cfOutputSchema, "summary");
-      return { output: value, costUsd, model: CLOUDFLARE_MODEL };
+      const { value: output, costUsd } = await cloudflareChat(cf, SYSTEM, reviewsText(input), cfOutputSchema, "summary");
+      return { output, costUsd, model: CLOUDFLARE_MODEL };
     } catch (error) {
       console.error(`ai summary failed: ${error instanceof Error ? error.message : String(error)}`);
       return { costUsd: 0, model: CLOUDFLARE_MODEL };
