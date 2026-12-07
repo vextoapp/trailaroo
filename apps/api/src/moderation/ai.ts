@@ -89,7 +89,7 @@ export async function cloudflareChat<T>(cf: CloudflareAi, system: string, user: 
     headers: { Authorization: `Bearer ${cf.token}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: CLOUDFLARE_MODEL,
-      max_tokens: 1024,
+      max_tokens: 512,
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },
@@ -105,6 +105,16 @@ export async function cloudflareChat<T>(cf: CloudflareAi, system: string, user: 
   return { value, costUsd };
 }
 
+/** Llama lists reasons without end unless the schema caps them (seen live: 15 repeated reasons, then a timeout on a photo). */
+const cfVerdictSchema = verdictSchema.extend({ reasons: z.array(z.enum(REASONS)).max(3) });
+/** Llama picks reasons by their order in the list unless each is spelled out (seen live: a fire-ban post as "sexual"). */
+const CF_SYSTEM = `${SYSTEM}
+
+When you flag, give only the reasons that apply (usually one): spam = advertising or spam; abuse = insults or harassment;
+hate = hate speech; sexual = sexual content; violence = graphic violence; private_info = someone's private details;
+off_topic = not about a trail or the outdoors; unsafe_advice = advice that could get someone hurt, such as ignoring a
+closure or a fire ban; person_identifiable = a close, identifiable face in a photo. When the verdict is ok, reasons is empty.`;
+
 /** A screener backed by Llama 4 Scout on Cloudflare Workers AI. Same prompt, reasons and fail-closed rule as Claude's. */
 export function cloudflareScreener(cf: CloudflareAi): Screener {
   return async (input) => {
@@ -115,8 +125,8 @@ export function cloudflareScreener(cf: CloudflareAi): Screener {
       text: postText(input),
     });
     try {
-      const { value, costUsd } = await cloudflareChat(cf, SYSTEM, content, verdictSchema, "verdict");
-      return { verdict: value.verdict, reasons: value.reasons, altText: value.altText.trim() || undefined, costUsd };
+      const { value, costUsd } = await cloudflareChat(cf, CF_SYSTEM, content, cfVerdictSchema, "verdict");
+      return { verdict: value.verdict, reasons: [...new Set(value.reasons)], altText: value.altText.trim() || undefined, costUsd };
     } catch (error) {
       console.error(`ai screen failed: ${error instanceof Error ? error.message : String(error)}`);
       return { verdict: "error", reasons: [], costUsd: 0 };

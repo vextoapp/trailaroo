@@ -72,6 +72,9 @@ describe("cloudflareScreener", () => {
     expect((await screen(() => ({ choices: [{ message: { content: "not json" } }] }))).verdict).toBe("error");
     expect((await screen(() => answer({ verdict: "maybe", reasons: [], altText: "" }))).verdict).toBe("error");
     expect((await screen(() => ({ choices: [] }))).verdict).toBe("error");
+    // Llama repeats reasons; more than 3 means it ran away, so a person checks it.
+    expect((await screen(() => answer({ verdict: "flag", reasons: ["spam", "spam"], altText: "" }))).reasons).toEqual(["spam"]);
+    expect((await screen(() => answer({ verdict: "flag", reasons: ["spam", "abuse", "hate", "sexual"], altText: "" }))).verdict).toBe("error");
     const offline = cloudflareScreener({ accountId: "a", token: "t", fetch: (async () => Promise.reject(new Error("timeout"))) as typeof fetch });
     expect((await offline({ kind: "review", text: "x" })).verdict).toBe("error");
   });

@@ -62,11 +62,14 @@ export function claudeSummariser(client: Pick<Anthropic, "messages">): Summarise
   };
 }
 
+/** Llama wrote 5 sentences when asked for 2 or 3 (seen live), so for it the schema caps them as checkCitations does. */
+const cfOutputSchema = outputSchema.extend({ sentences: outputSchema.shape.sentences.max(3) });
+
 /** A summariser backed by Llama 4 Scout on Cloudflare Workers AI: same prompt, and the same citation check after. */
 export function cloudflareSummariser(cf: CloudflareAi): Summariser {
   return async (input) => {
     try {
-      const { value, costUsd } = await cloudflareChat(cf, SYSTEM, reviewsText(input), outputSchema, "summary");
+      const { value, costUsd } = await cloudflareChat(cf, SYSTEM, reviewsText(input), cfOutputSchema, "summary");
       return { output: value, costUsd, model: CLOUDFLARE_MODEL };
     } catch (error) {
       console.error(`ai summary failed: ${error instanceof Error ? error.message : String(error)}`);
