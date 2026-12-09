@@ -31,7 +31,7 @@ const shortError = (err: unknown) => (err instanceof Error ? err.message : Strin
 async function collect(id: FeedId, deps: RunDeps): Promise<Fetched> {
   const { text, lastModified } = await deps.fetchFeed(FEED_URLS[id], { timeoutMs: TIMEOUT_MS[id] });
   if (id === "npws") return { parkAlerts: alertsFileSchema.shape.parkAlerts.parse(parseNpws(JSON.parse(text), undefined, deps.onUnknownType)) };
-  const { issuedAt, fire } = id === "rfs" ? parseRfs(text, lastModified) : parseEsa(text);
+  const { issuedAt, fire } = id === "rfs" ? parseRfs(text, lastModified) : parseEsa(text, deps.now());
   return { issuedAt, fire: alertsFileSchema.shape.fire.parse(fire) };
 }
 

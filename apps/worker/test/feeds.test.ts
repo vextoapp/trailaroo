@@ -53,7 +53,7 @@ describe("parseRfs", () => {
 });
 
 describe("parseEsa", () => {
-  const r = parseEsa(esaXml);
+  const r = parseEsa(esaXml, new Date("2026-11-29T19:50:00Z"));
   it("gives the one ACT district", () => {
     expect(r.issuedAt).toBe("2026-11-29T19:46:20.000Z");
     expect(r.fire).toEqual([
@@ -70,11 +70,26 @@ describe("parseEsa", () => {
   it("validates against the alerts file schema", () => {
     expect(alertsFileSchema.safeParse(wrap({ fire: r.fire })).success).toBe(true);
   });
-  it("rejects html", () => expect(() => parseEsa(HTML)).toThrow());
-  it("fails without a lastBuildDate", () => expect(() => parseEsa(esaXml.replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, ""))).toThrow(/lastBuildDate/));
+  it("rejects html", () => expect(() => parseEsa(HTML, new Date())).toThrow());
+  it("fails without a lastBuildDate", () => expect(() => parseEsa(esaXml.replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, ""), new Date())).toThrow(/lastBuildDate/));
   it("fails on an unreadable lastBuildDate", () =>
-    expect(() => parseEsa(esaXml.replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, "<lastBuildDate>soon</lastBuildDate>"))).toThrow(/lastBuildDate/));
-  it("rejects a feed with no ACT district", () => expect(() => parseEsa(esaXml.replace("<Name>ACT</Name>", "<Name>Other</Name>"))).toThrow(/ACT/));
+    expect(() => parseEsa(esaXml.replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, "<lastBuildDate>soon</lastBuildDate>"), new Date())).toThrow(/lastBuildDate/));
+  describe("lastBuildDate on a 12-hour clock with no am/pm", () => {
+    const at = (built: string, now: string) =>
+      parseEsa(esaXml.replace(/<lastBuildDate>[^<]*<\/lastBuildDate>/, `<lastBuildDate>${built}</lastBuildDate>`), new Date(now));
+    it("reads a late-evening time as pm", () =>
+      expect(at("Tue, 02 Dec 2026 11:54:25 +1100", "2026-12-02T12:58:00Z").issuedAt).toBe("2026-12-02T12:54:25.000Z"));
+    it("reads 12 just after midnight as 00", () => {
+      const r = at("Wed, 03 Dec 2026 12:05:00 +1100", "2026-12-02T13:09:00Z");
+      expect(r.issuedAt).toBe("2026-12-02T13:05:00.000Z");
+      expect(r.fire[0]?.days[0]?.date).toBe("2026-12-03");
+    });
+    it("reads a morning time as am", () =>
+      expect(at("Wed, 03 Dec 2026 9:10:02 +1100", "2026-12-02T22:12:00Z").issuedAt).toBe("2026-12-02T22:10:02.000Z"));
+    it("reads 12 at midday as noon", () =>
+      expect(at("Wed, 03 Dec 2026 12:05:00 +1100", "2026-12-03T01:09:00Z").issuedAt).toBe("2026-12-03T01:05:00.000Z"));
+  });
+  it("rejects a feed with no ACT district", () => expect(() => parseEsa(esaXml.replace("<Name>ACT</Name>", "<Name>Other</Name>"), new Date())).toThrow(/ACT/));
 });
 
 describe("parseNpws", () => {
