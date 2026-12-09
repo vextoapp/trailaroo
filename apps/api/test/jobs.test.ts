@@ -108,6 +108,15 @@ describe("AI review summaries", () => {
     expect(await read()).toMatchObject({ reviewCount: 10 });
   });
 
+  it("records which model wrote the summary", async () => {
+    const t = await trailId(15);
+    await seedReviews(t, 10, 200);
+    const summariser: Summariser = async () => ({ output: good(), costUsd: 0, model: "@cf/test-model" });
+    await runSummaries({ db: db(), summariser, capUsd: 5 });
+    const [row] = await db().select({ model: reviewSummaries.model }).from(reviewSummaries).where(eq(reviewSummaries.trailId, t));
+    expect(row?.model).toBe("@cf/test-model");
+  });
+
   it("checks citations: 1–3 sentences, each with a source it was given", () => {
     const ids = ["a", "b"];
     expect(checkCitations({ sentences: [{ text: "Ok.", sources: [2, 2, 1] }] }, ids)).toEqual([{ text: "Ok.", sources: ["b", "a"] }]);
