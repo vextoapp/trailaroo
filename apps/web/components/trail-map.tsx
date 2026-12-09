@@ -706,7 +706,8 @@ function PhotoCard({ ref, photo, at, total, labels, onStep, onClose }: {
 
 /** Plain, Steepness or Surface, over the map's top-left corner, with a text legend for the coloured modes. */
 function ColourSwitch({ labels, colour, onChange, water }: { labels: MapColourLabels; colour: RouteColour; onChange: (c: RouteColour) => void; water: Water }) {
-  const reported = new Set([...water.values()].map((w) => w.status));
+  // Each line links to a report of its kind, so the jump the map's tap gives is there for keyboards too.
+  const reported = new Map([...water.values()].map((w) => [w.status, w.reportId]));
   const legend = colour === "steepness" ? Object.entries(STEEPNESS_COLOUR).map(([k, v]) => [labels.steepness[k as Steepness], v])
     : colour === "surface" ? Object.entries(SURFACE_COLOUR).map(([k, v]) => [labels.surface[k as SurfaceKind], v])
     : [];
@@ -727,8 +728,10 @@ function ColourSwitch({ labels, colour, onChange, water }: { labels: MapColourLa
       )}
       {reported.size > 0 && (
         <ul className="legend map-legend" aria-label={labels.water.key}>
-          {reported.has("dry") && <li><WaterKey status="dry" />{labels.water.dry}</li>}
-          {reported.has("water") && <li><WaterKey status="water" />{labels.water.water}</li>}
+          {(["dry", "water"] as const).map((k) => {
+            const id = reported.get(k);
+            return id && <li key={k}><a href={`#report-${id}`}><WaterKey status={k} />{k === "dry" ? labels.water.dry : labels.water.water}</a></li>;
+          })}
         </ul>
       )}
     </div>

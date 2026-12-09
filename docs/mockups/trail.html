@@ -476,7 +476,8 @@
         </ul>
         <!-- Water key, only when a water point has a live hiker report; under the route keys. -->
         <ul class="legend map-legend" aria-label="Water reports on the map">
-          <li><svg width="16" height="16" viewBox="0 0 44 44" aria-hidden="true"><circle class="poi water-dry" cx="22" cy="22" r="16"/><circle class="water-badge-dry" cx="32" cy="12" r="10"/><path class="water-badge-mark" d="M28 8l8 8M36 8l-8 8"/></svg>No water, reported by a hiker</li>
+          <!-- Each line links to a report of its kind in Conditions (the map's tap, for keyboards). -->
+          <li><a href="#report-water"><svg width="16" height="16" viewBox="0 0 44 44" aria-hidden="true"><circle class="poi water-dry" cx="22" cy="22" r="16"/><circle class="water-badge-dry" cx="32" cy="12" r="10"/><path class="water-badge-mark" d="M28 8l8 8M36 8l-8 8"/></svg>No water, reported by a hiker</a></li>
           <li><svg width="16" height="16" viewBox="0 0 44 44" aria-hidden="true"><circle class="poi" cx="22" cy="22" r="16"/><circle class="water-badge-ok" cx="32" cy="12" r="10"/><path class="water-badge-mark" d="M27.5 12.5l3 3 6-6"/></svg>Water, reported by a hiker</li>
         </ul>
       </div>

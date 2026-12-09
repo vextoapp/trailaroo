@@ -443,6 +443,8 @@ body[data-q="typed"] .q-empty, body:not([data-q="typed"]) .q-typed { display: no
 .water-badge-dry { fill: var(--danger); stroke: var(--surface); stroke-width: 2; }
 .water-badge-ok { fill: var(--ok); stroke: var(--surface); stroke-width: 2; }
 .water-badge-mark { fill: none; stroke: var(--surface); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.map-legend a { display: inline-flex; align-items: center; gap: 6px; color: inherit; text-underline-offset: 2px; }
+.map-legend a:hover { color: var(--accent); }
 
 /* ---------- M3 community: forms, star input, sheets shown open on a page ---------- */
 .sheet-demo { width: 100%; max-width: 560px; background: var(--surface); border-radius: var(--radius-l); overflow: hidden; box-shadow: 0 8px 28px rgb(0 0 0 / 0.22); }
