@@ -443,7 +443,8 @@
         <circle class="pin-start" cx="110" cy="520" r="14"/>
         <g class="poi-icon"><circle class="poi" cx="70" cy="560" r="16"/><use href="icons.svg#i-parking" x="60" y="550" width="20" height="20"/></g>
         <g class="poi-icon"><circle class="poi" cx="150" cy="560" r="16"/><use href="icons.svg#i-toilet" x="140" y="550" width="20" height="20"/></g>
-        <g class="poi-icon"><circle class="poi" cx="330" cy="470" r="16"/><use href="icons.svg#i-water" x="320" y="460" width="20" height="20"/></g>
+        <!-- Water tank at 1.1 km with a live "tank empty" report: danger ring and a crossed badge; tapping it opens the report in Conditions. -->
+        <a href="#report-water"><g class="poi-icon"><circle class="poi water-dry" cx="330" cy="470" r="16"/><use href="icons.svg#i-water" x="320" y="460" width="20" height="20"/><circle class="water-badge-dry" cx="344" cy="456" r="8"/><path class="water-badge-mark" d="M340 452l8 8M348 452l-8 8"/></g></a>
         <g class="poi-icon"><circle class="poi" cx="640" cy="180" r="16"/><use href="icons.svg#i-view" x="630" y="170" width="20" height="20"/></g>
         <g class="poi-icon"><circle class="poi" cx="470" cy="300" r="16"/><use href="icons.svg#i-camera" x="460" y="290" width="20" height="20"/></g>
         <circle id="scrub-dot" class="scrub-dot" cx="110" cy="520" r="10" hidden/>
@@ -472,6 +473,11 @@
           <li><i style="background: var(--fam-technical)"></i>Gravel</li>
           <li><i style="background: var(--fam-foot)"></i>Dirt</li>
           <li><i style="background: var(--text-muted)"></i>Unknown</li>
+        </ul>
+        <!-- Water key, only when a water point has a live hiker report; under the route keys. -->
+        <ul class="legend map-legend" aria-label="Water reports on the map">
+          <li><svg width="16" height="16" viewBox="0 0 44 44" aria-hidden="true"><circle class="poi water-dry" cx="22" cy="22" r="16"/><circle class="water-badge-dry" cx="32" cy="12" r="10"/><path class="water-badge-mark" d="M28 8l8 8M36 8l-8 8"/></svg>No water, reported by a hiker</li>
+          <li><svg width="16" height="16" viewBox="0 0 44 44" aria-hidden="true"><circle class="poi" cx="22" cy="22" r="16"/><circle class="water-badge-ok" cx="32" cy="12" r="10"/><path class="water-badge-mark" d="M27.5 12.5l3 3 6-6"/></svg>Water, reported by a hiker</li>
         </ul>
       </div>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps, Mapterhorn</p>
@@ -657,6 +663,12 @@
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-users"/></svg>
           <div><span class="condition">Closed</span> at the Mount Franklin Road gate, “sign says hazard reduction burn”. <span class="unconfirmed">Unconfirmed</span></div>
           <p class="src">Community report, not official. Reported 2 h ago by a hiker. Shows until a trusted member or a steward confirms or clears it.</p>
+          <div class="actions"><button type="button" class="btn">Still there</button><button type="button" class="btn btn-quiet">Gone now</button></div>
+        </div>
+        <div class="notice community" data-severity="warning" id="report-water">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-water"/></svg>
+          <div><strong>Water at the water tank (1.1 km): Tank empty</strong> · “bring 2 litres each” <span class="unconfirmed">Unconfirmed</span></div>
+          <p class="src">Reported 1 day ago by a hiker. Expires 16 Dec. Marked on the map.</p>
           <div class="actions"><button type="button" class="btn">Still there</button><button type="button" class="btn btn-quiet">Gone now</button></div>
         </div>
         <div class="notice community" data-severity="warning">
