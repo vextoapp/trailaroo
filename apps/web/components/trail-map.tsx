@@ -1,7 +1,9 @@
 "use client";
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import type { Poi, SurfaceKind } from "@trailaroo/core";
+import type { ApiCondition } from "@trailaroo/core/api";
 import { ACTIVE_REGION, formatDistance, type Position, type Steepness, t } from "@trailaroo/core/client";
+import { type WaterStatus, waterStatus } from "@trailaroo/core/community-conditions";
 import type { FeatureCollection } from "geojson";
 import maplibregl, { type ExpressionSpecification, type LayerSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -9,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { Protocol } from "pmtiles";
 import { type MouseEvent, type Ref, useEffect, useRef, useState } from "react";
 import type { BBox } from "@/lib/location";
-import { HIGHLIGHT_EVENT } from "@/lib/map-events";
+import { CONDITIONS_EVENT, HIGHLIGHT_EVENT } from "@/lib/map-events";
 import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
 import { SCRUB_EVENT } from "./elevation-profile";
@@ -87,7 +89,11 @@ type OneTrail = {
   /** In route order (page.tsx), for the photo tour. */
   photos: (Photo & { at: Position })[];
   colour: { steepness: Run<Steepness>[]; surface: Run<SurfaceKind>[] };
+  /** The page's copy of the hiker reports; the Conditions list shares fresher ones (CONDITIONS_EVENT). */
+  conditions: ApiCondition[];
 };
+/** Each water point's live hiker report, by OSM id (waterStatus). */
+type Water = Map<string, WaterStatus>;
 /** Flyover and photo tour labels, from the trail page's server catalogue like MapColourLabels. */
 export type TourLabels = {
   flyover: string; photoTour: string; play: string; pause: string; stop: string; progress: string; routeInWords: string; still: string;
@@ -98,7 +104,10 @@ type FlyoverCode = typeof import("./trail/flyover");
 /** The trail map's fit padding: the colour switch is top left. */
 const ONE_PADDING = { top: 76, right: 40, bottom: 40, left: 40 };
 /** Labels from the trail page's server catalogue, so it stays out of this chunk. */
-export type MapColourLabels = { group: string; modes: Record<RouteColour, string>; steepness: Record<Steepness, string>; surface: Record<SurfaceKind, string> };
+export type MapColourLabels = {
+  group: string; modes: Record<RouteColour, string>; steepness: Record<Steepness, string>; surface: Record<SurfaceKind, string>;
+  water: { key: string; dry: string; water: string };
+};
 
 const STEEPNESS_COLOUR: Record<Steepness, string> = { flat: "--grade-flat", moderate: "--grade-moderate", steep: "--grade-steep", "very-steep": "--grade-very-steep" };
 const POI_COLOUR: Record<Poi["kind"], string> = { water: "--fam-water", toilets: "--fam-bike", parking: "--fam-snow", shelter: "--fam-vehicle", viewpoint: "--fam-technical" };
@@ -109,9 +118,13 @@ const runsFC = <K extends string>(runs: Run<K>[]): FeatureCollection => ({
   type: "FeatureCollection",
   features: runs.map((r) => ({ type: "Feature", properties: { kind: r.kind }, geometry: { type: "LineString", coordinates: r.line } })),
 });
-const pointsFC = (points: { at: Position; kind?: string }[]): FeatureCollection => ({
+/** Points of interest; a water point with a live hiker report carries it as `water` ("dry" or "water") and `report`. */
+const poisFC = (pois: Poi[], water: Water): FeatureCollection => ({
   type: "FeatureCollection",
-  features: points.map((p) => ({ type: "Feature", properties: { kind: p.kind ?? "" }, geometry: { type: "Point", coordinates: p.at } })),
+  features: pois.map((p) => {
+    const w = p.kind === "water" ? water.get(p.osm) : undefined;
+    return { type: "Feature", properties: { kind: p.kind, water: w?.status ?? "", report: w?.reportId ?? "" }, geometry: { type: "Point", coordinates: p.at } };
+  }),
 });
 /** A `match` on the feature's kind; MapLibre's types can't follow a spread of label/output pairs. */
 const matchKind = (pairs: [string, string][], fallback: string) =>
@@ -134,9 +147,11 @@ function showColour(map: maplibregl.Map, colour: RouteColour): void {
  */
 const ROUTE_ARROW = "route-arrow";
 const CLOSED_CROSS = "closed-cross";
+const WATER_TICK = "water-tick";
 const STROKES: Record<string, [number, number][][]> = {
   [ROUTE_ARROW]: [[[11, 7], [21, 16], [11, 25]]],
   [CLOSED_CROSS]: [[[10, 10], [22, 22]], [[22, 10], [10, 22]]],
+  [WATER_TICK]: [[[8, 17], [13, 22], [24, 10]]],
 };
 function addStrokeIcon(map: maplibregl.Map, id: string): void {
   const size = 32;
@@ -156,10 +171,10 @@ function addStrokeIcon(map: maplibregl.Map, id: string): void {
   map.addImage(id, g.getImageData(0, 0, size, size), { sdf: true, pixelRatio: 2 });
 }
 
-function oneSources(one: OneTrail): StyleSpecification["sources"] {
+function oneSources(one: OneTrail, water: Water): StyleSpecification["sources"] {
   return {
     start: { type: "geojson", data: pointFC(one.start) },
-    pois: { type: "geojson", data: pointsFC(one.pois) },
+    pois: { type: "geojson", data: poisFC(one.pois, water) },
     // Each photo's index, so the photo tour can light up the one it shows.
     photos: { type: "geojson", data: { type: "FeatureCollection", features: one.photos.map((p, i) => ({ type: "Feature", properties: { i }, geometry: { type: "Point", coordinates: p.at } })) } },
     "colour-steepness": { type: "geojson", data: runsFC(one.colour.steepness) },
@@ -168,6 +183,7 @@ function oneSources(one: OneTrail): StyleSpecification["sources"] {
 }
 
 const photoAt = (i: number | null): ExpressionSpecification => ["==", ["get", "i"], i ?? -1];
+const HAS_WATER_REPORT: ExpressionSpecification = ["!=", ["get", "water"], ""];
 
 function oneLayers(colour: RouteColour): LayerSpecification[] {
   const width: ExpressionSpecification = ["interpolate", ["linear"], ["zoom"], 9, 2, 15, 5];
@@ -178,8 +194,12 @@ function oneLayers(colour: RouteColour): LayerSpecification[] {
     // Direction of travel: ROUTE_ARROW points right, which on a line is the way the line runs.
     { id: "trail-arrows", type: "symbol", source: "trails", layout: { "symbol-placement": "line", "symbol-spacing": 120, "icon-image": ROUTE_ARROW, "icon-size": 1.25, "icon-rotation-alignment": "map", "icon-allow-overlap": true }, paint: { "icon-color": cssVar("--map-route-casing") } },
     { id: "trail-start", type: "circle", source: "start", paint: { "circle-radius": 8, "circle-color": cssVar("--route"), "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF" } },
-    { id: "trail-pois", type: "circle", source: "pois", paint: { "circle-radius": ["match", ["get", "kind"], iconKinds, 12, 7], "circle-color": byKind(POI_COLOUR), "circle-stroke-width": 2, "circle-stroke-color": cssVar("--map-route-casing") } },
+    // A water point a hiker reported dry gets a danger ring (docs/mockups/trail.html).
+    { id: "trail-pois", type: "circle", source: "pois", paint: { "circle-radius": ["match", ["get", "kind"], iconKinds, 12, 7], "circle-color": byKind(POI_COLOUR), "circle-stroke-width": ["match", ["get", "water"], "dry", 4, 2], "circle-stroke-color": ["match", ["get", "water"], "dry", cssVar("--danger"), cssVar("--map-route-casing")] } },
     { id: "trail-poi-icons", type: "symbol", source: "pois", filter: ["in", ["get", "kind"], ["literal", iconKinds]], layout: { "icon-image": matchKind(Object.entries(POI_ICON), ""), "icon-allow-overlap": true } },
+    // And a badge at its top right: a cross on danger for no water, a tick on ok for water.
+    { id: "trail-water-badge", type: "circle", source: "pois", filter: HAS_WATER_REPORT, paint: { "circle-radius": 7, "circle-translate": [10, -10], "circle-color": ["match", ["get", "water"], "dry", cssVar("--danger"), cssVar("--ok")], "circle-stroke-width": 2, "circle-stroke-color": cssVar("--surface") } },
+    { id: "trail-water-mark", type: "symbol", source: "pois", filter: HAS_WATER_REPORT, layout: { "icon-image": ["match", ["get", "water"], "dry", CLOSED_CROSS, WATER_TICK], "icon-size": 0.4, "icon-allow-overlap": true }, paint: { "icon-translate": [10, -10], "icon-color": cssVar("--surface") } },
     { id: "trail-photos", type: "circle", source: "photos", paint: { "circle-radius": 7, "circle-color": cssVar("--wattle"), "circle-stroke-width": 2, "circle-stroke-color": cssVar("--map-route-casing") } },
     // The photo the tour shows (filter set in TrailMap; none until it starts).
     { id: "trail-photo-hl", type: "circle", source: "photos", filter: photoAt(null), paint: { "circle-radius": 10, "circle-color": cssVar("--wattle"), "circle-stroke-width": 4, "circle-stroke-color": cssVar("--focus") } },
@@ -188,7 +208,7 @@ function oneLayers(colour: RouteColour): LayerSpecification[] {
 
 const CLOSED_PIN: ExpressionSpecification = ["all", ["!", ["has", "point_count"]], ["get", "closed"]];
 
-function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, explore?: ExploreState, one?: { trail: OneTrail; colour: RouteColour }): StyleSpecification {
+function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, explore?: ExploreState, one?: { trail: OneTrail; colour: RouteColour; water: Water }): StyleSpecification {
   const theme = themeNow();
   // Protomaps' light and dark flavours, with land and water from the Golden hour tokens.
   const flavor = { ...namedFlavor(theme), earth: cssVar("--map-land"), water: cssVar("--map-water") };
@@ -227,7 +247,7 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
         starts: { type: "geojson", data: startsFC(explore.trails), cluster: true, clusterMaxZoom: CLUSTER_MAX_ZOOM, clusterRadius: 50 },
         hl: { type: "geojson", data: pointFC(explore.trails.find((x) => x.slug === explore.hl)?.start) },
       }),
-      ...(one && oneSources(one.trail)),
+      ...(one && oneSources(one.trail, one.water)),
     },
     layers: [
       ...layers("basemap", flavor).filter((l) => l.type !== "symbol"),
@@ -260,6 +280,11 @@ export default function TrailMap(props: Props) {
   const [colour, setColour] = useState<RouteColour>("plain");
   const colourNow = useRef(colour);
   colourNow.current = colour;
+  // Trail page: what hikers last reported at each water point, from the page's copy until the Conditions list shares
+  // a fresh one. Expiry is checked here, in the browser, so a cached page never shows a report past its time.
+  const [water, setWater] = useState<Water>(() => (props.mode === "one" ? waterStatus(props.conditions, Date.now()) : new Map()));
+  const waterNow = useRef(water);
+  waterNow.current = water;
   // Latest Explore props, read by map callbacks and the theme rebuild without re-creating the map.
   const explore = useRef<ExploreState>({ trails: props.mode === "all" ? props.trails : [], hl: null });
   const latest = useRef(props);
@@ -329,7 +354,7 @@ export default function TrailMap(props: Props) {
     const data: string | FeatureCollection = all
       ? "/trails.geojson"
       : { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: props.lines } }] };
-    const one = () => (props.mode === "one" ? { trail: props, colour: colourNow.current } : undefined);
+    const one = () => (props.mode === "one" ? { trail: props, colour: colourNow.current, water: waterNow.current } : undefined);
     const map = new maplibregl.Map({
       container: node,
       style: buildStyle(data, EMPTY, all ? explore.current : undefined, one()),
@@ -376,6 +401,15 @@ export default function TrailMap(props: Props) {
       map.triggerRepaint();
     });
 
+    if (!all) {
+      // A water point with a hiker's report opens that report in Conditions, where it's in words.
+      map.on("click", "trail-pois", (e) => {
+        const report = e.features?.find((f) => f.properties?.report)?.properties?.report;
+        if (typeof report === "string") location.hash = `report-${report}`;
+      });
+      map.on("mouseenter", "trail-water-badge", () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", "trail-water-badge", () => { map.getCanvas().style.cursor = ""; });
+    }
     if (all) {
       node.dataset.trailCount = String(explore.current.trails.length);
       node.dataset.closedCount = closedCount(explore.current.trails);
@@ -430,8 +464,11 @@ export default function TrailMap(props: Props) {
       explore.current = { ...explore.current, hl: (e as CustomEvent<string | null>).detail };
       showHighlight(map, node, explore.current);
     };
+    // The Conditions list shares each fresh copy of the reports.
+    const onConditions = (e: Event) => setWater(waterStatus((e as CustomEvent<ApiCondition[]>).detail, Date.now()));
     window.addEventListener(SCRUB_EVENT, onScrub);
     if (all) window.addEventListener(HIGHLIGHT_EVENT, onHighlight);
+    else window.addEventListener(CONDITIONS_EVENT, onConditions);
     const onTheme = () => {
       endFly(); // the new style has no terrain; stop cleanly first
       endTour();
@@ -445,6 +482,7 @@ export default function TrailMap(props: Props) {
       window.removeEventListener("themechange", onTheme);
       window.removeEventListener(SCRUB_EVENT, onScrub);
       window.removeEventListener(HIGHLIGHT_EVENT, onHighlight);
+      window.removeEventListener(CONDITIONS_EVENT, onConditions);
       resize.disconnect();
       listeners.abort();
       map.remove();
@@ -454,6 +492,13 @@ export default function TrailMap(props: Props) {
       setReady(false);
     };
   }, [offline]);
+
+  // Trail page: mark water points with what hikers reported.
+  useEffect(() => {
+    const p = latest.current;
+    if (p.mode !== "one") return;
+    mapRef.current?.getSource<maplibregl.GeoJSONSource>("pois")?.setData(poisFC(p.pois, water));
+  }, [water]);
 
   // Trail page: colour the route by the chosen mode.
   useEffect(() => {
@@ -567,9 +612,9 @@ export default function TrailMap(props: Props) {
         className="map-canvas"
         aria-label={props.label}
         tabIndex={-1}
-        {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-arrows": "on", "data-tour": fly?.mode ?? (tourAt === null ? "off" : "tour") })}
+        {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-water": [...water].map(([osm, w]) => `${osm}:${w.status}`).join(), "data-arrows": "on", "data-tour": fly?.mode ?? (tourAt === null ? "off" : "tour") })}
       />
-      {props.mode === "one" && !offline && !active && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} />}
+      {props.mode === "one" && !offline && !active && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} water={water} />}
       {props.mode === "one" && ready && !offline && online && !active && (canFly || canTour) && (
         <div className="map-modes">
           {canFly && <button ref={flyButton} type="button" className="btn" onClick={startFly}>{props.tourLabels.flyover}</button>}
@@ -659,7 +704,8 @@ function PhotoCard({ ref, photo, at, total, labels, onStep, onClose }: {
 }
 
 /** Plain, Steepness or Surface, over the map's top-left corner, with a text legend for the coloured modes. */
-function ColourSwitch({ labels, colour, onChange }: { labels: MapColourLabels; colour: RouteColour; onChange: (c: RouteColour) => void }) {
+function ColourSwitch({ labels, colour, onChange, water }: { labels: MapColourLabels; colour: RouteColour; onChange: (c: RouteColour) => void; water: Water }) {
+  const reported = new Set([...water.values()].map((w) => w.status));
   const legend = colour === "steepness" ? Object.entries(STEEPNESS_COLOUR).map(([k, v]) => [labels.steepness[k as Steepness], v])
     : colour === "surface" ? Object.entries(SURFACE_COLOUR).map(([k, v]) => [labels.surface[k as SurfaceKind], v])
     : [];
@@ -678,6 +724,24 @@ function ColourSwitch({ labels, colour, onChange }: { labels: MapColourLabels; c
           {legend.map(([label, token]) => <li key={label}><i style={{ background: `var(${token})` }} />{label}</li>)}
         </ul>
       )}
+      {reported.size > 0 && (
+        <ul className="legend map-legend" aria-label={labels.water.key}>
+          {reported.has("dry") && <li><WaterKey status="dry" />{labels.water.dry}</li>}
+          {reported.has("water") && <li><WaterKey status="water" />{labels.water.water}</li>}
+        </ul>
+      )}
     </div>
+  );
+}
+
+/** A water point with a hiker's report, as drawn on the map (docs/mockups/trail.html). */
+function WaterKey({ status }: { status: WaterStatus["status"] }) {
+  const dry = status === "dry";
+  return (
+    <svg width="16" height="16" viewBox="0 0 44 44" aria-hidden="true">
+      <circle cx="22" cy="22" r="16" fill="var(--surface)" stroke={dry ? "var(--danger)" : "var(--text-muted)"} strokeWidth={dry ? 4 : 2} />
+      <circle cx="32" cy="12" r="10" fill={dry ? "var(--danger)" : "var(--ok)"} stroke="var(--surface)" strokeWidth="2" />
+      <path d={dry ? "M28 8l8 8M36 8l-8 8" : "M27.5 12.5l3 3 6-6"} fill="none" stroke="var(--surface)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

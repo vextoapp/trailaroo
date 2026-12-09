@@ -1,5 +1,6 @@
 import { DEFAULT_LOCALE, formatClimb, formatDistance, formatDuration, HOME_AREA, maxGradePct, runsOnLines, type Steepness, type SurfaceKind, steepRuns, type Trail, t, trailFacts, windowGrades } from "@trailaroo/core";
 import { FORMER_MEMBER } from "@trailaroo/core/api";
+import { ct } from "@trailaroo/core/community-i18n";
 import placesData from "@trailaroo/core/data/places.json";
 import { tourOrder } from "@trailaroo/core/flyover";
 import { placeFileSchema } from "@trailaroo/core/places";
@@ -71,6 +72,7 @@ const mapColourLabels = {
   modes: { plain: tt("trail.colour.plain"), steepness: tt("trail.colour.steepness"), surface: tt("trail.colour.surface") },
   steepness: labelsFor(STEEPNESS, (k) => tt(`trail.grade.${k}`)),
   surface: labelsFor(SURFACES, (k) => tt(`trail.surface.${k}`)),
+  water: { key: ct("cond.mapKey"), dry: ct("cond.mapDry"), water: ct("cond.mapWater") },
 };
 
 /** Labels for the map's 3D flyover and photo tour, passed as props for the same reason. */
@@ -220,7 +222,7 @@ export default async function TrailPage({ params }: Params) {
               <div className="map trail-map">
                 <LazyMap
                   mode="one" label={t("trail.mapLabel", { name: trail.name })} lines={trail.lines} bbox={trail.bbox}
-                  start={trail.start} pois={trail.pois ?? []} photos={tourPhotos} colour={colour} labels={mapColourLabels}
+                  start={trail.start} pois={trail.pois ?? []} photos={tourPhotos} colour={colour} labels={mapColourLabels} conditions={reports}
                   lengthM={trail.lengthM} tourLabels={tourLabels}
                 />
               </div>

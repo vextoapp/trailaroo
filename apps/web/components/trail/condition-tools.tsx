@@ -1,12 +1,14 @@
 "use client";
 import { type ApiCondition, apiConditionListSchema } from "@trailaroo/core/api";
+import { isExpired } from "@trailaroo/core/community-conditions";
 import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
+import { shareConditions } from "@/lib/map-events";
 import { sendAndWait } from "@/lib/send";
 import { isSignedIn } from "@/lib/signed-in";
-import { ConditionItem, isExpired } from "./condition-item";
+import { ConditionItem } from "./condition-item";
 import type { WaterPoint } from "./conditions";
 
 const ReportSheet = dynamic(() => import("./report-condition-sheet"), { ssr: false });
@@ -38,6 +40,7 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
     const parsed = apiConditionListSchema.safeParse(await res.json());
     if (parsed.success) {
       setReports(parsed.data);
+      shareConditions(parsed.data);
       setNow(Date.now());
     }
   }, [slug]);
