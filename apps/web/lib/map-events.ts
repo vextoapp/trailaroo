@@ -17,3 +17,8 @@ export const shareConditions = (slug: string, reports: ApiCondition[]) => {
 
 /** The last copy shared for this trail, for a map that loads after the list did. */
 export const sharedConditions = (slug: string) => (lastShared?.slug === slug ? lastShared.reports : undefined);
+
+/** The list is gone (the page left): a later visit starts from that page's own, fresher copy. */
+export const forgetConditions = () => {
+  lastShared = undefined;
+};

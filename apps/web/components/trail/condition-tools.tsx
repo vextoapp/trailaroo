@@ -5,7 +5,7 @@ import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
-import { shareConditions } from "@/lib/map-events";
+import { forgetConditions, shareConditions } from "@/lib/map-events";
 import { sendAndWait } from "@/lib/send";
 import { isSignedIn } from "@/lib/signed-in";
 import { ConditionItem } from "./condition-item";
@@ -44,6 +44,7 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
       setNow(Date.now());
     }
   }, [slug]);
+  useEffect(() => forgetConditions, []);
   useEffect(() => {
     void refresh();
     if (location.hash === "#report-conditions") {

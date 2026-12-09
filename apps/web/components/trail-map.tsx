@@ -9,7 +9,7 @@ import maplibregl, { type ExpressionSpecification, type LayerSpecification, type
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useRouter } from "next/navigation";
 import { Protocol } from "pmtiles";
-import { type MouseEvent, type Ref, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import type { BBox } from "@/lib/location";
 import { CONDITIONS_EVENT, HIGHLIGHT_EVENT, sharedConditions } from "@/lib/map-events";
 import { SURFACE_COLOUR } from "@/lib/surface-colours";
@@ -283,7 +283,9 @@ export default function TrailMap(props: Props) {
   colourNow.current = colour;
   // Trail page: what hikers last reported at each water point, from the page's copy until the Conditions list shares
   // a fresh one. Expiry is checked here, in the browser, so a cached page never shows a report past its time.
-  const [water, setWater] = useState<Water>(() => (props.mode === "one" ? waterStatus(sharedConditions(props.slug) ?? props.conditions, Date.now()) : new Map()));
+  const [conditions, setConditions] = useState<ApiCondition[]>(() => (props.mode === "one" ? (sharedConditions(props.slug) ?? props.conditions) : []));
+  const [now, setNow] = useState(Date.now);
+  const water = useMemo(() => waterStatus(conditions, now), [conditions, now]);
   const waterNow = useRef(water);
   waterNow.current = water;
   // Latest Explore props, read by map callbacks and the theme rebuild without re-creating the map.
@@ -392,6 +394,9 @@ export default function TrailMap(props: Props) {
     map.on("load", () => {
       // The list may have changed while the style loaded (also after reconnecting): draw what it shows now.
       if (all) explore.current = showTrails(map, node, explore.current);
+      // So may the water reports.
+      const p = latest.current;
+      if (p.mode === "one") map.getSource<maplibregl.GeoJSONSource>("pois")?.setData(poisFC(p.pois, waterNow.current));
       setReady(true);
     });
     map.on("error", (e) => {
@@ -403,13 +408,18 @@ export default function TrailMap(props: Props) {
     });
 
     if (!all) {
-      // A water point with a hiker's report opens that report in Conditions, where it's in words.
-      map.on("click", "trail-pois", (e) => {
-        const report = e.features?.find((f) => f.properties?.report)?.properties?.report;
-        if (typeof report === "string") location.hash = `report-${report}`;
-      });
-      map.on("mouseenter", "trail-water-badge", () => { map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", "trail-water-badge", () => { map.getCanvas().style.cursor = ""; });
+      // A water point with a hiker's report opens that report in Conditions, where it's in words: from the point or its badge.
+      const reportAt = (e: maplibregl.MapLayerMouseEvent) => e.features?.find((f) => f.properties?.report)?.properties?.report;
+      for (const layer of ["trail-pois", "trail-water-badge"]) {
+        map.on("click", layer, (e) => {
+          const report = reportAt(e);
+          if (typeof report !== "string") return;
+          location.hash = `report-${report}`;
+          document.getElementById(`report-${report}`)?.scrollIntoView(); // also when the hash is already this one
+        });
+        map.on("mousemove", layer, (e) => { map.getCanvas().style.cursor = reportAt(e) ? "pointer" : ""; });
+        map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
+      }
     }
     if (all) {
       node.dataset.trailCount = String(explore.current.trails.length);
@@ -466,7 +476,10 @@ export default function TrailMap(props: Props) {
       showHighlight(map, node, explore.current);
     };
     // The Conditions list shares each fresh copy of the reports.
-    const onConditions = (e: Event) => setWater(waterStatus((e as CustomEvent<ApiCondition[]>).detail, Date.now()));
+    const onConditions = (e: Event) => {
+      setConditions((e as CustomEvent<ApiCondition[]>).detail);
+      setNow(Date.now());
+    };
     window.addEventListener(SCRUB_EVENT, onScrub);
     if (all) window.addEventListener(HIGHLIGHT_EVENT, onHighlight);
     else window.addEventListener(CONDITIONS_EVENT, onConditions);
@@ -500,6 +513,13 @@ export default function TrailMap(props: Props) {
     if (p.mode !== "one") return;
     mapRef.current?.getSource<maplibregl.GeoJSONSource>("pois")?.setData(poisFC(p.pois, water));
   }, [water]);
+  // And drop a mark when its report expires, even if the page stays open.
+  useEffect(() => {
+    const next = Math.min(...conditions.map((r) => (r.kind === "water" && r.expiresAt ? Date.parse(r.expiresAt) : Infinity)).filter((t) => t > now));
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(next - now + 1000, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [conditions, now]);
 
   // Trail page: colour the route by the chosen mode.
   useEffect(() => {
