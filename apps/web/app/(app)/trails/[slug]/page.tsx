@@ -15,6 +15,7 @@ import { IntentLink } from "@/components/intent-link";
 import { LazyMap } from "@/components/lazy-map";
 import { NewHere } from "@/components/new-here";
 import { PhotoCarousel } from "@/components/photo-carousel";
+import { PlanLink } from "@/components/plan-link";
 import { PreviewBanner } from "@/components/preview-banner";
 import { Rating } from "@/components/rating";
 import { RememberViewed } from "@/components/remember-viewed";
@@ -205,8 +206,8 @@ export default async function TrailPage({ params }: Params) {
             <SaveButton slug={trail.slug} name={trail.name} labelled />
             <ShareButton title={trail.name} url={url} label={tt("trail.share")} />
             <a className="btn" href="#getting-there"><Icon id="i-pin" small />{tt("trail.directionsShort")}</a>
-            <a className="btn" href={`${routeUrl}.gpx`} download><Icon id="i-export" small />{tt("trail.exportGpx")}</a>
-            <a className="btn" href={`${routeUrl}.kml`} download><Icon id="i-export" small />{tt("trail.exportKml")}</a>
+            <PlanLink via="gpx" className="btn" href={`${routeUrl}.gpx`} download><Icon id="i-export" small />{tt("trail.exportGpx")}</PlanLink>
+            <PlanLink via="kml" className="btn" href={`${routeUrl}.kml`} download><Icon id="i-export" small />{tt("trail.exportKml")}</PlanLink>
             <a className="btn" href="#suggest-edit"><Icon id="i-edit" small />{tt("trail.suggestEdit")}</a>
             <a className="btn btn-quiet" href="#report-problem"><Icon id="i-flag" small />{tt("trail.reportProblem")}</a>
           </div>
@@ -266,9 +267,9 @@ export default async function TrailPage({ params }: Params) {
             )}
             <h3 id="getting-there">{tt("trail.gettingThere")}</h3>
             <p className="actions">
-              <a className="btn" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{tt("trail.drive")}<NewTab /></a>
-              <a className="btn" href={directions("transit")} rel="noopener" target="_blank"><Icon id="i-bus" small />{tt("trail.transit")}<NewTab /></a>
-              <a className="btn" href={directions("walking")} rel="noopener" target="_blank"><Icon id="i-walk" small />{tt("trail.walk")}<NewTab /></a>
+              <PlanLink via="drive" className="btn" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{tt("trail.drive")}<NewTab /></PlanLink>
+              <PlanLink via="transit" className="btn" href={directions("transit")} rel="noopener" target="_blank"><Icon id="i-bus" small />{tt("trail.transit")}<NewTab /></PlanLink>
+              <PlanLink via="walk" className="btn" href={directions("walking")} rel="noopener" target="_blank"><Icon id="i-walk" small />{tt("trail.walk")}<NewTab /></PlanLink>
             </p>
             <p className="meta">{tt("trail.directionsNote")}</p>
           </section>
@@ -300,7 +301,7 @@ export default async function TrailPage({ params }: Params) {
             <p className="meta num">{t("trail.start")}: {coordFmt.format(lat)}, {coordFmt.format(lon)}</p>
           </div>
           <b className="book-phone num">{length}</b>
-          <a className="btn btn-primary" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{t("trail.directions")}<NewTab /></a>
+          <PlanLink via="drive" className="btn btn-primary" href={directions("driving")} rel="noopener" target="_blank"><Icon id="i-car" small />{t("trail.directions")}<NewTab /></PlanLink>
         </aside>
       </div>
     </main>

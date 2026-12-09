@@ -11,6 +11,8 @@ const meSchema = z.object({
   image: z.string().nullable(),
   trustLevel: z.number().int(),
   role: z.enum(["member", "steward", "staff"]),
+  /** Sign-up day (YYYY-MM-DD, UTC), for Lighthouse's member activation and retention. */
+  joined: z.string(),
 });
 
 const emailRoute = createRoute({
@@ -102,7 +104,7 @@ export function authRoutes(auth: Auth, sendEmail: SendEmail, providers: { google
   app.openapi(meRoute, (c) => {
     const u = c.get("user");
     if (!u) return c.json({ error: "sign_in_required" }, 401);
-    return c.json({ id: u.id, name: u.name, handle: u.handle, image: u.image, trustLevel: u.trustLevel, role: u.role }, 200);
+    return c.json({ id: u.id, name: u.name, handle: u.handle, image: u.image, trustLevel: u.trustLevel, role: u.role, joined: u.joined }, 200);
   });
 
   return app;

@@ -2,6 +2,7 @@ import { SerwistProvider } from "@serwist/turbopack/react";
 import { APP_NAME, DEFAULT_LOCALE, SEEN_HOME_KEY, THEME_KEY, t } from "@trailaroo/core";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { LighthouseMember } from "@/components/lighthouse-member";
 import { SITE_URL } from "@/lib/site";
 import { appBodyFont, appDisplayFont } from "./fonts";
 import "./globals.css";
@@ -32,18 +33,26 @@ export const viewport: Viewport = {
 // never see the "New here?" strip appear and vanish (it hides with html[data-seen-home]).
 const themeScript = `(function(){var m,h;try{m=localStorage.getItem(${JSON.stringify(THEME_KEY)});h=localStorage.getItem(${JSON.stringify(SEEN_HOME_KEY)})}catch(e){}var r=document.documentElement,d=m==="light"||m==="dark"?m:(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark");r.dataset.theme=d;if(h)r.dataset.seenHome=""})()`;
 
+// Lighthouse, Vexto's own cookie-free analytics (lib/lighthouse.ts). The stub queues calls until the script loads;
+// the script sends nothing from localhost.
+const lighthouseStub = `window.lighthouse=window.lighthouse||{q:[],track:function(){this.q.push(["track"].concat([].slice.call(arguments)))},identify:function(){this.q.push(["identify"].concat([].slice.call(arguments)))}}`;
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang={DEFAULT_LOCALE} className={`${appBodyFont.variable} ${appDisplayFont.variable}`} suppressHydrationWarning>
       <head>
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static theme bootstrap, no user input */}
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script defer src="https://lighthouse.vexto.app/l.js" data-app="trailaroo" integrity="sha384-n15pUIOuuS4+h5/6F12STrgY/ICKhfaSc0uf4eB4v83tIiD9qwA0SuZkDNSsJOgv" crossOrigin="anonymous" />
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static Lighthouse stub, no user input */}
+        <script dangerouslySetInnerHTML={{ __html: lighthouseStub }} />
       </head>
       <body>
         {/* No reload on reconnect: it would throw away what a person is doing (Chrome can even fire "online"
             while offline, cancelling the link they tapped). Only the offline page reloads (ReloadWhenOnline). */}
         <SerwistProvider swUrl="/serwist/sw.js" disable={process.env.NODE_ENV === "development"} reloadOnOnline={false}>
           <a className="skip" href="#main">{t("skip")}</a>
+          <LighthouseMember />
           {children}
         </SerwistProvider>
       </body>

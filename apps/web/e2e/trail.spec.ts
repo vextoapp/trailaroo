@@ -324,8 +324,8 @@ test("no third-party calls", async ({ page }) => {
   const external: string[] = [];
   page.on("request", (r) => {
     const url = new URL(r.url());
-    // Our app, and our CDN for map tiles and photos.
-    const ours = url.hostname === "localhost" || url.hostname === "tiles.trailaroo.com";
+    // Our app, our CDN for map tiles and photos, and our own analytics script (it sends nothing from localhost).
+    const ours = url.hostname === "localhost" || url.hostname === "tiles.trailaroo.com" || url.hostname === "lighthouse.vexto.app";
     if (url.protocol.startsWith("http") && !ours) external.push(r.url());
   });
   await page.goto(fixtureUrl);
