@@ -16,7 +16,10 @@ function readBuilt(built: string | undefined, now: Date): Date {
   if (Number.isNaN(read.getTime()) || !(hour >= 1 && hour <= 12)) throw new Error("no lastBuildDate");
   const am = hour === 12 ? read.getTime() - 12 * HOUR : read.getTime();
   const pm = am + 12 * HOUR;
-  return new Date(pm <= now.getTime() + SKEW_MS ? pm : am);
+  const latest = now.getTime() + SKEW_MS;
+  if (pm <= latest) return new Date(pm);
+  if (am <= latest) return new Date(am);
+  throw new Error("lastBuildDate in the future");
 }
 
 /** ACT Emergency Services Agency fire danger (esa.act.gov.au/feeds/firedangerrating.xml): the one ACT district, ratings in title case. */

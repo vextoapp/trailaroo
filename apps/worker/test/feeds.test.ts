@@ -86,6 +86,10 @@ describe("parseEsa", () => {
     });
     it("reads a morning time as am", () =>
       expect(at("Wed, 03 Dec 2026 9:10:02 +1100", "2026-12-02T22:12:00Z").issuedAt).toBe("2026-12-02T22:10:02.000Z"));
+    it("allows a build time up to 5 minutes ahead of our clock", () =>
+      expect(at("Thu, 03 Dec 2026 9:10:00 +1100", "2026-12-02T22:05:00Z").issuedAt).toBe("2026-12-02T22:10:00.000Z"));
+    it("rejects a build time further ahead than that", () =>
+      expect(() => at("Thu, 03 Dec 2026 9:10:00 +1100", "2026-12-02T22:04:00Z")).toThrow(/future/));
     it("reads 12 at midday as noon", () =>
       expect(at("Wed, 03 Dec 2026 12:05:00 +1100", "2026-12-03T01:09:00Z").issuedAt).toBe("2026-12-03T01:05:00.000Z"));
   });
