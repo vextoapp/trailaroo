@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { Protocol } from "pmtiles";
 import { type MouseEvent, type Ref, useEffect, useRef, useState } from "react";
 import type { BBox } from "@/lib/location";
-import { CONDITIONS_EVENT, HIGHLIGHT_EVENT } from "@/lib/map-events";
+import { CONDITIONS_EVENT, HIGHLIGHT_EVENT, sharedConditions } from "@/lib/map-events";
 import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
 import { SCRUB_EVENT } from "./elevation-profile";
@@ -84,6 +84,7 @@ const COLOURS: RouteColour[] = ["plain", "steepness", "surface"];
 type Run<K> = { kind: K; line: Position[] };
 /** One trail's extras, all worked out on the server (page.tsx). */
 type OneTrail = {
+  slug: string;
   start: Position;
   pois: Poi[];
   /** In route order (page.tsx), for the photo tour. */
@@ -282,7 +283,7 @@ export default function TrailMap(props: Props) {
   colourNow.current = colour;
   // Trail page: what hikers last reported at each water point, from the page's copy until the Conditions list shares
   // a fresh one. Expiry is checked here, in the browser, so a cached page never shows a report past its time.
-  const [water, setWater] = useState<Water>(() => (props.mode === "one" ? waterStatus(props.conditions, Date.now()) : new Map()));
+  const [water, setWater] = useState<Water>(() => (props.mode === "one" ? waterStatus(sharedConditions(props.slug) ?? props.conditions, Date.now()) : new Map()));
   const waterNow = useRef(water);
   waterNow.current = water;
   // Latest Explore props, read by map callbacks and the theme rebuild without re-creating the map.
@@ -612,7 +613,7 @@ export default function TrailMap(props: Props) {
         className="map-canvas"
         aria-label={props.label}
         tabIndex={-1}
-        {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-water": [...water].map(([osm, w]) => `${osm}:${w.status}`).join(), "data-arrows": "on", "data-tour": fly?.mode ?? (tourAt === null ? "off" : "tour") })}
+        {...(props.mode === "one" && { "data-colour": colour, "data-poi-count": props.pois.length, "data-water": [...water].map(([osm, w]) => `${osm}:${w.status}:${w.reportId}`).join(), "data-arrows": "on", "data-tour": fly?.mode ?? (tourAt === null ? "off" : "tour") })}
       />
       {props.mode === "one" && !offline && !active && <ColourSwitch labels={props.labels} colour={colour} onChange={setColour} water={water} />}
       {props.mode === "one" && ready && !offline && online && !active && (canFly || canTour) && (

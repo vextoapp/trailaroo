@@ -40,7 +40,7 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
     const parsed = apiConditionListSchema.safeParse(await res.json());
     if (parsed.success) {
       setReports(parsed.data);
-      shareConditions(parsed.data);
+      shareConditions(slug, parsed.data);
       setNow(Date.now());
     }
   }, [slug]);

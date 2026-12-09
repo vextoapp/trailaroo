@@ -43,8 +43,16 @@ test("a water report pins to a water point, and the author can clear it", async 
   const report = page.locator("#conditions .notice", { hasText: note });
   await expect(report).toContainText("Water at");
   await expect(report).toContainText("Expires");
+  // The map marks that water point dry, with a key to say what the mark means. Other projects may post on the same
+  // point at the same time, so look for this report by its id.
+  const id = (await report.getAttribute("id"))?.replace("report-", "");
+  const map = page.locator(".map-canvas");
+  await map.scrollIntoViewIfNeeded();
+  await expect(map).toHaveAttribute("data-water", new RegExp(`:dry:${id}`));
+  await expect(page.getByRole("list", { name: "Water reports on the map" })).toContainText("No water, reported by a hiker");
   await report.getByRole("button", { name: "Gone now" }).click();
   await expect(report).toHaveCount(0); // cleared reports leave the list
+  await expect(map).not.toHaveAttribute("data-water", new RegExp(`${id}`)); // and the map
 });
 
 test("signed out, Report conditions asks you to sign in", async ({ page }) => {

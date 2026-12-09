@@ -221,7 +221,7 @@ export default async function TrailPage({ params }: Params) {
             <div className="mapcard" style={{ marginTop: "var(--space-4)" }}>
               <div className="map trail-map">
                 <LazyMap
-                  mode="one" label={t("trail.mapLabel", { name: trail.name })} lines={trail.lines} bbox={trail.bbox}
+                  mode="one" slug={trail.slug} label={t("trail.mapLabel", { name: trail.name })} lines={trail.lines} bbox={trail.bbox}
                   start={trail.start} pois={trail.pois ?? []} photos={tourPhotos} colour={colour} labels={mapColourLabels} conditions={reports}
                   lengthM={trail.lengthM} tourLabels={tourLabels}
                 />
