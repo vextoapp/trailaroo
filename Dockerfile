@@ -5,7 +5,10 @@ WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile
 ARG NEXT_PUBLIC_SITE_URL=https://trailaroo.com
-ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL NEXT_TELEMETRY_DISABLED=1
+# Sentry: the DSN is baked into the browser bundle at build time; the auth token (optional) uploads source maps.
+ARG NEXT_PUBLIC_SENTRY_DSN
+ARG SENTRY_AUTH_TOKEN
+ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN
 RUN pnpm --filter @trailaroo/web build
 
 FROM node:24-slim
