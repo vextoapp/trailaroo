@@ -1,5 +1,6 @@
 // Which trails the signed-in person has saved, for Save buttons. Tiny on purpose: Save buttons are in first-load JS.
 import { useEffect, useState } from "react";
+import { track } from "./lighthouse";
 import { isSignedIn } from "./signed-in";
 
 let loaded: Promise<Set<string>> | undefined;
@@ -20,6 +21,7 @@ function load(): Promise<Set<string>> {
 
 /** Marks a trail saved or not here at once (the outbox sends the change). */
 export function setSaved(slug: string, on: boolean): void {
+  if (on && !saved.has(slug)) track("trail_saved"); // once per trail saved, not per extra list it's added to
   saved = new Set(saved);
   if (on) saved.add(slug);
   else saved.delete(slug);

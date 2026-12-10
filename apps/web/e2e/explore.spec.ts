@@ -40,7 +40,8 @@ test("The map loads only from our own servers (the app and tiles.trailaroo.com)"
   const external: string[] = [];
   page.on("request", (r) => {
     const url = new URL(r.url());
-    const ours = url.hostname === "localhost" || url.hostname === "tiles.trailaroo.com";
+    // Our app, our tile CDN, and our own analytics script (it sends nothing from localhost).
+    const ours = url.hostname === "localhost" || url.hostname === "tiles.trailaroo.com" || url.hostname === "lighthouse.vexto.app";
     if (url.protocol.startsWith("http") && !ours) external.push(r.url());
   });
   await page.goto("/explore");
@@ -418,7 +419,8 @@ test("Search runs on the device: typing only loads our own place list", async ({
   page.on("request", (r) => requests.push(r.url()));
   await search(page, "katoomba");
   await expect(panel(page).getByRole("button", { name: /^Katoomba Town or suburb/ })).toBeVisible();
-  const ours = (u: URL) => u.hostname === "localhost" || u.hostname === "tiles.trailaroo.com"; // the map's tiles, on desktop
+  // The map's tiles, on desktop, and our own analytics script (it sends nothing from localhost).
+  const ours = (u: URL) => u.hostname === "localhost" || u.hostname === "tiles.trailaroo.com" || u.hostname === "lighthouse.vexto.app";
   expect(requests.map((u) => new URL(u)).filter((u) => u.protocol.startsWith("http") && !ours(u))).toEqual([]);
   expect(requests.some((u) => u.endsWith("/places.json"))).toBe(true);
   expect(requests.some((u) => /katoomba/i.test(u))).toBe(false);

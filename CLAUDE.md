@@ -38,7 +38,7 @@ The full product spec is docs/SPEC.md. Read the relevant section before starting
 - Storage: Cloudflare R2 (PMTiles, terrain, photos) behind CDN.
 - Self-hosted services: Photon (place search), BRouter (routing, one profile per activity family).
 - Hosting: Railway (web, api, worker, Postgres, Redis, Photon, BRouter). Each service arrives in the milestone that first needs it; M0 is the web app alone.
-- Errors: Sentry. Email: Resend. Analytics: cookieless, first-party (Umami or Plausible).
+- Errors: Sentry. Email: Resend. Analytics: cookieless, first-party: Lighthouse (lighthouse.vexto.app, apps/web/lib/lighthouse.ts).
 
 ## Conventions
 - TypeScript strict; no `any`. Zod at every boundary.

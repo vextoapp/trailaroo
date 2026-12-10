@@ -57,7 +57,8 @@ export function YouView() {
   const signOut = async () => {
     await authClient.signOut();
     markSignedIn(false);
-    setState({ kind: "signed-out" });
+    // A fresh page drops everything kept in memory for this member: Lighthouse's identity and the saved-trail cache.
+    location.replace("/you");
   };
   // The export is a download of everything this person made; the file is built by the API.
   const download = async () => {

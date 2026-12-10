@@ -32,7 +32,7 @@ describe("email sign-in", () => {
     expect(cookie).toMatch(/SameSite=Lax/i);
     const me = await api.app.request("/v1/me", { headers: { cookie: cookie?.split(";")[0] ?? "" } });
     expect(me.status).toBe(200);
-    expect(await me.json()).toMatchObject({ name: "alex", handle: "alex", trustLevel: 0, role: "member" });
+    expect(await me.json()).toMatchObject({ name: "alex", handle: "alex", trustLevel: 0, role: "member", joined: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
   });
 
   it("refuses a used code, and a wrong code three times spends the code", async () => {

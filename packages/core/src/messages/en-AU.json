@@ -237,5 +237,15 @@
   "nav.saved": "Saved",
   "save.save": "Save {name}",
   "save.saved": "Saved: {name}. Change lists",
-  "save.label": "Save"
+  "save.label": "Save",
+  "privacy.title": "Privacy",
+  "privacy.link": "Privacy",
+  "privacy.linkMeta": "What we count and keep, and what stays on this device",
+  "privacy.intro": "{app} is free, with no ads and no ad trackers. Here's what we keep.",
+  "privacy.visits": "Visits",
+  "privacy.visitsBody": "We count visits and a few actions, like getting directions, downloading a GPX or saving a trail, with Lighthouse, our own cookie-free analytics. It stores no IP addresses, cookies or personal details, and nothing you type, such as searches. If you're signed in, you're counted by a scrambled code made in your browser, so we can see whether people come back, never who they are.",
+  "privacy.account": "Your account",
+  "privacy.accountBody": "Browsing never needs an account. If you sign in, we keep your email address, name, handle and what you post. You can download all of it or delete your account from the You tab. Before a review, report or photo goes live, its text and the photo (with location and camera data removed) are checked for spam and abuse by Cloudflare Workers AI, which doesn't keep it, or by Anthropic's Claude, which keeps it for up to 30 days. Nothing else about you is sent.",
+  "privacy.device": "On this device",
+  "privacy.deviceBody": "Your theme and the trails you viewed recently are kept on this device, not on our servers. Anything you post while offline waits on this device until it sends. Signing in sets a cookie that only keeps you signed in."
 }

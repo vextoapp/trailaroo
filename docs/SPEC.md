@@ -487,7 +487,7 @@ A community-run trail app lives or dies on data quality. Wrong closures or fake 
 
 - **Privacy zones:** default 500 m around home and any saved place. Tracks inside a zone are trimmed before anyone else sees them, including in heatmaps and popular times.
 - **Private by default:** recordings are private until the user chooses otherwise. Profiles can be private.
-- **Location data stays minimal:** no location history outside recordings, no background tracking, no selling or sharing location data, no ad trackers. Analytics are first-party and cookieless (for example Plausible or Umami).
+- **Location data stays minimal:** no location history outside recordings, no background tracking, no selling or sharing location data, no ad trackers. Analytics are first-party and cookieless: Lighthouse, Vexto's own, which stores no IP addresses, cookies or personal details (decided 10 Dec 2026; see the Privacy page).
 - **Photo metadata:** location and camera data are removed from public copies unless the photo is pinned to a trail on purpose.
 - **Automatic checks (added 2 Dec 2026):** before a review, report or photo is published, its text and the photo (with location and camera data already removed) are sent to Cloudflare Workers AI, where Llama 4 Scout checks them for spam and abuse and suggests alt text (Claude Haiku through Anthropic's API can be used instead; see Decisions, 5 Dec 2026). Nothing else about the person is sent. Cloudflare doesn't train on it or keep it after the request. If Claude is used instead, Anthropic doesn't train on API data but keeps it for up to 30 days under standard terms (no retention needs a separate agreement, which we don't have). This is named in the privacy policy at launch.
 - **Rights:** full export (JSON, GPX, original photos) and one-tap account deletion that cascades within 30 days. Built to meet the Australian Privacy Act and GDPR from day one, since the app is global.
@@ -797,7 +797,7 @@ The full product spec is docs/SPEC.md. Read the relevant section before starting
 - Storage: Cloudflare R2 (PMTiles, terrain, photos) behind CDN.
 - Self-hosted services: Photon (place search), BRouter (routing, one profile per activity family).
 - Hosting: Railway (web, api, worker, Postgres, Redis, Photon, BRouter).
-- Errors: Sentry. Email: Resend. Analytics: cookieless, first-party (Umami or Plausible).
+- Errors: Sentry. Email: Resend. Analytics: cookieless, first-party: Lighthouse (lighthouse.vexto.app, apps/web/lib/lighthouse.ts).
 
 ## Conventions
 - TypeScript strict; no `any`. Zod at every boundary.
