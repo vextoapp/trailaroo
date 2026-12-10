@@ -186,7 +186,7 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 - [ ] Reviews with stars, tags, conditions, parking, difficulty felt, photos
 - [ ] Photo uploads with location, licence choice (CC BY or CC BY-SA) and automatic removal of location metadata except on trail photos
 - [ ] Condition reports: quick taps (muddy, flooded, snow, fallen tree, closed, overgrown, washed out, wildlife hazard, track markings missing) with photo and expiry
-- [ ] Water reports (added 25 Nov 2026): tank empty, creek dry, water flowing, tank full, pinned to the water source and expiring after 7 days; shown on the trail page and on water points on the map
+- [x] Water reports (added 25 Nov 2026): tank empty, creek dry, water flowing, tank full, pinned to the water source and expiring after 7 days; shown on the trail page and on water points on the map (10 Dec 2026: the trail map rings a point a hiker reported dry and badges one with water; the newest live report decides, checked against its expiry in the browser; tapping the point or its key line opens the report in Conditions)
 - [ ] Suggest an edit: name, difficulty, description, route geometry, closures, facilities
 - [ ] Contribute new trails from your recordings: guided flow to publish to OpenStreetMap, or as a community route in our database
 - [ ] Follow users, like and comment, and report content

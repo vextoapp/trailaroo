@@ -18,9 +18,6 @@ export const waterPlace = (poi: string | null, points: readonly WaterPoint[]) =>
   return p?.name ?? ct("cond.waterUnnamed", { n: i + 1 });
 };
 
-/** Whether a report has passed its expiry (closures never do). */
-export const isExpired = (r: Pick<ApiCondition, "expiresAt">, now: number) => r.expiresAt !== null && new Date(r.expiresAt).getTime() <= now;
-
 /**
  * One community report (docs/mockups/trail.html Conditions): what, where, who and when. Dashed and worded as a hiker's
  * report, never like an official alert. With `now`, says "2 hours ago"; without (a cached server page), the exact time.

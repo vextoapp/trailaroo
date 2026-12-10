@@ -1,12 +1,14 @@
 "use client";
 import { type ApiCondition, apiConditionListSchema } from "@trailaroo/core/api";
+import { isExpired } from "@trailaroo/core/community-conditions";
 import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
+import { forgetConditions, shareConditions } from "@/lib/map-events";
 import { sendAndWait } from "@/lib/send";
 import { isSignedIn } from "@/lib/signed-in";
-import { ConditionItem, isExpired } from "./condition-item";
+import { ConditionItem } from "./condition-item";
 import type { WaterPoint } from "./conditions";
 
 const ReportSheet = dynamic(() => import("./report-condition-sheet"), { ssr: false });
@@ -32,12 +34,16 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
     focusAfterVote.current = undefined;
   });
 
+  // Bumped when the list unmounts or the trail changes, so a fetch still in flight never shares another trail's copy.
+  const generation = useRef(0);
   const refresh = useCallback(async () => {
+    const mine = generation.current;
     const res = await fetch(`/v1/trails/${slug}/conditions`, { cache: "no-store" }).catch(() => undefined);
     if (!res?.ok) return;
     const parsed = apiConditionListSchema.safeParse(await res.json());
-    if (parsed.success) {
+    if (parsed.success && mine === generation.current) {
       setReports(parsed.data);
+      shareConditions(slug, parsed.data);
       setNow(Date.now());
     }
   }, [slug]);
@@ -47,6 +53,10 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
       setSheet(isSignedIn() ? "report" : "sign-in");
       history.replaceState(null, "", "#conditions");
     }
+    return () => {
+      generation.current++;
+      forgetConditions();
+    };
   }, [refresh]);
 
   const vote = async (id: string, v: "still" | "gone") => {
