@@ -130,6 +130,12 @@ describe("parseNpws", () => {
     expect(a?.windows).toEqual([{ from: expect.stringMatching(/Z$/) }]);
     expect(a?.windows[0]?.to).toBeUndefined();
   });
+  it("reads NPWS's \"Total fire ban\" type as a fire ban, not an unknown notice (seen live 2 to 9 Dec 2026)", () => {
+    const ban = { ...(structuredClone(npws.Alerts[1]) as object), Type: "Total fire ban" };
+    const warn = vi.fn();
+    expect(parseNpws({ Alerts: [ban] }, undefined, warn)[0]?.kind).toBe("fire-ban");
+    expect(warn).not.toHaveBeenCalled();
+  });
   it("treats an unknown type as a notice", () => {
     const odd = { ...(structuredClone(npws.Alerts[1]) as object), Type: "Mystery" };
     vi.spyOn(console, "warn").mockImplementation(() => undefined);

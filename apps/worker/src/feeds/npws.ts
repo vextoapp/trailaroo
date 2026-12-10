@@ -28,6 +28,7 @@ const KINDS: Record<string, AlertsFile["parkAlerts"][number]["kind"]> = {
   "Safety warning": "safety",
   Notice: "notice",
   "NPWS fire ban": "fire-ban",
+  "Total fire ban": "fire-ban",
 };
 
 /** Below this share of alerts naming a park or walking track, NPWS has probably renamed its location labels (30 Nov 2026: 345 of 430). */
