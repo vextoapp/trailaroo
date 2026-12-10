@@ -23,7 +23,7 @@ const translator = <C extends Record<string, string>>(c: C) => (key: keyof C & s
   (c[key] as string).replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
 /** Park alerts shown before the rest fold into "N more". */
 const SHOWN = 3;
-/** While the page is open and visible, the file is fetched again this often (the worker writes it every 30 minutes). */
+/** While the page is open and visible, the file is fetched again this often (the worker writes it at least every 25 minutes). */
 const RELOAD_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
 /** Formatters for the visitor's locale, in Sydney time. */

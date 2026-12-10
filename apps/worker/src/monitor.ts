@@ -15,7 +15,7 @@ export type Monitor = {
 
 const SLUG = "conditions";
 const monitorConfig = {
-  schedule: { type: "crontab" as const, value: "*/30 * * * *" },
+  schedule: { type: "crontab" as const, value: "0,25,50 * * * *" },
   checkinMargin: 10,
   maxRuntime: 5,
   timezone: "Australia/Sydney",

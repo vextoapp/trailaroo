@@ -23,7 +23,7 @@ export type ClosuresProps = {
   onChange: (c: Closures) => void;
 };
 
-/** While Explore is open and visible, the file is fetched again this often (the worker writes it every 30 minutes). */
+/** While Explore is open and visible, the file is fetched again this often (the worker writes it at least every 25 minutes). */
 const RELOAD_MS = 5 * 60_000;
 
 /** What the alerts file says right now, for the cards; `key` changes only when something Explore shows would. */
