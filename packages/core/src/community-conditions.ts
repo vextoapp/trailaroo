@@ -42,3 +42,25 @@ export function expiresAt(type: ConditionType | WaterType, from: Date, createdAt
   const end = from.getTime() + days * DAY_MS;
   return new Date(createdAt ? Math.min(end, createdAt.getTime() + MAX_LIFE_FACTOR * days * DAY_MS) : end);
 }
+
+/** Whether a report has passed its expiry (closures never do). */
+export const isExpired = (r: { expiresAt: string | null }, now: number) => r.expiresAt !== null && new Date(r.expiresAt).getTime() <= now;
+
+/** Water seen at the point, or none. */
+export type WaterStatus = { status: "water" | "dry"; reportId: string };
+type WaterReportLike = { id: string; kind: "condition" | "water"; type: string; waterPoi: string | null; createdAt: string; expiresAt: string | null; state: string };
+
+/**
+ * What the trail map shows on each water point (docs/mockups/trail.html): the newest live, unexpired water report
+ * pinned to it decides. Pending reports wait for a person, so they don't count. Keyed by the point's OSM id.
+ */
+export function waterStatus(reports: readonly WaterReportLike[], now: number): Map<string, WaterStatus> {
+  const out = new Map<string, WaterStatus & { at: number }>();
+  for (const r of reports) {
+    if (r.kind !== "water" || !r.waterPoi || r.state !== "live" || isExpired(r, now)) continue;
+    const at = new Date(r.createdAt).getTime();
+    if ((out.get(r.waterPoi)?.at ?? -Infinity) >= at) continue;
+    out.set(r.waterPoi, { status: r.type === "tank-empty" || r.type === "creek-dry" ? "dry" : "water", reportId: r.id, at });
+  }
+  return new Map([...out].map(([k, { status, reportId }]) => [k, { status, reportId }]));
+}
