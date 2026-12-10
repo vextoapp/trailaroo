@@ -37,14 +37,18 @@ function stored(): Member | undefined {
  * Counts a signed-in person as one member (the script hashes the ID in the browser), so Lighthouse can show
  * member activation and who comes back. Asks the API once per sign-in; later page loads use the stored copy.
  */
+// Bumped on every call, so an answer that arrives after a sign-out (or a newer sign-in) is dropped.
+let generation = 0;
+
 export async function identifyMember(signedIn: boolean): Promise<void> {
+  const mine = ++generation;
   try {
     if (!signedIn) return localStorage.removeItem(MEMBER_KEY);
     let member = stored();
     if (!member) {
       const res = await fetch("/v1/me", { cache: "no-store" });
       const me: unknown = res.ok ? await res.json() : undefined;
-      if (!isMember(me)) return;
+      if (!isMember(me) || mine !== generation) return;
       member = { id: me.id, joined: me.joined };
       localStorage.setItem(MEMBER_KEY, JSON.stringify(member));
     }

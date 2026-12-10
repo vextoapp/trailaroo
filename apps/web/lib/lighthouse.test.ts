@@ -39,6 +39,16 @@ describe("identifyMember", () => {
     expect(store.get("lighthouse-member")).toBe('{"id":"u1","joined":"2026-12-01"}');
   });
 
+  it("drops an answer that arrives after sign-out", async () => {
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    const pending = identifyMember(true);
+    await identifyMember(false);
+    answer(new Response(JSON.stringify({ id: "u1", joined: "2026-12-01" })));
+    await pending;
+    expect(calls).toEqual([]);
+    expect(store.size).toBe(0);
+  });
   it("forgets the member on sign-out", async () => {
     store.set("lighthouse-member", '{"id":"u1","joined":"2026-12-01"}');
     await identifyMember(false);
