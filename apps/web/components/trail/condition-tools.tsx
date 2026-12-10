@@ -34,23 +34,29 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
     focusAfterVote.current = undefined;
   });
 
+  // Bumped when the list unmounts or the trail changes, so a fetch still in flight never shares another trail's copy.
+  const generation = useRef(0);
   const refresh = useCallback(async () => {
+    const mine = generation.current;
     const res = await fetch(`/v1/trails/${slug}/conditions`, { cache: "no-store" }).catch(() => undefined);
     if (!res?.ok) return;
     const parsed = apiConditionListSchema.safeParse(await res.json());
-    if (parsed.success) {
+    if (parsed.success && mine === generation.current) {
       setReports(parsed.data);
       shareConditions(slug, parsed.data);
       setNow(Date.now());
     }
   }, [slug]);
-  useEffect(() => forgetConditions, []);
   useEffect(() => {
     void refresh();
     if (location.hash === "#report-conditions") {
       setSheet(isSignedIn() ? "report" : "sign-in");
       history.replaceState(null, "", "#conditions");
     }
+    return () => {
+      generation.current++;
+      forgetConditions();
+    };
   }, [refresh]);
 
   const vote = async (id: string, v: "still" | "gone") => {

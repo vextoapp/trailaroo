@@ -8,11 +8,13 @@ export const highlight = (slug: string | null) => window.dispatchEvent(new Custo
 /** The trail page's Conditions list shares each fresh copy of its reports, so the map marks water points from it too. */
 export const CONDITIONS_EVENT = "trail:conditions";
 
-let lastShared: { slug: string; reports: ApiCondition[] } | undefined;
+export type SharedConditions = { slug: string; reports: ApiCondition[] };
+
+let lastShared: SharedConditions | undefined;
 
 export const shareConditions = (slug: string, reports: ApiCondition[]) => {
   lastShared = { slug, reports };
-  window.dispatchEvent(new CustomEvent<ApiCondition[]>(CONDITIONS_EVENT, { detail: reports }));
+  window.dispatchEvent(new CustomEvent<SharedConditions>(CONDITIONS_EVENT, { detail: lastShared }));
 };
 
 /** The last copy shared for this trail, for a map that loads after the list did. */

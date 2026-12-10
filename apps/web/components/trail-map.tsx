@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { Protocol } from "pmtiles";
 import { type MouseEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import type { BBox } from "@/lib/location";
-import { CONDITIONS_EVENT, HIGHLIGHT_EVENT, sharedConditions } from "@/lib/map-events";
+import { CONDITIONS_EVENT, HIGHLIGHT_EVENT, type SharedConditions, sharedConditions } from "@/lib/map-events";
 import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
 import { SCRUB_EVENT } from "./elevation-profile";
@@ -475,14 +475,24 @@ export default function TrailMap(props: Props) {
       explore.current = { ...explore.current, hl: (e as CustomEvent<string | null>).detail };
       showHighlight(map, node, explore.current);
     };
-    // The Conditions list shares each fresh copy of the reports.
-    const onConditions = (e: Event) => {
-      setConditions((e as CustomEvent<ApiCondition[]>).detail);
+    // The Conditions list shares each fresh copy of the reports; only this trail's copy counts.
+    const slug = props.mode === "one" ? props.slug : undefined;
+    const takeConditions = (reports: ApiCondition[] | undefined) => {
+      if (!reports) return;
+      setConditions(reports);
       setNow(Date.now());
+    };
+    const onConditions = (e: Event) => {
+      const shared = (e as CustomEvent<SharedConditions>).detail;
+      if (shared.slug === slug) takeConditions(shared.reports);
     };
     window.addEventListener(SCRUB_EVENT, onScrub);
     if (all) window.addEventListener(HIGHLIGHT_EVENT, onHighlight);
-    else window.addEventListener(CONDITIONS_EVENT, onConditions);
+    else {
+      window.addEventListener(CONDITIONS_EVENT, onConditions);
+      // A copy shared between the first render and this subscription would otherwise be missed.
+      if (slug) takeConditions(sharedConditions(slug));
+    }
     const onTheme = () => {
       endFly(); // the new style has no terrain; stop cleanly first
       endTour();

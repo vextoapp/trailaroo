@@ -478,7 +478,7 @@
         <ul class="legend map-legend" aria-label="Water reports on the map">
           <!-- Each line links to a report of its kind in Conditions (the map's tap, for keyboards). -->
           <li><a href="#report-water"><svg width="16" height="16" viewBox="0 0 44 44" aria-hidden="true"><circle class="poi water-dry" cx="22" cy="22" r="16"/><circle class="water-badge-dry" cx="32" cy="12" r="10"/><path class="water-badge-mark" d="M28 8l8 8M36 8l-8 8"/></svg>No water, reported by a hiker</a></li>
-          <li><svg width="16" height="16" viewBox="0 0 44 44" aria-hidden="true"><circle class="poi" cx="22" cy="22" r="16"/><circle class="water-badge-ok" cx="32" cy="12" r="10"/><path class="water-badge-mark" d="M27.5 12.5l3 3 6-6"/></svg>Water, reported by a hiker</li>
+          <li><a href="#report-water-ok"><svg width="16" height="16" viewBox="0 0 44 44" aria-hidden="true"><circle class="poi" cx="22" cy="22" r="16"/><circle class="water-badge-ok" cx="32" cy="12" r="10"/><path class="water-badge-mark" d="M27.5 12.5l3 3 6-6"/></svg>Water, reported by a hiker</a></li>
         </ul>
       </div>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps, Mapterhorn</p>
@@ -670,6 +670,12 @@
           <svg class="icon" aria-hidden="true"><use href="icons.svg#i-water"/></svg>
           <div><strong>Water at the water tank (1.1 km): Tank empty</strong> · “bring 2 litres each” <span class="unconfirmed">Unconfirmed</span></div>
           <p class="src">Reported 1 day ago by a hiker. Expires 16 Dec. Marked on the map.</p>
+          <div class="actions"><button type="button" class="btn">Still there</button><button type="button" class="btn btn-quiet">Gone now</button></div>
+        </div>
+        <div class="notice community" data-severity="info" id="report-water-ok">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#i-water"/></svg>
+          <div><strong>Water at the creek crossing (4.3 km): Water flowing</strong> <span class="unconfirmed">Unconfirmed</span></div>
+          <p class="src">Reported 3 h ago by a hiker. Expires 18 Dec. Marked on the map.</p>
           <div class="actions"><button type="button" class="btn">Still there</button><button type="button" class="btn btn-quiet">Gone now</button></div>
         </div>
         <div class="notice community" data-severity="warning">

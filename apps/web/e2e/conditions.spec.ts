@@ -4,8 +4,8 @@ import { newEmail, signInByEmail } from "./auth";
 import { FIXTURE_SLUG } from "./fixtures";
 
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
-/** A trail with a mapped water point. */
-const WATER_SLUG = "manly-dam-mtb-trail-2432763";
+/** Trails with one mapped water point each: one per project, so phone and desktop runs never report on the same point. */
+const WATER_SLUGS: Record<string, string> = { phone: "bathers-way-1871114", desktop: "manly-dam-mtb-trail-2432763" };
 
 const tag = () => Math.random().toString(36).slice(2, 8);
 
@@ -31,9 +31,9 @@ test("a new member's closure shows at once, unconfirmed and below the official a
   expect(officialFirst).toBe(true);
 });
 
-test("a water report pins to a water point, and the author can clear it", async ({ page }) => {
+test("a water report pins to a water point, and the author can clear it", async ({ page }, testInfo) => {
   await signInByEmail(page, newEmail("water"));
-  await page.goto(`/trails/${WATER_SLUG}#report-conditions`);
+  await page.goto(`/trails/${WATER_SLUGS[testInfo.project.name]}#report-conditions`);
   const sheet = page.getByRole("dialog", { name: /What's it like on/ });
   await sheet.getByRole("button", { name: "Water" }).click();
   await sheet.getByRole("button", { name: "Tank empty" }).click();
@@ -43,8 +43,7 @@ test("a water report pins to a water point, and the author can clear it", async 
   const report = page.locator("#conditions .notice", { hasText: note });
   await expect(report).toContainText("Water at");
   await expect(report).toContainText("Expires");
-  // The map marks that water point dry, with a key to say what the mark means. Other projects may post on the same
-  // point at the same time, so look for this report by its id.
+  // The map marks that water point dry, with a key to say what the mark means.
   const id = (await report.getAttribute("id"))?.replace("report-", "");
   const map = page.locator(".map-canvas");
   await map.scrollIntoViewIfNeeded();
