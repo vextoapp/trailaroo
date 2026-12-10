@@ -1,6 +1,6 @@
 # Conditions worker
 
-Every 30 minutes this collects official fire danger and park alerts and publishes one file, `conditions/alerts.json`, that the web app reads.
+Every 20 minutes this collects official fire danger and park alerts and publishes one file, `conditions/alerts.json`, that the web app reads.
 
 | Feed | Source |
 |---|---|
@@ -24,7 +24,7 @@ With no R2 variables set this calls the three real public feeds (3 requests) and
 |---|---|
 | `WORKER_ROLES` | Comma list of jobs to run. Without `conditions` the process logs and exits 0. |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Publish to R2 (each request gives up after 30 s). With none set, the file goes to `.data/conditions/alerts.json`, except under `NODE_ENV=production` (the Docker image), where the run fails. Some set but not all: the run fails, naming the missing ones. |
-| `SENTRY_DSN` | Optional. Feed failures go to Sentry, and each run sends a cron check-in (monitor `conditions`, every 30 minutes, created on the first check-in). Without it there are no Sentry calls. |
+| `SENTRY_DSN` | Optional. Feed failures go to Sentry, and each run sends a cron check-in (monitor `conditions`, every 20 minutes, created on the first check-in). Without it there are no Sentry calls. |
 
 Exit code is non-zero only when the R2 variables are incomplete or the file could not be read or written. A failed feed alone exits 0 but sends an `error` check-in. A feed fails (and keeps its last good copy) on a bad response, on output that doesn't fit the file's schema, on an RFS response without a readable `Last-Modified` or an ESA feed without a readable `lastBuildDate`, and when fewer than a quarter of NPWS alerts name a park or walking track (a sign NPWS renamed its location labels).
 
@@ -38,7 +38,7 @@ A Railway cron service (`conditions-worker`) in the VextoApps workspace's `trail
 
 - Source: this repo, branch `main`, root directory empty, config-as-code path empty (a service set up before this pointed at `/apps/worker/railway.json`, which no longer exists, so clear that field or the next build fails).
 - Build: builder Dockerfile, Dockerfile path `apps/worker/Dockerfile`, watch paths `/apps/worker/**`, `/packages/core/**`, `/pnpm-lock.yaml`.
-- Deploy: no start command (the Dockerfile has it), cron schedule `*/30 * * * *`, restart policy Never, no domain, no healthcheck.
+- Deploy: no start command (the Dockerfile has it), cron schedule `*/20 * * * *`, restart policy Never, no domain, no healthcheck.
 - Variables: the four `R2_*` and `SENTRY_DSN` above (`WORKER_ROLES` comes from the Dockerfile). Sentry project: `trailaroo-conditions-worker` in `vexto-apps`. The image is `node:24-alpine` with no native modules, so `docker build --platform linux/arm64 -f apps/worker/Dockerfile .` also works for a Raspberry Pi 3 B+.
 
 ## Memory
