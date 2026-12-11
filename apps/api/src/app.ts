@@ -2,6 +2,8 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiErrorSchema, apiTrailListSchema, apiTrailSchema } from "@trailaroo/core/api";
 import { type Db, sql } from "@trailaroo/db";
 import { compress } from "hono/compress";
+import { HTTPException } from "hono/http-exception";
+import { routePath } from "hono/route";
 import type { Auth } from "./auth/auth";
 import type { SendEmail } from "./auth/email";
 import { authRoutes } from "./auth/routes";
@@ -15,6 +17,7 @@ import type { Screener } from "./moderation/ai";
 import { moderationRoutes } from "./moderation/routes";
 import { photoRoutes } from "./photos/routes";
 import { localStore, type PhotoStore } from "./photos/storage";
+import { reportError } from "./sentry";
 import { getTrail, listRatings, listTrails } from "./trails";
 
 export type Deps = {
@@ -120,6 +123,7 @@ export function createApp({ db, auth, sendEmail, providers = { google: false }, 
   app.notFound((c) => c.json({ error: "not_found" }, 404));
   app.onError((err, c) => {
     console.error(err);
+    if (!(err instanceof HTTPException && err.status < 500)) reportError(err, c.req.method, routePath(c, -1));
     return c.json({ error: "server_error" }, 500);
   });
   return app;

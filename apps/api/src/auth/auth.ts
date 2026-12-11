@@ -4,9 +4,11 @@ import { APP_NAME } from "@trailaroo/core";
 import { account, type Db, eq, passkey as passkeyTable, session, user, verification } from "@trailaroo/db";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { isAPIError } from "better-auth/api";
 import { emailOTP, magicLink } from "better-auth/plugins";
 import { v7 as uuidv7 } from "uuid";
 import { type Env, isPublicSite, staffEmails } from "../env";
+import { reportError } from "../sentry";
 import type { SendEmail, SignInEmail } from "./email";
 
 /** Codes and links last 10 minutes; 3 wrong codes and that code is spent. */
@@ -52,6 +54,16 @@ export function createAuth({ db, env, sendEmail }: { db: Db; env: Env; sendEmail
     database: drizzleAdapter(db, { provider: "pg", schema: { user, session, account, verification, passkey: passkeyTable } }),
     // Origin and CSRF checks stay on everywhere, tests included (Better Auth skips them under Vitest by default).
     advanced: { cookiePrefix: "ta", disableOriginCheck: false, disableCSRFCheck: false, database: { generateId: () => uuidv7() } },
+    // Better Auth answers its own errors, so they never reach the app's onError. Refusals (4xx) are normal and not reported.
+    onAPIError: {
+      onError: (err) => {
+        if (isAPIError(err)) {
+          if (err.statusCode < 500) return;
+          console.error(err); // Better Auth already logs every other kind
+        }
+        reportError(err, "ALL", "/api/auth/*");
+      },
+    },
     rateLimit: { enabled: isPublicSite(env) },
     session: { expiresIn: 60 * 60 * 24 * 60, updateAge: 60 * 60 * 24 },
     user: {
