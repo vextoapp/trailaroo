@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",
-    "build": "esbuild src/main.ts src/db-cli.ts src/jobs.ts --bundle --platform=node --format=esm --outdir=dist --external:@electric-sql/pglite --external:@electric-sql/pglite-postgis --external:sharp --banner:js=\"import { createRequire as __bannerRequire } from 'node:module'; const require = __bannerRequire(import.meta.url);\" && rm -rf migrations && cp -R ../../packages/db/migrations migrations",
+    "build": "esbuild src/main.ts src/db-cli.ts src/jobs.ts --bundle --platform=node --format=esm --outdir=dist --external:@electric-sql/pglite --external:@electric-sql/pglite-postgis --external:sharp --external:@sentry/node --banner:js=\"import { createRequire as __bannerRequire } from 'node:module'; const require = __bannerRequire(import.meta.url);\" && rm -rf migrations && cp -R ../../packages/db/migrations migrations",
     "start": "node dist/main.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
@@ -16,6 +16,7 @@
     "@electric-sql/pglite-postgis": "0.3.1",
     "@hono/node-server": "2.1.11",
     "@hono/zod-openapi": "1.6.3",
+    "@sentry/node": "11.25.0",
     "aws4fetch": "1.0.20",
     "better-auth": "1.7.29",
     "exifr": "7.1.3",

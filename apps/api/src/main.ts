@@ -8,6 +8,9 @@ import { createAuth } from "./auth/auth";
 import { emailSender } from "./auth/email";
 import { envSchema } from "./env";
 import { chooseStore } from "./photos/storage";
+import { startSentry } from "./sentry";
+
+startSentry(process.env.SENTRY_DSN || undefined); // first, so a failed start is reported too
 
 // Local dev needs no setup: an in-process PGlite database in .data/pglite. Production must name its Postgres.
 const url = process.env.DATABASE_URL || (process.env.NODE_ENV === "production" ? undefined : "pglite://.data/pglite");

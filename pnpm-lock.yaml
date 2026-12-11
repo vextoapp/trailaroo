@@ -53,6 +53,9 @@ importers:
       '@hono/zod-openapi':
         specifier: 1.6.3
         version: 1.6.3(hono@4.13.23)(zod@4.6.7)
+      '@sentry/node':
+        specifier: 11.25.0
+        version: 11.25.0(rollup@4.70.2)
       aws4fetch:
         specifier: 1.0.20
         version: 1.0.20
