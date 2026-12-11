@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_LOCALE, t } from "@trailaroo/core";
+import { DEFAULT_LOCALE, t } from "@trailaroo/core/client";
 import { useEffect } from "react";
 import "./globals.css";
 
