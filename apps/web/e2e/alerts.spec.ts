@@ -246,7 +246,7 @@ test.describe(() => {
     await expect(safety(page)).not.toContainText(NO_ALERTS);
   });
 
-  test("the panel fetches the file again every 5 minutes; an older file or a failed load keeps what it shows", async ({ page }) => {
+  test("the panel fetches the file again every 3 minutes; an older file or a failed load keeps what it shows", async ({ page }) => {
     await page.clock.install();
     let response = { status: 200, body: alertsFile({ parkAlerts: [alert({ title: "First notice" })] }) };
     await page.route("**/conditions/alerts.json", (r) => r.fulfill({ ...response, contentType: "application/json" }));
@@ -254,17 +254,17 @@ test.describe(() => {
     await expect(safety(page)).toContainText("First notice");
 
     response = { status: 503, body: '{"error":"unavailable"}' };
-    await reloadAfter(page, "05:00");
+    await reloadAfter(page, "03:00");
     await expect(safety(page)).toContainText("First notice");
     await expect(safety(page)).not.toContainText("We couldn't load alerts.");
 
     response = { status: 200, body: alertsFile({ generatedMin: -60, parkAlerts: [alert({ title: "Older notice" })] }) };
-    await reloadAfter(page, "05:00");
+    await reloadAfter(page, "03:00");
     await expect(safety(page)).toContainText("First notice");
     await expect(safety(page)).not.toContainText("Older notice");
 
     response = { status: 200, body: alertsFile({ generatedMin: 1, parkAlerts: [alert({ title: "Newer notice" })] }) };
-    await page.clock.fastForward("05:00");
+    await page.clock.fastForward("03:00");
     await expect(safety(page)).toContainText("Newer notice");
     await expect(safety(page)).not.toContainText("First notice");
   });
@@ -399,7 +399,7 @@ test.describe("Explore closures", () => {
     await expect(card(page, fixtureName)).toHaveCount(0);
   });
 
-  test("Explore fetches closures again every 5 minutes, and never goes back to an older file", async ({ page }) => {
+  test("Explore fetches closures again every 3 minutes, and never goes back to an older file", async ({ page }) => {
     await page.clock.install();
     let body = alertsFile({ npwsGoodMin: -120, parkAlerts: [closure] });
     await page.route("**/conditions/alerts.json", (r) => r.fulfill({ status: 200, contentType: "application/json", body }));
@@ -407,12 +407,12 @@ test.describe("Explore closures", () => {
     await expect(page.getByRole("note").filter({ hasText: "Closures may be out of date" })).toBeVisible();
 
     body = alertsFile({ generatedMin: 1, parkAlerts: [closure] });
-    await page.clock.fastForward("05:00");
+    await page.clock.fastForward("03:00");
     await expect(card(page, fixtureName).getByRole("note")).toContainText("Closed");
     await expect(page.getByRole("note").filter({ hasText: "Closures may be out of date" })).toHaveCount(0);
 
     body = alertsFile({ npwsGoodMin: -120, generatedMin: -60, parkAlerts: [closure] });
-    await reloadAfter(page, "05:00");
+    await reloadAfter(page, "03:00");
     await expect(card(page, fixtureName).getByRole("note")).toContainText("Closed");
     await expect(page.getByRole("note").filter({ hasText: "Closures may be out of date" })).toHaveCount(0);
   });

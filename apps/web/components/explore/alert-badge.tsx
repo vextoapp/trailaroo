@@ -24,7 +24,7 @@ export type ClosuresProps = {
 };
 
 /** While Explore is open and visible, the file is fetched again this often (the worker writes it every 20 minutes). */
-const RELOAD_MS = 5 * 60_000;
+const RELOAD_MS = 3 * 60_000;
 
 /** What the alerts file says right now, for the cards; `key` changes only when something Explore shows would. */
 type View =
