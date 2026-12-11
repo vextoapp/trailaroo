@@ -24,7 +24,7 @@ const translator = <C extends Record<string, string>>(c: C) => (key: keyof C & s
 /** Park alerts shown before the rest fold into "N more". */
 const SHOWN = 3;
 /** While the page is open and visible, the file is fetched again this often (the worker writes it every 20 minutes). */
-const RELOAD_MS = 5 * 60_000;
+const RELOAD_MS = 3 * 60_000;
 const DAY_MS = 86_400_000;
 /** Formatters for the visitor's locale, in Sydney time. */
 function formats(locale: string) {
