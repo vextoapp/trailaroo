@@ -22,12 +22,12 @@ export function scrubEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
  * Error reports only, and only when there is a DSN. The integrations are a short allow-list, not Sentry's defaults:
  * none of them reads requests, console output or variables, because those hold emails, sessions and locations.
  */
-export function startSentry(dsn: string | undefined, transport?: Sentry.NodeOptions["transport"]): void {
+export function startSentry(dsn: string | undefined, service: "api" | "sweeps" | "summaries", transport?: Sentry.NodeOptions["transport"]): void {
   if (!dsn) return;
   Sentry.init({
     dsn,
     transport,
-    initialScope: { tags: { service: "api" } },
+    initialScope: { tags: { service } },
     defaultIntegrations: false,
     integrations: [
       Sentry.linkedErrorsIntegration(),
@@ -45,4 +45,11 @@ export function startSentry(dsn: string | undefined, transport?: Sentry.NodeOpti
 /** Reports a failed request. `route` is the pattern (/v1/users/:handle), never the real path. Does nothing without a DSN. */
 export function reportError(err: unknown, method: string, route: string): void {
   Sentry.captureException(err, { tags: { method, route } });
+}
+
+/** For a scheduled job that finished but left its work undone. Waits for the report to go, because the job exits next. */
+export async function reportProblem(message: string): Promise<void> {
+  // As an Error: Sentry titles a bare message after the calling function. The fingerprint keeps each problem its own issue.
+  Sentry.captureException(new Error(message), { level: "warning", fingerprint: [message] });
+  await Sentry.flush(5000);
 }

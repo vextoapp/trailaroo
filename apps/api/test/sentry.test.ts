@@ -19,7 +19,7 @@ describe("error reports", () => {
   beforeAll(async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     api = await testApi();
-    startSentry("https://key@example.ingest.de.sentry.io/1", (options) =>
+    startSentry("https://key@example.ingest.de.sentry.io/1", "api", (options) =>
       Sentry.createTransport(options, async (request) => {
         sent.push(typeof request.body === "string" ? request.body : new TextDecoder().decode(request.body));
         return { statusCode: 200 };

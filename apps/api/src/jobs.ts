@@ -6,9 +6,11 @@ import { chooseAi } from "./ai";
 import { runSummaries } from "./jobs/summaries";
 import { describeSweep, runSweeps } from "./jobs/sweeps";
 import { chooseStore } from "./photos/storage";
+import { reportProblem, startSentry } from "./sentry";
 
 const [job] = process.argv.slice(2);
 if (job !== "summaries" && job !== "sweeps") throw new Error("usage: jobs summaries|sweeps");
+startSentry(process.env.SENTRY_DSN || undefined, job); // a job that throws is reported, then exits as before
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is not set");
 // Only what the jobs use: a cron service shouldn't need the sign-in or email secrets.
@@ -27,8 +29,11 @@ try {
     console.log(ai ? `summaries by ${ai.provider}` : "no AI settings: no summaries written");
     const r = await runSummaries({ db: database.db, summariser, capUsd: env.AI_MONTHLY_CAP_USD });
     console.log(`summaries: ${r.written} written, ${r.skipped} unchanged, ${r.rejected} rejected (bad citations or a failed AI call)${r.capReached ? ", stopped: AI cap reached or no key" : ""}`);
+    if (r.rejected > 0 && r.written === 0) await reportProblem("Weekly summaries: every summary was rejected or its AI call failed");
   } else {
-    console.log(describeSweep(await runSweeps({ db: database.db, store: chooseStore(process.env) })));
+    const r = await runSweeps({ db: database.db, store: chooseStore(process.env) });
+    console.log(describeSweep(r));
+    if (r.photosSkipped) await reportProblem("Nightly sweep: no photo storage, so unposted photos and deleted accounts were not removed");
   }
 } finally {
   await database.close();
