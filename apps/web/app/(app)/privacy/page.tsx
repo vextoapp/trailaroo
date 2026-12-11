@@ -11,6 +11,8 @@ export default function Privacy() {
       <p>{t("privacy.intro", { app: APP_NAME })}</p>
       <h2>{t("privacy.visits")}</h2>
       <p>{t("privacy.visitsBody")}</p>
+      <h2>{t("privacy.errors")}</h2>
+      <p>{t("privacy.errorsBody")}</p>
       <h2>{t("privacy.account")}</h2>
       <p>{t("privacy.accountBody")}</p>
       <h2>{t("privacy.device")}</h2>
