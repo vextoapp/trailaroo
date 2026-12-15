@@ -9,6 +9,9 @@ let api: Awaited<ReturnType<typeof testApi>>;
 const trail = trailFile.trails.find((t) => t.pois?.some((p) => p.kind === "water"));
 if (!trail) throw new Error("no trail with a water point");
 const water = trail.pois?.find((p) => p.kind === "water")?.osm ?? "";
+/** A unique note per report. Letters only: random digits can look like a phone number, which holds the report. */
+let notes = 0;
+const note = () => "abcdefghijklmnopqrstuvwxyz"[notes++];
 let newbie = "";
 let other = "";
 let steward = "";
@@ -67,13 +70,13 @@ describe("condition reports", () => {
   });
 
   it("never clears a safety report by votes: it's marked disputed for a steward instead", async () => {
-    const r = await made(await post(newbie, { type: "flooded", note: `creek ${Math.random()}` }));
+    const r = await made(await post(newbie, { type: "flooded", note: `creek ${note()}` }));
     for (const v of [other]) expect(await (await vote(v, r.id, "gone")).json()).toEqual({ cleared: false });
     expect((await list()).find((x) => x.id === r.id)).toMatchObject({ disputed: true });
   });
 
   it("marks a Member's closure unconfirmed; only Trusted members and stewards post closures as confirmed", async () => {
-    const memberClosure = await made(await post(other, { type: "closed", note: `member ${Math.random()}` }));
+    const memberClosure = await made(await post(other, { type: "closed", note: `member ${note()}` }));
     expect(memberClosure.unconfirmed).toBe(true);
     const stewardClosure = await made(await post(steward, { type: "closed" }));
     expect(stewardClosure.unconfirmed).toBe(false);
@@ -86,7 +89,7 @@ describe("condition reports", () => {
   });
 
   it("ignores 'Still there' from new accounts, and never extends a report past twice its life", async () => {
-    const r = await made(await post(steward, { type: "muddy", note: `mud ${Math.random()}` }));
+    const r = await made(await post(steward, { type: "muddy", note: `mud ${note()}` }));
     const brandNew = await signIn(api, "sock@example.com", "192.0.2.86");
     expect(await made(await vote(brandNew, r.id, "still"))).toMatchObject({ confirmations: 0 });
     await api.database.db.update(conditionReports).set({ createdAt: sql`now() - interval '5 days 23 hours'` }).where(eq(conditionReports.id, r.id));
