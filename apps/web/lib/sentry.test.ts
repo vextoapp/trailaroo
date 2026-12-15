@@ -17,8 +17,18 @@ describe("scrubEvent", () => {
   it("removes SyntaxError messages, which can quote stored data", () => {
     const event = scrubEvent({
       type: undefined,
-      exception: { values: [{ type: "SyntaxError", value: 'Unexpected token in JSON at "my secret"' }, { type: "TypeError", value: "x is undefined" }] },
+      exception: { values: [{ type: "SyntaxError", value: 'Unexpected token in JSON at "my secret"' }, { type: "React ErrorBoundary SyntaxError", value: 'Unexpected token in JSON at "my secret"' }, { type: "TypeError", value: "x is undefined" }] },
     } as ErrorEvent);
-    expect(event.exception?.values?.map((v) => v.value)).toEqual(["SyntaxError (message removed)", "x is undefined"]);
+    expect(event.exception?.values?.map((v) => v.value)).toEqual(["SyntaxError (message removed)", "SyntaxError (message removed)", "x is undefined"]);
+  });
+
+  it("drops event details, the timezone and the language", () => {
+    const event = scrubEvent({
+      type: undefined,
+      extra: { arguments: [{ type: "click", target: 'button[aria-label="Delete my hike"]' }] },
+      contexts: { culture: { timezone: "Australia/Sydney", locale: "en-AU" }, react: { version: "19" } },
+    } as ErrorEvent);
+    expect(event.extra).toBeUndefined();
+    expect(event.contexts).toEqual({ react: { version: "19" } });
   });
 });
