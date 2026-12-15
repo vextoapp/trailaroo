@@ -23,14 +23,20 @@ export const sentryOptions = {
   beforeSend: scrubEvent,
 };
 
-/** Drops the query string and fragment from URLs, and the text of SyntaxErrors (JSON.parse quotes its input). */
+/**
+ * Drops the query string and fragment from URLs, the text of SyntaxErrors (JSON.parse quotes its input), what a
+ * crashed callback was called with (event details, the clicked button's label), and the timezone and language.
+ */
 export function scrubEvent(event: ErrorEvent): ErrorEvent {
   if (event.request) {
     if (event.request.url) event.request.url = event.request.url.split(/[?#]/)[0];
     delete event.request.query_string;
   }
+  delete event.extra;
+  delete event.contexts?.culture;
   for (const ex of event.exception?.values ?? []) {
-    if (ex.type === "SyntaxError") ex.value = "SyntaxError (message removed)";
+    // React error boundaries add a second copy named "React ErrorBoundary SyntaxError".
+    if (ex.type?.endsWith("SyntaxError")) ex.value = "SyntaxError (message removed)";
   }
   event.breadcrumbs = undefined;
   return event;
