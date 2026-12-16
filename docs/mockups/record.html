@@ -16,16 +16,15 @@
   body[data-state="autopaused"] [data-in]:not([data-in~="autopaused"]),
   body[data-state="othertab"] [data-in]:not([data-in~="othertab"]),
   body[data-state="pocket"] [data-in]:not([data-in~="pocket"]) { display: none !important; }
-  /* The nav stays on the screens where you aren't recording here. In another tab, its Record item says Recording. */
-  body:not([data-state="ready"]):not([data-state="othertab"]) .nav { display: none; }
-  body:not([data-state="ready"]):not([data-state="othertab"]) .main { padding-bottom: var(--space-4); }
-  @media (min-width: 1024px) { body:not([data-state="ready"]):not([data-state="othertab"]) { grid-template-columns: minmax(0, 1fr); } }
-  body[data-state="othertab"] .nav .rec-live { display: inline-flex; }
-  body[data-state="othertab"] .nav .nav-record .lbl { display: none; }
+  /* The nav stays on in every state except Pocket, so a hiker can switch tabs mid-recording. Its Record item says Recording. */
+  body[data-state="pocket"] .nav { display: none; }
+  body[data-state="recording"] .nav .rec-live, body[data-state="autopaused"] .nav .rec-live, body[data-state="offroute"] .nav .rec-live, body[data-state="gap"] .nav .rec-live, body[data-state="othertab"] .nav .rec-live { display: inline-flex; }
+  body[data-state="recording"] .nav .nav-record .lbl, body[data-state="autopaused"] .nav .nav-record .lbl, body[data-state="offroute"] .nav .nav-record .lbl, body[data-state="gap"] .nav .nav-record .lbl, body[data-state="othertab"] .nav .nav-record .lbl { display: none; }
 
   /* Mock-up switches: whether the screen was opened with a trail, whether Wake Lock exists, before or after sunset. */
   body[data-trail="none"] .when-trail, body:not([data-trail="none"]) .no-trail { display: none !important; }
   body:not([data-wake="no"]) .no-wake { display: none; }
+  body[data-wake="no"] .has-wake { display: none; }
   body[data-sun="late"] .sun-ok, body:not([data-sun="late"]) .sun-late { display: none; }
 
   .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); border: 1.5px dashed var(--border); border-radius: var(--radius-m); font-size: var(--step--1); }
@@ -172,7 +171,7 @@
 
     <div class="notice" role="note">
       <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
-      <div><strong>Keep the app open while you record.</strong> Phones stop web apps from using GPS when the screen locks. We keep the screen on and you can switch to a dark pocket screen to save battery.</div>
+      <div><strong>Keep the app open while you record.</strong> Phones stop web apps from using GPS when the screen locks. <span class="has-wake">We keep the screen on and you can switch to a dark pocket screen to save battery.</span><span class="no-wake">Keep the screen on yourself while you record.</span></div>
     </div>
 
     <div class="notice no-wake" data-severity="warning" role="note">
