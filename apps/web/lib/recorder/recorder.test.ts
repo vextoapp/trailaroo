@@ -184,6 +184,18 @@ describe("recorder", () => {
     expect(await a.db.recordings.count()).toBe(1);
   });
 
+  it("lets go of a recording another tab finished, when asked to check again", async () => {
+    const a = setup();
+    const rec = await a.r.start(START);
+    const b = setup(a.db, { lock: async () => false });
+    await b.r.resume();
+    expect(b.last().elsewhere).toBe(true);
+    await a.r.finish();
+    expect(await b.r.resume()).toBeUndefined();
+    expect(b.last()).toMatchObject({ elsewhere: false, recording: undefined });
+    expect((await a.db.recordings.get(rec.id))?.state).toBe("finished");
+  });
+
   it("stops and says so when phone storage is full", async () => {
     const { db, clock, gps, r, last } = setup();
     const rec = await r.start(START);

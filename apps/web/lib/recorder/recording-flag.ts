@@ -1,0 +1,36 @@
+// A one-bit signal that a recording is open on this phone, so the header can show its "Recording" dot on every
+// page without loading Dexie or the recorder. The record screen sets it; other tabs hear it through the storage event.
+import { useSyncExternalStore } from "react";
+
+const KEY = "trailaroo.recording";
+const EVENT = "trailaroo:recording";
+
+export function setRecordingFlag(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(KEY, "1");
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* storage blocked: the dot just doesn't show */
+  }
+  window.dispatchEvent(new Event(EVENT));
+}
+
+const read = () => {
+  try {
+    return localStorage.getItem(KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+const subscribe = (notify: () => void) => {
+  const onStorage = (e: StorageEvent) => e.key === KEY && notify();
+  window.addEventListener(EVENT, notify);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(EVENT, notify);
+    window.removeEventListener("storage", onStorage);
+  };
+};
+
+/** Whether a recording is open on this phone (false on the server and until the page has hydrated). */
+export const useRecordingFlag = (): boolean => useSyncExternalStore(subscribe, read, () => false);

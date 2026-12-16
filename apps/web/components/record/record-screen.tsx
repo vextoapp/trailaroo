@@ -1,0 +1,311 @@
+"use client";
+import { formatDistance, type Position } from "@trailaroo/core/client";
+import type { FollowTrail } from "@trailaroo/core/navigation";
+import { rt } from "@trailaroo/core/record-i18n";
+import { type Point, presetFor } from "@trailaroo/core/recording";
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useRef, useState } from "react";
+import * as z from "zod/mini";
+import { Sheet } from "@/components/explore/sheet";
+import { Icon } from "@/components/icon";
+import { readStored, writeStored } from "@/lib/device-store";
+import type { LocationSource } from "@/lib/location";
+import { watchBattery } from "@/lib/recorder/battery";
+import { clock } from "@/lib/recorder/format";
+import { type LiveSnapshot, type Recorder, recorder } from "@/lib/recorder/recorder";
+import { setRecordingFlag } from "@/lib/recorder/recording-flag";
+import { keepAwake } from "@/lib/recorder/wake-lock";
+import { RecordAlerts } from "./alerts";
+import { LiveStats, liveNumbers } from "./live-stats";
+import { PocketScreen } from "./pocket-screen";
+import { ElsewherePanel, ReadyPanel, type StartOptions } from "./ready-panel";
+
+const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
+
+const KEEP_OPEN_KEY = "trailaroo.record.keep-open-seen";
+const seenSchema = z.literal(true);
+const at = (p: Point): Position => [p.lon, p.lat];
+
+/** Dev builds only: `/record?gps=replay` walks a track instead of reading GPS. The import is cut from production builds. */
+async function devSource(trail?: FollowTrail): Promise<LocationSource | undefined> {
+  if (process.env.NODE_ENV !== "production" && new URLSearchParams(location.search).get("gps") === "replay") {
+    const [{ replaySource }, { REPLAY_TRACK }] = await Promise.all([import("@/lib/replay-location"), import("@/lib/dev/replay-track")]);
+    return replaySource(trail ? trail.lines.flat() : REPLAY_TRACK, { speedMps: 3 });
+  }
+  return undefined;
+}
+
+/** The current time, moving on every second while `on`. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [on]);
+  return now;
+}
+
+/**
+ * The record screen (docs/mockups/record.html): pick an activity, record with a live map and a text panel of stats,
+ * a black pocket screen, and the alerts that say when the track isn't being kept. The recorder is a module singleton, so
+ * leaving this page doesn't stop a recording; coming back picks it up. Loaded lazily (lazy-record.tsx).
+ */
+export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
+  const [rec, setRec] = useState<Recorder>();
+  const [snap, setSnap] = useState<LiveSnapshot>();
+  const [opened, setOpened] = useState<"loading" | "ok" | "failed">("loading");
+  const [starting, setStarting] = useState(false);
+  const [startFailed, setStartFailed] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [pocket, setPocket] = useState(false);
+  const [follow, setFollow] = useState(true);
+  const [note, setNote] = useState("");
+  const [dismissed, setDismissed] = useState<string>();
+  const [keepOpenSeen] = useState(() => readStored(KEEP_OPEN_KEY, seenSchema) === true);
+  const [awake, setAwake] = useState(false);
+  const [battery, setBattery] = useState<{ level: number; hoursLeft: number | null }>();
+  const [track, setTrack] = useState<Position[]>([]);
+  const points = useRef<Point[]>([]);
+  const latest = useRef<LiveSnapshot>(undefined);
+
+  const open = snap?.recording?.state === "finished" ? undefined : snap?.recording;
+  const active = open !== undefined && !snap?.elsewhere;
+  const now = useNow(active);
+  // When the stats were worked out, so the moving clock can carry on from there.
+  const [statsAt, setStatsAt] = useState(Date.now);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new stats object is the signal; the time is read inside
+  useEffect(() => setStatsAt(Date.now()), [snap?.stats]);
+
+  // The recorder: one for the whole app. Opening it resumes an unfinished recording (adding a gap for the time away).
+  const openRecorder = useCallback(async (r: Recorder) => {
+    setOpened("loading");
+    try {
+      await r.resume();
+      setOpened("ok");
+    } catch (e) {
+      console.error(e);
+      setOpened("failed");
+    }
+  }, []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per visit; the trail only picks a dev replay track
+  useEffect(() => {
+    let live = true;
+    void devSource(trail).then((source) => {
+      if (!live) return;
+      const r = recorder(source);
+      setRec(r);
+      void openRecorder(r);
+    });
+    return () => {
+      live = false;
+    };
+  }, [openRecorder]);
+  useEffect(() => {
+    if (!rec) return;
+    return rec.subscribe((s) => {
+      latest.current = s;
+      setSnap(s);
+    });
+  }, [rec]);
+
+  // Another tab was recording: take over once it's closed, when this tab is looked at again.
+  const elsewhere = snap?.elsewhere === true;
+  useEffect(() => {
+    if (!rec || !elsewhere) return;
+    const back = () => !document.hidden && void rec.resume().catch(console.error);
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [rec, elsewhere]);
+
+  // The header's Recording dot.
+  const isOpen = open !== undefined;
+  useEffect(() => {
+    if (opened === "ok") setRecordingFlag(isOpen);
+  }, [opened, isOpen]);
+
+  // Keep the screen on, and watch the battery, while this tab records.
+  useEffect(() => {
+    if (!active) return;
+    const lock = keepAwake();
+    setAwake(lock.supported);
+    const stop = watchBattery(setBattery);
+    return () => {
+      lock.release();
+      stop();
+    };
+  }, [active]);
+
+  // Every point of the open recording, for the map and the pace: those on the phone, then each new one.
+  const recId = open?.id;
+  useEffect(() => {
+    if (!rec || !recId) {
+      points.current = [];
+      setTrack([]);
+      return;
+    }
+    let live = true;
+    let loaded = false;
+    const early: Point[] = [];
+    const add = (p: Point) => {
+      if (p.seq <= (points.current.at(-1)?.seq ?? -1)) return;
+      points.current.push(p);
+      setTrack((t) => [...t, at(p)]);
+    };
+    const off = rec.on((e) => {
+      if (e.type !== "point" || e.recording.id !== recId) return;
+      if (loaded) add(e.point);
+      else early.push(e.point);
+    });
+    rec.points(recId).then((all) => {
+      if (!live) return;
+      points.current = all;
+      loaded = true;
+      setTrack(all.map(at));
+      for (const p of early) add(p);
+    }, console.error);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [rec, recId]);
+
+  const tryAgain = () => rec && void rec.resume().catch(console.error);
+  const start = async (o: StartOptions) => {
+    if (!rec) return;
+    setStarting(true);
+    setStartFailed(false);
+    try {
+      await rec.start({ ...o, trail });
+      writeStored(KEEP_OPEN_KEY, true);
+    } catch (e) {
+      console.error(e);
+      // The two-tabs race: the recorder has already said "recording in another tab", which this screen shows.
+      if (!latest.current?.elsewhere) setStartFailed(true);
+    } finally {
+      setStarting(false);
+    }
+  };
+  const waypoint = async () => {
+    const w = await rec?.addWaypoint().catch(() => undefined);
+    setNote(rt(w ? "record.waypoint.saved" : "record.waypoint.noFix"));
+  };
+  const finish = async () => {
+    setConfirming(false);
+    setPocket(false);
+    await rec?.finish().catch(console.error);
+  };
+
+  const h1 = <h1 className={snap?.recording ? "visually-hidden" : undefined}>{rt("record.title")}</h1>;
+  if (opened === "failed") {
+    return (
+      <div className="ready">
+        {h1}
+        <div className="notice loud" data-severity="danger" role="alert">
+          <Icon id="i-alert" />
+          <div>
+            <h3>{rt("record.error.open.title")}</h3>
+            <p>{rt("record.error.open.body")}</p>
+          </div>
+          <div className="actions"><button type="button" className="btn btn-primary" onClick={() => rec && void openRecorder(rec)}>{rt("record.tryAgain")}</button></div>
+        </div>
+      </div>
+    );
+  }
+  if (!snap || opened === "loading") {
+    return (
+      <div className="ready">
+        {h1}
+        <p className="meta" role="status">{rt("record.loading")}</p>
+      </div>
+    );
+  }
+  if (snap.elsewhere) return <ElsewherePanel onCheck={tryAgain} />;
+
+  const r = snap.recording;
+  if (!r || (r.state === "finished" && dismissed === r.id)) {
+    return (
+      <>
+        {startFailed && <p className="notice" data-severity="danger" role="alert">{rt("record.error.start")}</p>}
+        <ReadyPanel trail={trail} starting={starting} keepOpenSeen={keepOpenSeen} onStart={(o) => void start(o)} />
+      </>
+    );
+  }
+  const numbers = liveNumbers(r, snap.stats, statsAt, snap.autoPaused, now);
+  if (r.state === "finished") {
+    return (
+      <div className="ready">
+        <h1>{rt("record.finished.title")}</h1>
+        <p>{rt("record.finished.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
+        <button type="button" className="btn btn-primary" onClick={() => setDismissed(r.id)}>{rt("record.finished.done")}</button>
+      </div>
+    );
+  }
+
+  const paused = r.state === "paused";
+  const level = battery ? Math.round(battery.level * 100) : undefined;
+  return (
+    <div className="live">
+      {h1}
+      <div className="banner-slot">
+        <RecordAlerts snap={snap} onTryAgain={tryAgain} />
+      </div>
+      <div className="map live-map">
+        <RecordMap trail={r.trail} points={track} gaps={r.gaps} here={snap.lastFix} followMe={follow} onUserMove={() => setFollow(false)} />
+        <div className="map-controls">
+          <button type="button" className="btn btn-icon" aria-pressed={follow} aria-label={rt("record.map.centre")} onClick={() => setFollow(true)}>
+            <Icon id="i-locate" />
+          </button>
+        </div>
+      </div>
+      <LiveStats rec={r} stats={snap.stats} statsAt={statsAt} preset={presetFor(r.activity)} points={points.current} lastFix={snap.lastFix} autoPaused={snap.autoPaused} now={now}>
+        <div className="controls">
+          <button type="button" className="btn btn-primary pause" onClick={() => void (paused ? rec?.unpause() : rec?.pause())}>
+            <Icon id={paused ? "i-play" : "i-pause"} />
+            {rt(paused ? "record.resume" : "record.pause")}
+          </button>
+          <button type="button" className="btn" onClick={() => void waypoint()}>
+            <Icon id="i-pin" />
+            {rt("record.waypoint")}
+          </button>
+          <button type="button" className="btn" onClick={() => setPocket(true)}>
+            <Icon id="i-lock" />
+            {rt("record.pocket")}
+          </button>
+          <button type="button" className="btn btn-danger" onClick={() => setConfirming(true)}>
+            <Icon id="i-stop" />
+            {rt("record.finish")}
+          </button>
+        </div>
+        <div className="meta">
+          <p role="status">{note}</p>
+          <p>
+            <Icon small id="i-battery" /> {rt(awake ? "record.screenOn" : "record.screenMayLock")}{" "}
+            {level !== undefined && (battery?.hoursLeft ? rt("record.battery.left", { level, duration: hoursText(battery.hoursLeft) }) : rt("record.battery", { level }))}
+          </p>
+        </div>
+      </LiveStats>
+      {pocket && <PocketScreen time={clock(numbers.elapsedS)} distance={formatDistance(numbers.distanceM)} onClose={() => setPocket(false)} />}
+      <Sheet
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        title={rt("record.finish.title")}
+        foot={
+          <>
+            <button type="button" className="btn" onClick={() => setConfirming(false)}>{rt("record.finish.keep")}</button>
+            <button type="button" className="btn btn-primary" onClick={() => void finish()}>{rt("record.finish")}</button>
+          </>
+        }
+      >
+        <p>{rt("record.finish.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
+      </Sheet>
+    </div>
+  );
+}
+
+/** "3 h 30 min", to the nearest 5 minutes. */
+function hoursText(hours: number): string {
+  const mins = Math.max(5, Math.round((hours * 60) / 5) * 5);
+  return mins < 60 ? rt("record.duration.min", { m: mins }) : rt("record.duration.hm", { h: Math.floor(mins / 60), m: mins % 60 });
+}

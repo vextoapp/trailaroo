@@ -274,7 +274,14 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
       return serial(async () => {
         if (owns() && stopWatch) return rec;
         const open = await findOpen();
-        return open ? resumeFrom(open, t) : undefined;
+        if (open) return resumeFrom(open, t);
+        if (elsewhere) {
+          // The other tab finished or discarded it: this one has nothing to show or record any more.
+          rec = undefined;
+          elsewhere = false;
+          publish();
+        }
+        return undefined;
       });
     },
 
@@ -467,10 +474,10 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
 export type Recorder = ReturnType<typeof createRecorder>;
 
 let shared: Recorder | undefined;
-/** The app's one recorder. Resumes an unfinished recording, and marks the time the page is hidden as a gap. */
-export function recorder(): Recorder {
+/** The app's one recorder (the first call picks its GPS source: dev builds pass a replay one). Resumes an unfinished recording, and marks the time the page is hidden as a gap. */
+export function recorder(source: LocationSource = browserLocation): Recorder {
   if (!shared) {
-    const r = createRecorder({ db: openRecorderDb(), source: browserLocation });
+    const r = createRecorder({ db: openRecorderDb(), source });
     shared = r;
     document.addEventListener("visibilitychange", () => (document.hidden ? r.pageHidden() : r.pageVisible()));
     void r.resume();
