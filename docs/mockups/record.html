@@ -13,18 +13,30 @@
   body[data-state="recording"] [data-in]:not([data-in~="recording"]),
   body[data-state="offroute"] [data-in]:not([data-in~="offroute"]),
   body[data-state="gap"] [data-in]:not([data-in~="gap"]),
+  body[data-state="autopaused"] [data-in]:not([data-in~="autopaused"]),
+  body[data-state="othertab"] [data-in]:not([data-in~="othertab"]),
   body[data-state="pocket"] [data-in]:not([data-in~="pocket"]) { display: none !important; }
-  body:not([data-state="ready"]) .nav { display: none; }
-  body:not([data-state="ready"]) .main { padding-bottom: var(--space-4); }
-  @media (min-width: 1024px) { body:not([data-state="ready"]) { grid-template-columns: minmax(0, 1fr); } }
+  /* The nav stays on the screens where you aren't recording here. In another tab, its Record item says Recording. */
+  body:not([data-state="ready"]):not([data-state="othertab"]) .nav { display: none; }
+  body:not([data-state="ready"]):not([data-state="othertab"]) .main { padding-bottom: var(--space-4); }
+  @media (min-width: 1024px) { body:not([data-state="ready"]):not([data-state="othertab"]) { grid-template-columns: minmax(0, 1fr); } }
+  body[data-state="othertab"] .nav .rec-live { display: inline-flex; }
+  body[data-state="othertab"] .nav .nav-record .lbl { display: none; }
+
+  /* Mock-up switches: whether the screen was opened with a trail, whether Wake Lock exists, before or after sunset. */
+  body[data-trail="none"] .when-trail, body:not([data-trail="none"]) .no-trail { display: none !important; }
+  body:not([data-wake="no"]) .no-wake { display: none; }
+  body[data-sun="late"] .sun-ok, body:not([data-sun="late"]) .sun-late { display: none; }
 
   .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); border: 1.5px dashed var(--border); border-radius: var(--radius-m); font-size: var(--step--1); }
   .demo .segmented { flex-wrap: wrap; }
+  .demo .group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .demo .segmented button { min-height: 36px; padding: 0 var(--space-3); font-size: var(--step--1); }
 
   .ready { display: grid; gap: var(--space-5); max-width: 640px; }
   .follow { display: flex; align-items: center; gap: var(--space-3); }
   .settings-rows .row label { flex: 1; display: grid; gap: 2px; cursor: pointer; }
+  .start:disabled { background: var(--surface-2); border-color: var(--border); color: var(--text-muted); cursor: not-allowed; }
   .start { min-height: 72px; font-size: var(--step-2); border-radius: var(--radius-l); }
 
   .live { display: grid; gap: var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100dvh - 120px); }
@@ -49,22 +61,43 @@
   .pocket .value { font-size: var(--step-5); font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
   .pocket .label { color: #A8B8B2; font-size: var(--step-1); }
   .pocket .unlock { justify-self: center; min-height: var(--tap-trail); padding: 0 var(--space-6); border-radius: 999px; border: 2px solid #6A7F78; background: none; color: #E9F0ED; font-weight: 700; font-size: var(--step-0); cursor: pointer; }
+  .picker { display: grid; gap: var(--space-3); }
+  .picker .fam-name { font-size: var(--step--1); color: var(--text-muted); font-weight: 650; margin-bottom: var(--space-1); }
+  .picker .chip { min-height: 40px; padding: 0 var(--space-3); font-size: var(--step--1); }
+  .route-back { fill: none; stroke: #2F80ED; stroke-width: 4; stroke-linecap: round; }
+  .progress .stats { text-align: center; }
+  .progress .sun-late { color: var(--warn); }
+  .paused-note { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; }
   .coords { font-size: var(--step-2); font-weight: 750; font-variant-numeric: tabular-nums; }
 </style>
 </head>
-<body data-screen="record" data-state="ready">
+<body data-screen="record" data-state="ready" data-trail="gibraltar" data-wake="yes" data-sun="ok">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
 
-  <div class="demo" data-in="ready recording offroute gap">
+  <div class="demo" data-in="ready recording autopaused offroute gap othertab">
     <span class="meta">Mock-up only. Show:</span>
     <div class="segmented" role="group" aria-label="Recording state">
       <button type="button" data-set="state=ready" aria-pressed="true">Before</button>
       <button type="button" data-set="state=recording" aria-pressed="false">Recording</button>
+      <button type="button" data-set="state=autopaused" aria-pressed="false">Auto-paused</button>
       <button type="button" data-set="state=offroute" aria-pressed="false">Off route</button>
       <button type="button" data-set="state=gap" aria-pressed="false">Gap</button>
+      <button type="button" data-set="state=othertab" aria-pressed="false">Other tab</button>
       <button type="button" data-set="state=pocket" aria-pressed="false">Pocket</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Following a trail">
+      <button type="button" data-set="trail=gibraltar" aria-pressed="true">Following a trail</button>
+      <button type="button" data-set="trail=none" aria-pressed="false">No trail</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Wake Lock">
+      <button type="button" data-set="wake=yes" aria-pressed="true">Wake Lock works</button>
+      <button type="button" data-set="wake=no" aria-pressed="false">No Wake Lock</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Time of day">
+      <button type="button" data-set="sun=ok" aria-pressed="true">Before sunset</button>
+      <button type="button" data-set="sun=late" aria-pressed="false">After sunset</button>
     </div>
   </div>
 
@@ -72,21 +105,67 @@
   <div class="ready" data-in="ready">
     <h1>Record</h1>
     <section aria-labelledby="act-h">
-      <h2 id="act-h" class="visually-hidden">Activity</h2>
-      <div class="chips wrap" data-single role="group" aria-label="Activity">
-        <button type="button" class="chip" aria-pressed="true"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Hike</button>
-        <button type="button" class="chip" aria-pressed="false">Walk</button>
-        <button type="button" class="chip" aria-pressed="false">Trail run</button>
-        <button type="button" class="chip" aria-pressed="false"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Mountain bike</button>
-        <button type="button" class="chip" aria-pressed="false">All 20 activities</button>
+      <h2 id="act-h">Activity</h2>
+      <div class="picker" data-single>
+        <div role="group" aria-labelledby="fam-foot">
+          <p class="fam-name" id="fam-foot">On foot</p>
+          <div class="chips wrap">
+            <button type="button" class="chip" aria-pressed="true" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Hiking</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Walking</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Running</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Trail running</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Backpacking</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Bird watching</button>
+          </div>
+        </div>
+        <div role="group" aria-labelledby="fam-technical">
+          <p class="fam-name" id="fam-technical">Technical on foot</p>
+          <div class="chips wrap">
+            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Rock climbing</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Via ferrata</button>
+          </div>
+        </div>
+        <div role="group" aria-labelledby="fam-bike">
+          <p class="fam-name" id="fam-bike">Bike</p>
+          <div class="chips wrap">
+            <button type="button" class="chip" aria-pressed="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Mountain biking</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Road biking</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Bike touring</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Horse riding</button>
+          </div>
+        </div>
+        <div role="group" aria-labelledby="fam-vehicle">
+          <p class="fam-name" id="fam-vehicle">Vehicle</p>
+          <div class="chips wrap">
+            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Off-road driving</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Scenic driving</button>
+          </div>
+        </div>
+        <div role="group" aria-labelledby="fam-snow">
+          <p class="fam-name" id="fam-snow">Snow</p>
+          <div class="chips wrap">
+            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Skiing</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Cross-country skiing</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Snowshoeing</button>
+          </div>
+        </div>
+        <div role="group" aria-labelledby="fam-water">
+          <p class="fam-name" id="fam-water">Water and camp</p>
+          <div class="chips wrap">
+            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Paddle sports</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Fishing</button>
+            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Camping</button>
+          </div>
+        </div>
       </div>
     </section>
 
     <ul class="rows">
-      <li><a class="row" href="trail.html"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg></span><span class="grow"><span class="meta">Following</span><strong>Gibraltar Peak</strong><span class="meta">8.2 km, downloaded for offline use</span></span><span class="end">Change</span></a></li>
+      <li class="when-trail"><a class="row" href="trail.html"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg></span><span class="grow"><span class="meta">Follow a trail</span><strong>Gibraltar Peak</strong><span class="meta">8.2 km out and back, downloaded for offline use</span></span><span class="end">Change</span></a></li>
+      <li class="no-trail"><a class="row" href="explore.html"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg></span><span class="grow"><span class="meta">Follow a trail</span><strong>No trail chosen</strong><span class="meta">Open a trail in Explore and tap Start this trail, or just record</span></span><span class="end">Find a trail</span></a></li>
     </ul>
 
-    <div class="notice" data-severity="ok" role="note">
+    <div class="notice when-trail" data-severity="ok" role="note">
       <svg class="icon" aria-hidden="true"><use href="icons.svg#i-sunset"/></svg>
       <div>At your pace you'll finish about <strong>5:40 pm</strong>, 2 h 20 min before sunset.</div>
     </div>
@@ -96,23 +175,43 @@
       <div><strong>Keep the app open while you record.</strong> Phones stop web apps from using GPS when the screen locks. We keep the screen on and you can switch to a dark pocket screen to save battery.</div>
     </div>
 
+    <div class="notice no-wake" data-severity="warning" role="note">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+      <div><strong>This browser can't keep the screen on.</strong> The screen may lock while you record, and the recording will then have gaps. Change your phone's screen timeout to a longer time, or use a newer browser.</div>
+    </div>
+
     <ul class="rows settings-rows">
-      <li class="row"><label for="s-plan"><strong>Tell someone my plan</strong><span class="meta">Sam gets your route now, and an alert with your last position if you're not back by 6:30 pm.</span></label><input id="s-plan" class="switch" type="checkbox" role="switch" checked></li>
-      <li class="row"><label for="s-live"><strong>Share live location</strong><span class="meta">Updates while the app is open. Shows when it last updated.</span></label><input id="s-live" class="switch" type="checkbox" role="switch"></li>
-      <li class="row"><label for="s-batt"><strong>Battery saver</strong><span class="meta">Dimmer screen, GPS every 5 seconds instead of every second.</span></label><input id="s-batt" class="switch" type="checkbox" role="switch"></li>
-      <li class="row"><label for="s-alert"><strong>Wrong-turn alerts</strong><span class="meta">Sound and a banner if you're 30 m off the trail.</span></label><input id="s-alert" class="switch" type="checkbox" role="switch" checked></li>
+      <li class="row" id="row-auto"><label for="s-auto"><strong>Auto-pause</strong><span class="meta" id="auto-meta">Pauses when you're slower than 1 km/h for 30 seconds, and carries on when you move.</span></label><input id="s-auto" class="switch" type="checkbox" role="switch" checked></li>
+      <li class="row"><label for="s-batt"><strong>Battery saver</strong><span class="meta">Keeps one GPS reading in five. Off-route alerts may come up to about 35 m off.</span></label><input id="s-batt" class="switch" type="checkbox" role="switch"></li>
+      <li class="row when-trail"><label for="s-alert"><strong>Wrong-turn alerts</strong><span class="meta">Sound and a banner if you're 30 m off the trail.</span></label><input id="s-alert" class="switch" type="checkbox" role="switch" checked></li>
     </ul>
 
     <button type="button" class="btn btn-primary start" data-set="state=recording"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start recording</button>
     <p class="sample-note">Sample data. Maps are drawings, not real maps.</p>
   </div>
 
+  <!-- This tab can't record: another tab already is -->
+  <div class="ready" data-in="othertab">
+    <h1>Record</h1>
+    <div class="notice loud" data-severity="warning" role="alert">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+      <div><h3>Recording in another tab</h3><p>A recording is already running in another tab or window of this app. Only one recording can run at a time, so you can't start another here. Switch to that tab to pause or finish it.</p></div>
+      <div class="actions"><button type="button" class="btn">Check again</button></div>
+    </div>
+    <button type="button" class="btn btn-primary start" disabled aria-describedby="other-why"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start recording</button>
+    <p class="meta" id="other-why">Start is off until that recording is finished.</p>
+  </div>
+
   <!-- While recording -->
-  <div class="live" data-in="recording offroute gap">
+  <div class="live" data-in="recording autopaused offroute gap">
     <div class="banner-slot">
+      <div class="notice loud" data-severity="warning" role="status" data-in="autopaused">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>
+        <div><h3>Paused: not moving</h3><p>Auto-pause stopped the clock at 1:12. It starts again as soon as you move.</p></div>
+      </div>
       <div class="notice loud" data-severity="danger" role="alert" data-in="offroute">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
-        <div><h3>You're 40 m off the trail</h3><p>The track is behind you to the south-east.</p></div>
+        <div><h3>You're 40 m off the trail</h3><p>The trail is to your south-west, bearing 215°. The map draws a line back to it.</p></div>
         <div class="actions"><button type="button" class="btn btn-primary">Route back to trail</button><button type="button" class="btn" data-set="state=recording">I'm going this way on purpose</button></div>
       </div>
       <div class="notice loud" data-severity="warning" role="alert" data-in="gap">
@@ -123,19 +222,20 @@
       </div>
     </div>
 
-    <div class="map live-map" role="region" aria-label="Live map: you are on Gibraltar Peak track, 4.6 km along. The stats panel gives the same information as text.">
+    <div class="map live-map" role="region" aria-label="Live map: your recorded track so far, with any gaps drawn dashed. The stats panel gives the same information as text.">
       <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <use href="icons.svg#terrain" class="terrain"/>
         <use href="icons.svg#terrain-water" class="creek"/>
         <path class="route-casing" d="M110 520 C190 500 230 470 300 450 S380 380 430 340 S520 300 560 250 S600 210 610 200"/>
         <path class="route" d="M110 520 C190 500 230 470 300 450 S380 380 430 340 S520 300 560 250 S600 210 610 200" style="opacity: 0.45"/>
         <path class="track" d="M110 520 C190 500 230 470 300 450"/>
-        <path class="track" d="M300 450 S380 380 430 340" data-in="recording offroute"/>
+        <path class="track" d="M300 450 S380 380 430 340" data-in="recording autopaused offroute"/>
         <path class="track-gap" d="M300 450 C330 430 360 400 380 385" data-in="gap"/>
         <path class="track" d="M380 385 C400 370 415 352 430 340" data-in="gap"/>
         <path class="track" d="M430 340 C450 330 470 310 470 300" data-in="offroute"/>
         <circle class="pin-start" cx="110" cy="520" r="14"/>
-        <g data-in="recording gap"><circle class="me-accuracy" cx="430" cy="340" r="34"/><circle class="me" cx="430" cy="340" r="11"/></g>
+        <g data-in="recording autopaused gap"><circle class="me-accuracy" cx="430" cy="340" r="34"/><circle class="me" cx="430" cy="340" r="11"/></g>
+        <path class="route-back" d="M470 300 L452 326" data-in="offroute"/>
         <g data-in="offroute"><circle class="me-accuracy" cx="470" cy="300" r="34"/><circle class="me" cx="470" cy="300" r="11"/></g>
       </svg>
       <div class="map-controls">
@@ -159,12 +259,24 @@
         <div class="stat"><span class="value">40</span><span class="label">m down</span></div>
         <div class="stat"><span class="value">1,002</span><span class="label">m high</span></div>
       </div>
-      <div class="progress">
-        <p><strong>3.6 km to go</strong>, about 55 min. Back before sunset.</p>
+      <p class="paused-note" data-in="autopaused"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused: not moving. The clock is stopped.</p>
+      <div class="progress when-trail">
+        <div class="stats small" style="--cols: 3">
+          <div class="stat"><span class="value">4.6 km</span><span class="label">done</span></div>
+          <div class="stat"><span class="value">3.6 km</span><span class="label">to go</span></div>
+          <div class="stat"><span class="value">55 min</span><span class="label">time to go</span></div>
+        </div>
         <div class="track-bar" aria-hidden="true"><i></i></div>
+        <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset.</strong> At this pace you finish 2 h 20 min before it.</p>
+        <p class="sun-late"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>About 40 min after sunset.</strong> Sunset is at 8:02 pm. Take a headlamp.</p>
       </div>
+      <ul class="rows back">
+        <li class="when-trail" data-in="offroute"><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><span class="grow"><strong>Route back to trail</strong><span class="meta">40 m, bearing 215° (south-west). A straight line, not a route.</span></span></button></li>
+        <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow"><strong>Back to start</strong><span class="meta">3.1 km in a straight line, bearing 241° (south-west)</span></span></button></li>
+      </ul>
       <div class="controls">
-        <button type="button" class="btn btn-primary pause"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Pause</button>
+        <button type="button" class="btn btn-primary pause" data-in="recording offroute gap"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Pause</button>
+        <button type="button" class="btn btn-primary pause" data-in="autopaused" data-set="state=recording"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Resume now</button>
         <button type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-pin"/></svg>Waypoint</button>
         <button type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-camera"/></svg>Photo</button>
         <button type="button" class="btn" data-set="state=pocket"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-lock"/></svg>Pocket</button>
@@ -177,23 +289,38 @@
   <!-- Pocket mode: black screen for OLED, huge numbers -->
   <div class="pocket" data-in="pocket">
     <div><p class="value">1:12</p><p class="label">time</p></div>
-    <div><p class="value">4.6 km</p><p class="label">3.6 km to go</p></div>
+    <div><p class="value">4.6 km</p><p class="label"><span class="when-trail">3.6 km to go</span></p></div>
     <button type="button" class="unlock" data-set="state=recording">Tap to show the map</button>
   </div>
 </main>
+<script>
+  // Mock-up only. Opened from a trail page (record.html?trail=...), the screen follows it; otherwise it doesn't.
+  document.body.dataset.trail = new URLSearchParams(location.search).get("trail") ? "gibraltar" : "none";
+  document.querySelectorAll('[data-set^="trail="]').forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === "trail=" + document.body.dataset.trail)));
+  // Each activity uses its family's preset: auto-pause only where the family has one, wrong-turn alerts on for foot, bike and snowshoe.
+  document.querySelector(".picker").addEventListener("click", (e) => {
+    const c = e.target.closest(".chip");
+    if (!c) return;
+    const row = document.getElementById("row-auto");
+    row.hidden = !c.dataset.auto;
+    if (c.dataset.auto) document.getElementById("auto-meta").textContent = `Pauses when you're slower than ${c.dataset.auto} for 30 seconds, and carries on when you move.`;
+    document.getElementById("s-alert").checked = c.dataset.offroute === "on";
+  });
+</script>
 
 <dialog class="sheet" id="sos-sheet" aria-labelledby="sos-title">
   <div class="sheet-head"><h2 id="sos-title">Emergency</h2><button type="button" class="btn btn-icon btn-quiet" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
   <div class="sheet-body">
     <a class="btn btn-danger btn-block" href="tel:000" style="min-height: var(--tap-trail); font-size: var(--step-1)"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-phone"/></svg>Call 000</a>
     <p class="meta">No signal? 112 works on any mobile network that reaches you. A personal locator beacon works with no network at all.</p>
-    <div>
-      <p class="meta">Your position, accurate to 8 m</p>
-      <p class="coords">-35.3901, 148.9512</p>
-      <p class="num">35° 23′ 24″ S, 148° 57′ 04″ E</p>
-    </div>
+    <section aria-labelledby="pos-h" style="display: grid; gap: var(--space-2)">
+      <h3 id="pos-h" style="font-size: var(--step-0)">Your position, accurate to 8 m</h3>
+      <div><p class="meta">Decimal degrees</p><p class="coords">-35.3901, 148.9512</p></div>
+      <div><p class="meta">Degrees, minutes, seconds</p><p class="num" style="font-weight: 700">35° 23′ 24″ S, 148° 57′ 04″ E</p></div>
+      <p class="meta">Read these out to the 000 operator. This screen works with no signal.</p>
+    </section>
     <ul class="rows">
-      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-car"/></svg><span class="grow"><strong>Nearest road access</strong><span class="meta">Dalsetta car park, 4.6 km back along the trail</span></span></div></li>
+      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-car"/></svg><span class="grow"><strong>Nearest road access</strong><span class="meta">Dalsetta car park at the trail start, 4.6 km back along the trail</span></span></div></li>
       <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-share"/></svg><span class="grow"><strong>Send my position by text</strong><span class="meta">Opens your messages app with the coordinates filled in</span></span></button></li>
     </ul>
   </div>

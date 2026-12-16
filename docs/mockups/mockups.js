@@ -62,7 +62,7 @@
     nav.innerHTML =
       `<a class="brand" href="explore.html"><svg class="brand-mark" aria-hidden="true"><use href="icons.svg#i-mark"/></svg><span data-app-name translate="no"></span></a>` +
       `<ul>${NAV.map(([id, label, ic]) =>
-        `<li><a href="${id}.html" class="nav-${id}"${id === current ? ' aria-current="page"' : ""}>${icon(ic)}<span>${label}</span></a></li>`
+        `<li><a href="${id}.html" class="nav-${id}"${id === current ? ' aria-current="page"' : ""}>${icon(ic)}<span class="lbl">${label}</span>${id === "record" ? '<span class="rec-live"><i aria-hidden="true"></i>Recording</span>' : ""}</a></li>`
       ).join("")}</ul>` +
       `<button type="button" class="nav-theme" data-theme-cycle>${icon("i-theme")}<span>Theme</span></button>`;
   }

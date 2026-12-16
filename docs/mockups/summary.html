@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hike summary mock-up</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mockups.css">
+<script src="mockups.js"></script>
+<style>
+  /* Mock-up switches: how the hike is saved, and where climb and descent came from. */
+  body:not([data-save="saved"]) .save-saved, body:not([data-save="uploading"]) .save-uploading, body:not([data-save="signedout"]) .save-signedout { display: none; }
+  body:not([data-ele="gps"]) .ele-gps, body[data-ele="gps"] .ele-terrain { display: none; }
+
+  .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); border: 1.5px dashed var(--border); border-radius: var(--radius-m); font-size: var(--step--1); }
+  .demo .segmented { flex-wrap: wrap; }
+  .demo .segmented button { min-height: 36px; padding: 0 var(--space-3); font-size: var(--step--1); }
+
+  .sum { display: grid; gap: var(--space-5); }
+  @media (min-width: 1024px) { .sum { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } .sum .wide { grid-column: 1 / -1; } }
+  .sum > section, .sum > div { display: grid; gap: var(--space-3); align-content: start; }
+  .head-row { display: flex; align-items: center; gap: var(--space-3); }
+  .big-stats { --cols: 2; background: var(--surface); border-radius: var(--radius-m); padding: var(--space-4); row-gap: var(--space-4); }
+  @media (min-width: 640px) { .big-stats { --cols: 3; } }
+  .big-stats .value { font-size: var(--step-2); }
+  .big-stats .meta { display: block; font-size: 0.8125rem; }
+  .split-dist { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--surface); border-left: 6px dashed var(--warn); }
+  .split-dist p { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; }
+  .live-map { min-height: 280px; aspect-ratio: 4 / 3; }
+  .gap-item { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+  .gap-item .chips { padding: 0; }
+  .privacy { display: flex; align-items: center; gap: var(--space-2); }
+  table { border-collapse: collapse; width: 100%; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px var(--space-2); border-bottom: 1px solid var(--divider); }
+  details.text-version { margin-top: var(--space-2); }
+  details.text-version summary { cursor: pointer; font-size: var(--step--1); font-weight: 650; color: var(--accent); min-height: var(--tap); display: flex; align-items: center; }
+  .axis-row { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; }
+  .downloads { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+</style>
+</head>
+<body data-screen="record" data-save="saved" data-ele="terrain">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main"></nav>
+<main id="main" class="main">
+
+  <div class="demo">
+    <span class="meta">Mock-up only. Show:</span>
+    <div class="segmented" role="group" aria-label="How the hike is saved">
+      <button type="button" data-set="save=saved" aria-pressed="true">Saved</button>
+      <button type="button" data-set="save=uploading" aria-pressed="false">Uploading</button>
+      <button type="button" data-set="save=signedout" aria-pressed="false">Signed out</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Where climb comes from">
+      <button type="button" data-set="ele=terrain" aria-pressed="true">Terrain map</button>
+      <button type="button" data-set="ele=gps" aria-pressed="false">GPS only</button>
+    </div>
+  </div>
+
+  <div class="head-row">
+    <a class="btn btn-icon" href="profile.html" aria-label="Back to your logbook"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-back"/></svg></a>
+    <div>
+      <h1>Hike summary</h1>
+      <p class="meta">Sun 23 Nov, 10:34 am to 1:22 pm</p>
+    </div>
+  </div>
+
+  <div class="sum" style="margin-top: var(--space-4)">
+    <div class="wide">
+      <p class="status-line save-saved" data-state="live" role="status"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Saved to your account</p>
+      <p class="status-line save-uploading" data-state="pending" role="status"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Uploading 3 pieces</p>
+      <div class="save-signedout" role="status">
+        <p class="status-line" data-state="pending"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Sign in to save this hike</p>
+        <p class="meta">Until then it stays on this phone, and clearing your browser's data would lose it. <a href="sign-in.html">Sign in</a></p>
+      </div>
+      <p class="privacy"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-lock"/></svg><strong>Only you can see this</strong></p>
+    </div>
+
+    <section aria-labelledby="stats-h" data-text-version>
+      <h2 id="stats-h" class="visually-hidden">Numbers</h2>
+      <div class="stats big-stats">
+        <div class="stat"><span class="value">2 h 48 min</span><span class="label">Time</span><span class="meta">6 min paused, 6 min not recorded</span></div>
+        <div class="stat"><span class="value">2 h 36 min</span><span class="label">Moving time</span><span class="meta">Pauses left out</span></div>
+        <div class="stat"><span class="value">8.2 km</span><span class="label">Distance</span><span class="meta">Recorded and estimated</span></div>
+        <div class="stat"><span class="value">19:01</span><span class="label">Pace, min/km</span><span class="meta">Moving time</span></div>
+        <div class="stat"><span class="value">531 m</span><span class="label">Climb</span><span class="meta ele-terrain">From the terrain map</span><span class="meta ele-gps">From GPS, approximate</span></div>
+        <div class="stat"><span class="value">528 m</span><span class="label">Descent</span><span class="meta ele-terrain">From the terrain map</span><span class="meta ele-gps">From GPS, approximate</span></div>
+      </div>
+      <div class="split-dist">
+        <p><strong>7.8 km</strong> recorded <span class="meta">from your GPS</span></p>
+        <p><strong>0.4 km</strong> estimated <span class="meta">filling 2 gaps, drawn dashed on the map</span></p>
+      </div>
+      <p class="meta ele-terrain">Climb and descent are measured on the terrain map along your track, the same way as trail pages, so they match.</p>
+      <p class="meta ele-gps">The terrain map couldn't be read for this hike, so climb and descent come from your phone's GPS height and are approximate.</p>
+    </section>
+
+    <section aria-labelledby="map-h">
+      <h2 id="map-h" class="visually-hidden">Map</h2>
+      <div class="map live-map" role="region" aria-label="Map of your hike on Gibraltar Peak, out and back from the start. Two gaps are drawn dashed: gap 1 on the way up and gap 2 near the top. The gaps list below gives the same information as text.">
+        <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <use href="icons.svg#terrain" class="terrain"/>
+          <use href="icons.svg#terrain-water" class="creek"/>
+          <path class="route-casing" d="M110 520 C190 500 230 470 300 450 S380 380 430 340 S520 300 560 250 S600 210 610 200"/>
+          <path class="route" d="M110 520 C190 500 230 470 300 450 S380 380 430 340 S520 300 560 250 S600 210 610 200" style="opacity: 0.45"/>
+          <path class="track" d="M110 520 C190 500 230 470 300 450"/>
+          <path class="track-gap" d="M300 450 C330 430 360 400 380 385"/>
+          <path class="track" d="M380 385 C400 370 415 352 430 340 S520 300 560 250"/>
+          <path class="track-gap" d="M560 250 L592 238"/>
+          <path class="track" d="M592 238 C600 225 606 212 610 200"/>
+          <circle class="pin-start" cx="110" cy="520" r="14"/>
+          <circle class="cluster" cx="340" cy="418" r="15"/><text class="pin-text" x="340" y="418">1</text>
+          <circle class="cluster" cx="576" cy="230" r="15"/><text class="pin-text" x="576" y="230">2</text>
+        </svg>
+        <div class="map-controls">
+          <button type="button" class="btn btn-icon" aria-label="Map layers"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-layers"/></svg></button>
+        </div>
+        <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps, Mapterhorn</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="gaps-h" class="wide">
+      <div class="section-head"><h2 id="gaps-h">Gaps</h2><span class="meta">2 gaps, 0.4 km estimated</span></div>
+      <p class="meta">The app wasn't recording for these stretches. Pick how to fill each one. Your recorded points are never changed.</p>
+      <ul class="rows">
+        <li><div class="gap-item">
+          <p><strong>Gap 1</strong> <span class="meta">12:08 to 12:12 pm, 4 minutes, about 0.3 km</span></p>
+          <div class="chips wrap" data-single role="group" aria-label="How to fill gap 1">
+            <button type="button" class="chip" aria-pressed="true">Follow the trail</button>
+            <button type="button" class="chip" aria-pressed="false">Straight line</button>
+            <button type="button" class="chip" aria-pressed="false">Leave the gap</button>
+          </div>
+        </div></li>
+        <li><div class="gap-item">
+          <p><strong>Gap 2</strong> <span class="meta">12:41 to 12:43 pm, 2 minutes, about 0.1 km</span></p>
+          <div class="chips wrap" data-single role="group" aria-label="How to fill gap 2" aria-describedby="gap2-why">
+            <button type="button" class="chip" aria-pressed="false" disabled>Follow the trail</button>
+            <button type="button" class="chip" aria-pressed="true">Straight line</button>
+            <button type="button" class="chip" aria-pressed="false">Leave the gap</button>
+          </div>
+          <p class="meta" id="gap2-why">Follow the trail isn't offered here: one end of this gap is more than 50 m from the trail.</p>
+        </div></li>
+      </ul>
+    </section>
+
+    <section class="elev wide" aria-labelledby="elev-h">
+      <h2 id="elev-h" class="visually-hidden">Elevation profile</h2>
+      <p class="elev-readout">Start 690 m <span>highest 1,215 m at 4.1 km</span></p>
+      <svg viewBox="0 0 400 160" preserveAspectRatio="none" role="img" aria-label="Elevation profile of your hike: climbs from 690 m to 1,215 m at 4.1 km, then back down to 693 m. The table below gives the heights.">
+        <path class="area" d="M0.0 150.0 L48.8 121.3 L97.6 84.9 L146.3 51.2 L195.1 22.5 L200.0 20.0 L243.9 48.5 L292.7 87.1 L341.5 123.3 L390.2 149.3 L400.0 149.3 L400 160 L0 160 Z"/>
+        <path class="line" d="M0.0 150.0 L48.8 121.3 L97.6 84.9 L146.3 51.2 L195.1 22.5 L200.0 20.0 L243.9 48.5 L292.7 87.1 L341.5 123.3 L390.2 149.3 L400.0 149.3"/>
+      </svg>
+      <p class="axis-row" aria-hidden="true"><span>0 km</span><span>2</span><span>4</span><span>6</span><span>8.2 km</span></p>
+      <details class="text-version">
+        <summary>Elevation as a table</summary>
+        <table><thead><tr><th>Distance</th><th>Height</th></tr></thead><tbody><tr><td>0 km</td><td>690 m</td></tr><tr><td>1 km</td><td>806 m</td></tr><tr><td>2 km</td><td>953 m</td></tr><tr><td>3 km</td><td>1,089 m</td></tr><tr><td>4 km</td><td>1,205 m</td></tr><tr><td>5 km</td><td>1,100 m</td></tr><tr><td>6 km</td><td>944 m</td></tr><tr><td>7 km</td><td>798 m</td></tr><tr><td>8 km</td><td>693 m</td></tr></tbody></table>
+      </details>
+    </section>
+
+    <section aria-labelledby="splits-h" class="wide" data-text-version>
+      <h2 id="splits-h">Splits</h2>
+      <div style="overflow-x: auto">
+        <table>
+          <caption class="visually-hidden">Splits for each kilometre</caption>
+          <thead><tr><th scope="col">Km</th><th scope="col">Time</th><th scope="col">Pace, min/km</th><th scope="col">Climb, m</th><th scope="col">Descent, m</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">1</th><td>17:50</td><td>17:50</td><td>118</td><td>2</td></tr>
+            <tr><th scope="row">2</th><td>21:20</td><td>21:20</td><td>148</td><td>1</td></tr>
+            <tr><th scope="row">3</th><td>23:50</td><td>23:50</td><td>138</td><td>2</td></tr>
+            <tr><th scope="row">4</th><td>25:10</td><td>25:10</td><td>119</td><td>3</td></tr>
+            <tr><th scope="row">5</th><td>19:30</td><td>19:30</td><td>3</td><td>108</td></tr>
+            <tr><th scope="row">6</th><td>15:40</td><td>15:40</td><td>2</td><td>158</td></tr>
+            <tr><th scope="row">7</th><td>14:30</td><td>14:30</td><td>2</td><td>148</td></tr>
+            <tr><th scope="row">8</th><td>14:10</td><td>14:10</td><td>1</td><td>106</td></tr>
+            <tr><th scope="row">8.2 (last 0.2)</th><td>4:00</td><td>20:00</td><td>0</td><td>0</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="edit-h">
+      <h2 id="edit-h">Details</h2>
+      <form class="sheet-body" style="padding: 0" onsubmit="return false">
+        <label class="field" for="h-name"><span>Name</span><input id="h-name" type="text" value="Gibraltar Peak"></label>
+        <label class="field" for="h-type"><span>Activity type</span>
+          <select id="h-type">
+            <optgroup label="On foot"><option selected>Hiking</option><option>Walking</option><option>Running</option><option>Trail running</option><option>Backpacking</option><option>Bird watching</option></optgroup>
+            <optgroup label="Technical on foot"><option>Rock climbing</option><option>Via ferrata</option></optgroup>
+            <optgroup label="Bike"><option>Mountain biking</option><option>Road biking</option><option>Bike touring</option><option>Horse riding</option></optgroup>
+            <optgroup label="Vehicle"><option>Off-road driving</option><option>Scenic driving</option></optgroup>
+            <optgroup label="Snow"><option>Skiing</option><option>Cross-country skiing</option><option>Snowshoeing</option></optgroup>
+            <optgroup label="Water and camp"><option>Paddle sports</option><option>Fishing</option><option>Camping</option></optgroup>
+          </select>
+        </label>
+        <label class="field" for="h-note"><span>Note <span class="meta">(optional)</span></span><textarea id="h-note">Clear morning, a bit of mud above the tors.</textarea></label>
+        <div class="actions"><button type="submit" class="btn btn-primary">Save changes</button></div>
+      </form>
+    </section>
+
+    <section aria-labelledby="out-h">
+      <h2 id="out-h">Keep a copy</h2>
+      <div class="downloads">
+        <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download GPX</button>
+        <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download FIT</button>
+      </div>
+      <p class="meta">GPX works in almost every app. FIT is for Garmin and similar watches.</p>
+      <div class="actions" style="margin-top: var(--space-4)"><button type="button" class="btn btn-danger" data-open-sheet="del-sheet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg>Delete this hike</button></div>
+    </section>
+  </div>
+  <p class="sample-note">Sample data. Maps are drawings, not real maps.</p>
+</main>
+
+<dialog class="sheet" id="del-sheet" aria-labelledby="del-title">
+  <div class="sheet-head"><h2 id="del-title">Delete this hike?</h2><button type="button" class="btn btn-icon btn-quiet" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+  <div class="sheet-body">
+    <p>This removes the hike, its track and its photos from your account and this phone.</p>
+    <p class="meta">Download the GPX first if you want a copy. This can't be undone.</p>
+    <div class="actions"><button type="button" class="btn" data-close>Keep it</button><button type="button" class="btn btn-danger" data-close>Delete the hike</button></div>
+  </div>
+</dialog>
+</body>
+</html>
