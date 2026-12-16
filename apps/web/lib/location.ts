@@ -25,6 +25,9 @@ export class LocationError extends Error {
 /** About 100 m: enough to sort trails, and all that's kept. */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
+/** Browsers give null or NaN (heading when standing still) for what they don't know; a Fix only has null. */
+const finiteOrNull = (n: number | null) => (n !== null && Number.isFinite(n) ? n : null);
+
 const reasonOf = (e: GeolocationPositionError): LocationError["reason"] =>
   e.code === e.PERMISSION_DENIED ? "denied" : e.code === e.TIMEOUT ? "timeout" : "unavailable";
 
@@ -50,10 +53,10 @@ export const browserLocation: LocationSource = {
           t: Date.now(),
           lon: p.coords.longitude,
           lat: p.coords.latitude,
-          ele: p.coords.altitude,
+          ele: finiteOrNull(p.coords.altitude),
           accuracy: p.coords.accuracy,
-          speed: p.coords.speed,
-          heading: p.coords.heading,
+          speed: finiteOrNull(p.coords.speed),
+          heading: finiteOrNull(p.coords.heading),
         }),
       (e) => {
         // GPS can be slow under trees: a timeout isn't a failure, the watch keeps waiting.
