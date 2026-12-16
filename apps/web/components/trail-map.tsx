@@ -1,14 +1,12 @@
 "use client";
-import { layers, namedFlavor } from "@protomaps/basemaps";
 import type { Poi, SurfaceKind } from "@trailaroo/core";
 import type { ApiCondition } from "@trailaroo/core/api";
-import { ACTIVE_REGION, formatDistance, type Position, type Steepness, t } from "@trailaroo/core/client";
+import { formatDistance, type Position, type Steepness, t } from "@trailaroo/core/client";
 import { type WaterStatus, waterStatus } from "@trailaroo/core/community-conditions";
 import type { FeatureCollection } from "geojson";
 import maplibregl, { type ExpressionSpecification, type LayerSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useRouter } from "next/navigation";
-import { Protocol } from "pmtiles";
 import { type MouseEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
 import type { BBox } from "@/lib/location";
 import { CONDITIONS_EVENT, HIGHLIGHT_EVENT, type SharedConditions, sharedConditions } from "@/lib/map-events";
@@ -16,16 +14,9 @@ import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
 import { SCRUB_EVENT } from "./elevation-profile";
 import type { Photo } from "./home-photos";
+import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT } from "./map/basemap";
 import { PhotoCredit } from "./photo-credit";
 import type { Flight, FlyState } from "./trail/flyover";
-
-// Basemap (Protomaps) and terrain (Mapterhorn) extracts for the region, on R2 behind the Cloudflare CDN
-// (infra/pipelines/tiles.ts). Label fonts and icons are served by this app (public/map).
-const BASEMAP = `${TILES_URL}/${ACTIVE_REGION.id}/basemap.pmtiles`;
-const TERRAIN = `${TILES_URL}/${ACTIVE_REGION.id}/terrain.pmtiles`;
-const [rw, rs, re, rn] = ACTIVE_REGION.bbox;
-const REGION_LIMIT: [number, number, number, number] = [rw - 0.5, rs - 0.5, re + 0.5, rn + 0.5];
-const absolute = (url: string) => new URL(url, location.origin).href;
 
 // Explore: numbered clusters up to zoom 10, start pins up to 12, route lines from 10 (SPEC > Models in use).
 const CLUSTER_MAX_ZOOM = 10;
@@ -66,16 +57,6 @@ function showTrails(map: maplibregl.Map, node: HTMLElement, state: ExploreState)
   showHighlight(map, node, next);
   return next;
 }
-
-let protocolAdded = false;
-function ensureProtocol() {
-  if (protocolAdded) return;
-  maplibregl.addProtocol("pmtiles", new Protocol().tile);
-  protocolAdded = true;
-}
-
-const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const themeNow = (): "dark" | "light" => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
 type ExploreState = { trails: readonly MapTrail[]; hl: string | null };
 
@@ -210,9 +191,7 @@ function oneLayers(colour: RouteColour): LayerSpecification[] {
 const CLOSED_PIN: ExpressionSpecification = ["all", ["!", ["has", "point_count"]], ["get", "closed"]];
 
 function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, explore?: ExploreState, one?: { trail: OneTrail; colour: RouteColour; water: Water }): StyleSpecification {
-  const theme = themeNow();
-  // Protomaps' light and dark flavours, with land and water from the Golden hour tokens.
-  const flavor = { ...namedFlavor(theme), earth: cssVar("--map-land"), water: cssVar("--map-water") };
+  const base = basemapStyle();
   const lineZoom = explore ? { minzoom: LINE_MIN_ZOOM, filter: inSlugs(explore.trails) } : {};
   const exploreLayers: LayerSpecification[] = explore
     ? [
@@ -228,20 +207,10 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
     : [];
   return {
     version: 8,
-    glyphs: `${location.origin}/map/fonts/{fontstack}/{range}.pbf`, // not new URL(): it would escape the braces
-    sprite: absolute(`/map/sprites/${theme}`),
+    glyphs: base.glyphs,
+    sprite: base.sprite,
     sources: {
-      basemap: {
-        type: "vector",
-        url: `pmtiles://${absolute(BASEMAP)}`,
-        attribution: t("credit.map", { protomaps: '<a href="https://protomaps.com">Protomaps</a>', osm: '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }),
-      },
-      terrain: {
-        type: "raster-dem",
-        url: `pmtiles://${absolute(TERRAIN)}`,
-        encoding: "terrarium",
-        attribution: '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>',
-      },
+      ...base.sources,
       trails: { type: "geojson", data },
       scrub: { type: "geojson", data: scrub },
       ...(explore && {
@@ -251,9 +220,8 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
       ...(one && oneSources(one.trail, one.water)),
     },
     layers: [
-      ...layers("basemap", flavor).filter((l) => l.type !== "symbol"),
-      { id: "hillshade", type: "hillshade", source: "terrain", paint: { "hillshade-exaggeration": 0.35, "hillshade-shadow-color": cssVar("--map-hillshade") } },
-      ...layers("basemap", flavor, { lang: "en", labelsOnly: true }),
+      ...base.below,
+      ...base.labels,
       { id: "trail-casing", type: "line", source: "trails", ...lineZoom, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": cssVar("--map-route-casing"), "line-width": ["interpolate", ["linear"], ["zoom"], 9, 4, 15, 9] } },
       { id: "trail-line", type: "line", source: "trails", ...lineZoom, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": cssVar("--route"), "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2, 15, 5] } },
       ...exploreLayers,
