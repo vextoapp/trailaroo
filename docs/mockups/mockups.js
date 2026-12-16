@@ -70,7 +70,7 @@
   // ---------- small interactions ----------
   function init() {
     buildNav();
-    if (new URLSearchParams(location.search).has("recording")) document.body.dataset.recording = ""; // mock-up: any screen can show the nav while a recording runs
+    if (new URLSearchParams(location.search).has("recording")) document.body.dataset.recording = ""; // mock-up only: ?recording on any screen makes the nav's Record item show the Recording dot
     document.querySelectorAll("[data-app-name]").forEach((el) => { el.textContent = APP_NAME; });
     apply();
 
