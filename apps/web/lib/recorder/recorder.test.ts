@@ -1,22 +1,31 @@
-import type { Fix } from "@trailaroo/core/recording";
+import { type Fix, trackStats } from "@trailaroo/core/recording";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
-import type { LocationSource } from "../location";
+import { LocationError, type LocationSource } from "../location";
 import { openRecorderDb, type RecorderDb } from "./db";
 import { createRecorder, type LiveSnapshot, type RecorderEvent } from "./recorder";
+
+// The real trackStats, counted, so a test can see when the recorder recomputes them.
+vi.mock("@trailaroo/core/recording", async (actual) => {
+  const m = await actual<typeof import("@trailaroo/core/recording")>();
+  return { ...m, trackStats: vi.fn(m.trackStats) };
+});
 
 /** A GPS source the test drives: `emit(fix)` hands a fix to the current watcher. */
 function fakeSource() {
   let onFix: ((f: Fix) => void) | undefined;
+  let onError: ((e: LocationError) => void) | undefined;
   const s = {
     watches: 0,
     stops: 0,
     emit: (f: Fix) => onFix?.(f),
+    fail: (e: LocationError) => onError?.(e),
     source: {
       current: async () => [149.1, -35.3] as [number, number],
-      watch(cb) {
+      watch(cb, err) {
         s.watches++;
         onFix = cb;
+        onError = err;
         return () => {
           s.stops++;
           onFix = undefined;
@@ -178,13 +187,140 @@ describe("recorder", () => {
   it("stops and says so when phone storage is full", async () => {
     const { db, clock, gps, r, last } = setup();
     const rec = await r.start(START);
-    vi.spyOn(db.points, "add").mockRejectedValue(new DOMException("The quota has been exceeded.", "QuotaExceededError"));
     clock.now = 1000;
     gps.emit(fix(1000));
     await r.points(rec.id);
+    const add = vi.spyOn(db.points, "add").mockRejectedValue(new DOMException("The quota has been exceeded.", "QuotaExceededError"));
+    clock.now = 2000;
+    gps.emit(fix(2000));
+    await r.points(rec.id);
     expect(last().storageFull).toBe(true);
     expect(gps.stops).toBe(1);
+    expect((await db.recordings.get(rec.id))?.nextSeq).toBe(1);
+    // The time from the last stored point to Finish is a gap, not a straight line.
+    add.mockRestore();
+    clock.now = 100_000;
+    const done = await r.finish();
+    expect(done.gaps).toEqual([{ from: 1000, to: 100_000, fromAt: [149.1 + 1e-5, -35.3], toAt: [149.1 + 1e-5, -35.3] }]);
+  });
+
+  it("says when GPS is lost, and a stretch with no fix up to Finish is a gap", async () => {
+    const { clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    clock.now = 1000;
+    gps.emit(fix(1000));
+    gps.fail(new LocationError("unavailable"));
+    await r.points(rec.id);
+    expect(last().gpsError).toBe("unavailable");
+    clock.now = 2000;
+    gps.emit(fix(2000));
+    await r.points(rec.id);
+    expect(last().gpsError).toBeUndefined();
+    clock.now = 90_000;
+    const done = await r.finish();
+    expect(done.gaps).toMatchObject([{ from: 2000, to: 90_000 }]);
+    expect(done.gaps[0]?.toAt).toEqual(done.gaps[0]?.fromAt);
+  });
+
+  it("says when a point can't be saved, and doesn't show a fix it couldn't keep", async () => {
+    const { db, clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    const add = vi.spyOn(db.points, "add").mockRejectedValue(new DOMException("x", "UnknownError"));
+    clock.now = 1000;
+    gps.emit(fix(1000));
+    await r.points(rec.id);
+    expect(last()).toMatchObject({ writeFailed: true, storageFull: false, lastFix: undefined });
     expect((await db.recordings.get(rec.id))?.nextSeq).toBe(0);
+    add.mockRestore();
+    clock.now = 2000;
+    gps.emit(fix(2000));
+    expect((await r.points(rec.id)).map((p) => p.seq)).toEqual([0]);
+    expect(last()).toMatchObject({ writeFailed: false, lastFix: { t: 2000 } });
+    // Failing again and again: stop, rather than look live while nothing is kept.
+    vi.spyOn(db.points, "add").mockRejectedValue(new DOMException("x", "UnknownError"));
+    for (let t = 3000; t <= 6000; t += 1000) {
+      clock.now = t;
+      gps.emit(fix(t));
+    }
+    await r.points(rec.id);
+    expect(gps.stops).toBe(1);
+    expect(last().writeFailed).toBe(true);
+  });
+
+  it("retries a resume that failed to save, without keeping the lock", async () => {
+    const a = setup();
+    const rec = await a.r.start(START);
+    a.clock.now = 1000;
+    a.gps.emit(fix(1000));
+    await a.r.points(rec.id);
+    let held = 0;
+    const counted = (_: string, fn: () => Promise<void>) => {
+      held++;
+      return fn().then(() => {
+        held--;
+        return true;
+      });
+    };
+    const b = setup(a.db, { lock: counted });
+    b.clock.now = 200_000;
+    vi.spyOn(a.db.recordings, "put").mockRejectedValueOnce(new DOMException("x", "UnknownError"));
+    await expect(b.r.resume()).rejects.toThrow();
+    expect(b.gps.watches).toBe(0);
+    expect(held).toBe(0);
+    expect(b.last().recording).toBeUndefined();
+    const resumed = await b.r.resume();
+    expect(resumed).toMatchObject({ id: rec.id, state: "recording", gaps: [{ from: 1000, to: 200_000 }] });
+    expect(b.gps.watches).toBe(1);
+    expect(held).toBe(1);
+  });
+
+  it("won't discard a recording another tab is writing", async () => {
+    const a = setup();
+    const rec = await a.r.start(START);
+    a.clock.now = 1000;
+    a.gps.emit(fix(1000));
+    await a.r.points(rec.id);
+    const b = setup(a.db, { lock: async () => false });
+    await b.r.resume();
+    await expect(b.r.discard(rec.id)).rejects.toThrow();
+    expect(await a.db.recordings.get(rec.id)).toBeDefined();
+    expect(await a.r.points(rec.id)).toHaveLength(1);
+    await a.r.discard(rec.id);
+    expect(await a.db.recordings.count()).toBe(0);
+  });
+
+  it("recomputes stats at most every 5 s while recording, and exactly at Finish", async () => {
+    const { clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    const counted = vi.mocked(trackStats);
+    counted.mockClear();
+    for (let t = 1000; t <= 4000; t += 1000) {
+      clock.now = t;
+      gps.emit(fix(t));
+    }
+    await r.points(rec.id);
+    expect(counted.mock.calls.length).toBe(0); // start computed them at 0 s
+    clock.now = 5000;
+    gps.emit(fix(5000));
+    await r.points(rec.id);
+    expect(counted.mock.calls.length).toBe(1);
+    clock.now = 6000;
+    await r.finish();
+    expect(counted.mock.calls.length).toBe(2);
+    expect(last().stats).toMatchObject({ durationS: 6 });
+    expect(last().stats?.distanceM).toBeGreaterThan(3);
+  });
+
+  it("finishing while auto-paused ends the auto-pause at Finish", async () => {
+    const { clock, gps, r } = setup();
+    const rec = await r.start({ ...START, autoPauseOn: true });
+    for (let t = 1000; t <= 40_000; t += 1000) {
+      clock.now = t;
+      gps.emit(fix(t, 1, { speed: 0 }));
+    }
+    await r.points(rec.id);
+    clock.now = 45_000;
+    expect((await r.finish()).autoPauses).toEqual([{ from: 1000, to: 45_000 }]);
   });
 
   it("finishes: stops the watch, sets endedAt and state finished, closes an open pause", async () => {

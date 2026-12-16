@@ -20,15 +20,30 @@ import {
 } from "@trailaroo/core/recording";
 import Dexie from "dexie";
 import { v7 as uuidv7 } from "uuid";
-import { browserLocation, type LocationSource } from "../location";
+import { browserLocation, type LocationError, type LocationSource } from "../location";
 import { openRecorderDb, type RecorderDb, type Recording, type Waypoint } from "./db";
 
-export type LiveSnapshot = { recording: Recording | undefined; lastFix?: Fix; stats?: TrackStats; autoPaused: boolean; elsewhere: boolean; storageFull: boolean };
+export type LiveSnapshot = {
+  recording: Recording | undefined;
+  lastFix?: Fix;
+  stats?: TrackStats;
+  autoPaused: boolean;
+  elsewhere: boolean;
+  storageFull: boolean;
+  /** Why GPS stopped, until the next kept fix. */
+  gpsError?: LocationError["reason"];
+  /** The last point couldn't be saved (not for lack of space). */
+  writeFailed: boolean;
+};
 export type RecorderEvent = { type: "point"; recording: Recording; point: Point } | { type: "started" | "finished"; recording: Recording };
 
 /** Runs `fn` while holding the named lock, if it's free now. Resolves false at once if another holder has it. */
 type Lock = (name: string, fn: () => Promise<void>) => Promise<boolean>;
 const LOCK_NAME = "trailaroo-recorder";
+/** Stats cover every point, so while recording they're recomputed at most this often (and at every command). */
+const STATS_EVERY_MS = 5000;
+/** After this many failed point writes in a row the recorder stops, rather than look live while keeping nothing. */
+const MAX_WRITE_FAILURES = 3;
 
 /** Web Locks, shared by every tab of the app. A browser without them records anyway (no second tab to guard against). */
 const webLock: Lock = async (name, fn) => {
@@ -49,7 +64,7 @@ const isQuota = (e: unknown) => {
 const at = (p: { lon: number; lat: number }): Position => [p.lon, p.lat];
 const isOpen = (r: Recording | undefined): r is Recording => r !== undefined && r.state !== "finished";
 /** A copy of `spans` with the last one ending at `to`. */
-const endLast = (spans: Span[], to: number): Span[] => spans.map((s, i) => (i === spans.length - 1 ? { ...s, to } : s));
+const endLast = <S extends Span>(spans: S[], to: number): S[] => spans.map((s, i) => (i === spans.length - 1 ? { ...s, to } : s));
 
 export function createRecorder({ db, source, now = Date.now, lock = webLock }: { db: RecorderDb; source: LocationSource; now?: () => number; lock?: Lock }) {
   let rec: Recording | undefined;
@@ -61,6 +76,10 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
   let gapOpen = false;
   let elsewhere = false;
   let storageFull = false;
+  let gpsError: LocationError["reason"] | undefined;
+  let writeFailures = 0;
+  let stats: TrackStats | undefined;
+  let statsAt = Number.NEGATIVE_INFINITY;
   let stopWatch: (() => void) | undefined;
   let release: (() => void) | undefined;
   const subs = new Set<(s: LiveSnapshot) => void>();
@@ -74,15 +93,21 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
     return run;
   }
 
-  function snapshot(): LiveSnapshot {
+  function refreshStats(force: boolean) {
     const r = rec;
-    if (!r) return { recording: undefined, lastFix, autoPaused: auto.paused, elsewhere, storageFull };
-    const end = r.endedAt ?? now();
-    const pauses = r.state === "paused" ? endLast(r.pauses, end) : r.pauses;
-    const stats = trackStats(pts, { startedAt: r.startedAt, endedAt: end, pauses, autoPauses: r.autoPauses, gaps: r.gaps });
-    return { recording: r, lastFix, stats, autoPaused: auto.paused, elsewhere, storageFull };
+    const t = now();
+    if (!r) stats = undefined;
+    else if (force || t - statsAt >= STATS_EVERY_MS) {
+      const end = r.endedAt ?? t;
+      const pauses = r.state === "paused" ? endLast(r.pauses, end) : r.pauses;
+      stats = trackStats(pts, { startedAt: r.startedAt, endedAt: end, pauses, autoPauses: r.autoPauses, gaps: r.gaps });
+      statsAt = t;
+    }
   }
-  const publish = () => {
+  const snapshot = (): LiveSnapshot => ({ recording: rec, lastFix, stats, autoPaused: auto.paused, elsewhere, storageFull, gpsError, writeFailed: writeFailures > 0 });
+  /** Tells subscribers. `force` recomputes the stats now; a new fix alone recomputes them at most every 5 s. */
+  const publish = (force = true) => {
+    refreshStats(force);
     const s = snapshot();
     for (const l of subs) l(s);
   };
@@ -112,8 +137,15 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
     stopGps();
     filter = { started: false, sinceKept: 0 };
     auto = { paused: false };
-    // A denied or lost GPS shows as fixes not arriving; the gap rules record the time without them.
-    stopWatch = source.watch((f) => void serial(() => onFix(f)).catch((e) => console.error(e)), () => {});
+    stopWatch = source.watch(
+      (f) => void serial(() => onFix(f)).catch((e) => console.error(e)),
+      // In order with the fixes. The watch carries on; the time without fixes becomes a gap by the usual rules.
+      (e) =>
+        void serial(async () => {
+          gpsError = e.reason;
+          publish(false);
+        }),
+    );
   }
   function stopGps() {
     stopWatch?.();
@@ -124,19 +156,22 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
     await db.recordings.put(next);
     rec = next;
   }
+  /** Whether this tab holds the lock and is recording `id` (or the open recording) itself. */
+  const owns = (id = rec?.id) => isOpen(rec) && rec.id === id && !elsewhere && release !== undefined;
 
   const findOpen = () => db.recordings.where("state").anyOf("recording", "paused").first();
   const loadPoints = async (id: string): Promise<Point[]> =>
     (await db.points.where("[recordingId+seq]").between([id, Dexie.minKey], [id, Dexie.maxKey]).toArray()).map(({ recordingId: _, ...p }) => p);
 
-  /** Adds a gap from the last stored point to `to` (or stretches the open one), its end position still to come. */
-  function withOpenGap(r: Recording, to: number): Recording {
-    const lastPt = pts.at(-1);
-    if (r.lastFixAt === undefined || !lastPt) return r;
+  /**
+   * Adds a gap from the last stored point to `to` (or stretches the one still open), ending where it began until a
+   * fix says otherwise. `opened` is false when there's no point to start it from.
+   */
+  function withOpenGap(r: Recording, lastPt: Point | undefined, to: number): { next: Recording; opened: boolean } {
+    if (r.lastFixAt === undefined || !lastPt) return { next: r, opened: false };
     const g = r.gaps.at(-1);
     const gaps = g && g.from === r.lastFixAt ? [...r.gaps.slice(0, -1), { ...g, to }] : [...r.gaps, { from: r.lastFixAt, to, fromAt: at(lastPt), toAt: at(lastPt) }];
-    gapOpen = true;
-    return { ...r, gaps };
+    return { next: { ...r, gaps }, opened: true };
   }
 
   async function onFix(f: Fix) {
@@ -144,11 +179,18 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
     const r = rec;
     const preset = presetFor(r.activity);
     const kept = filterFix(filter, f, preset, r.batterySaver);
-    filter = kept.state;
-    if (!kept.keep) return;
+    if (!kept.keep) {
+      filter = kept.state;
+      return;
+    }
     const prev = lastFix;
-    lastFix = f;
-    if (r.state === "paused") return publish(); // shown, not stored
+    if (r.state === "paused") {
+      // Shown, not stored.
+      filter = kept.state;
+      lastFix = f;
+      gpsError = undefined;
+      return publish(false);
+    }
 
     let gaps = r.gaps;
     const lastPt = pts.at(-1);
@@ -174,34 +216,55 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
         await db.recordings.put(next);
       });
     } catch (e) {
-      if (!isQuota(e)) throw e;
-      storageFull = true;
-      stopGps();
+      // Nothing moves on: the fix isn't shown, the filter doesn't count it, and the seq stays free.
+      if (isQuota(e)) storageFull = true;
+      else {
+        console.error(e);
+        writeFailures++;
+      }
+      if (storageFull || writeFailures >= MAX_WRITE_FAILURES) stopGps();
       return publish();
     }
     rec = next;
     pts.push(point);
+    filter = kept.state;
+    lastFix = f;
     auto = nextAuto;
     gapOpen = false;
-    publish();
+    gpsError = undefined;
+    writeFailures = 0;
+    publish(false);
     tell({ type: "point", recording: next, point });
   }
 
   async function resumeFrom(open: Recording, t: number): Promise<Recording> {
-    rec = open;
     if (!(await acquire())) {
+      rec = open;
       elsewhere = true;
       publish();
       return open;
     }
+    let loaded: Point[];
+    let gap: { next: Recording; opened: boolean };
+    try {
+      loaded = await loadPoints(open.id);
+      const base: Recording = { ...open, hiddenSince: undefined };
+      gap = open.state === "recording" ? withOpenGap(base, loaded.at(-1), t) : { next: base, opened: false };
+      await db.recordings.put(gap.next);
+    } catch (e) {
+      letGo(); // a later resume() tries again
+      throw e;
+    }
+    rec = gap.next;
+    pts = loaded;
+    gapOpen = gap.opened;
     elsewhere = false;
-    pts = await loadPoints(open.id);
-    let next: Recording = { ...open, hiddenSince: undefined };
-    if (open.state === "recording") next = withOpenGap(next, t);
-    await save(next);
+    storageFull = false;
+    writeFailures = 0;
+    lastFix = undefined;
     watchGps();
     publish();
-    return next;
+    return rec;
   }
 
   return {
@@ -209,7 +272,7 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
     resume(): Promise<Recording | undefined> {
       const t = now();
       return serial(async () => {
-        if (isOpen(rec) && !elsewhere) return rec;
+        if (owns() && stopWatch) return rec;
         const open = await findOpen();
         return open ? resumeFrom(open, t) : undefined;
       });
@@ -258,6 +321,8 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
         gapOpen = false;
         elsewhere = false;
         storageFull = false;
+        gpsError = undefined;
+        writeFailures = 0;
         watchGps();
         publish();
         tell({ type: "started", recording: r });
@@ -291,8 +356,17 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
       return serial(async () => {
         if (!isOpen(rec) || elsewhere) throw new Error("no recording to finish in this tab");
         stopGps();
-        const pauses = rec.state === "paused" ? endLast(rec.pauses, t) : rec.pauses;
-        const next: Recording = { ...rec, state: "finished", endedAt: t, pauses, hiddenSince: undefined };
+        const r = rec;
+        const pauses = r.state === "paused" ? endLast(r.pauses, t) : r.pauses;
+        const autoPauses = auto.paused ? endLast(r.autoPauses, t) : r.autoPauses;
+        // No fix for over 60 s up to Finish (GPS lost, storage full): that stretch is a gap too.
+        let gaps = r.gaps;
+        const lastPt = pts.at(-1);
+        if (r.state === "recording" && r.lastFixAt !== undefined && lastPt) {
+          if (gapOpen) gaps = endLast(gaps, t);
+          else if (isGap(Math.max(r.lastFixAt, r.pauses.at(-1)?.to ?? 0), t)) gaps = withOpenGap(r, lastPt, t).next.gaps;
+        }
+        const next: Recording = { ...r, state: "finished", endedAt: t, pauses, autoPauses, gaps, hiddenSince: undefined };
         await save(next);
         letGo();
         auto = { paused: false };
@@ -305,6 +379,7 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
     /** Deletes a recording with its points and waypoints. */
     discard(id: string): Promise<void> {
       return serial(async () => {
+        if (!owns(id) && isOpen(await db.recordings.get(id))) throw new Error("recording is open in another tab");
         await db.transaction("rw", db.recordings, db.points, db.waypoints, async () => {
           await db.points.where("recordingId").equals(id).delete();
           await db.waypoints.where("recordingId").equals(id).delete();
@@ -365,9 +440,10 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
       const t = now();
       void serial(async () => {
         if (!isOpen(rec) || elsewhere || rec.hiddenSince === undefined) return;
-        let next: Recording = { ...rec, hiddenSince: undefined };
-        if (next.state === "recording") next = withOpenGap(next, t);
-        await save(next);
+        const base: Recording = { ...rec, hiddenSince: undefined };
+        const gap = base.state === "recording" ? withOpenGap(base, pts.at(-1), t) : { next: base, opened: false };
+        await save(gap.next);
+        if (gap.opened) gapOpen = true;
         publish();
       }).catch((e) => console.error(e));
     },
