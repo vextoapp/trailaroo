@@ -24,6 +24,7 @@
     "./conditions": "./src/conditions.ts",
     "./flyover": "./src/flyover.ts",
     "./recording": "./src/recording.ts",
+    "./recording-schemas": "./src/recording-schemas.ts",
     "./record-i18n": "./src/record-i18n.ts",
     "./data/places.json": "./data/places.json"
   },

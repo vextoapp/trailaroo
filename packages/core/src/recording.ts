@@ -1,10 +1,8 @@
-import { z } from "zod";
 import { climb } from "./elevation";
 import { distanceM, type Position } from "./geo";
 
 export const ACTIVITIES = ["hiking", "walking", "running", "trail-running", "backpacking", "bird-watching", "rock-climbing", "via-ferrata", "mountain-biking", "road-biking", "bike-touring", "horse-riding", "off-road-driving", "scenic-driving", "skiing", "cross-country-skiing", "snowshoeing", "paddle-sports", "fishing", "camping"] as const;
 export type Activity = (typeof ACTIVITIES)[number];
-export const activitySchema = z.enum(ACTIVITIES);
 
 export type RecordFamily = "foot" | "technical" | "bike" | "vehicle" | "snow" | "water";
 export type Preset = { family: RecordFamily; autoPauseKmh: number | null; glitchMps: number; keepEvery: 1 | 5; offRouteDefault: boolean; mainStat: "pace" | "time" | "speed" };
@@ -37,15 +35,6 @@ export type Point = { seq: number; t: number; lon: number; lat: number; ele: num
 export type Span = { from: number; to: number };
 export type GapRepair = "trail" | "straight" | "none";
 export type Gap = { from: number; to: number; fromAt: Position; toAt: Position; repair?: GapRepair; addedM?: number };
-
-export const spanSchema = z.object({ from: z.number(), to: z.number() });
-const positionSchema = z.tuple([z.number(), z.number()]);
-export const gapSchema = z.object({
-  from: z.number(), to: z.number(), fromAt: positionSchema, toAt: positionSchema,
-  repair: z.enum(["trail", "straight", "none"]).optional(), addedM: z.number().optional(),
-});
-/** [seq, t, lon, lat, ele, accuracy, speed], the compact wire form of a Point. */
-export const pointTupleSchema = z.tuple([z.number(), z.number(), z.number(), z.number(), z.number().nullable(), z.number(), z.number().nullable()]);
 
 const FIRST_FIX_ACCURACY_M = 30;
 const FIRST_FIX_WAIT_MS = 20_000;
@@ -137,6 +126,7 @@ export function pieces(points: Point[], breaks: Span[]): Point[][] {
   return out;
 }
 
+/** Seconds of [from, to] covered by any of the spans, counting overlapping spans once. */
 const overlapS = (spans: Span[], from: number, to: number) =>
   disjoint(spans).reduce((sum, s) => sum + Math.max(0, Math.min(s.to, to) - Math.max(s.from, from)), 0) / 1000;
 
@@ -158,7 +148,7 @@ export function trackStats(points: Point[], o: { startedAt: number; endedAt: num
     lossM += c.lossM;
   }
   const durationS = Math.max(0, (o.endedAt - o.startedAt) / 1000);
-  const stopped = overlapS(o.pauses, o.startedAt, o.endedAt) + overlapS(o.autoPauses, o.startedAt, o.endedAt);
+  const stopped = overlapS([...o.pauses, ...o.autoPauses], o.startedAt, o.endedAt);
   return {
     distanceM: dist,
     estimatedM: o.gaps.reduce((sum, g) => sum + (g.repair && g.repair !== "none" ? (g.addedM ?? 0) : 0), 0),

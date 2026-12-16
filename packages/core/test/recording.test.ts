@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { distanceM } from "../src/geo";
 import { rt } from "../src/record-i18n";
 import {
-  ACTIVITIES, 
-  type AutoPauseState, autoPause, countsForDistance, type FilterState, type Fix, filterFix, type Gap, isGap, type Point,pieces, presetFor, recentPaceSPerKm, splits, trackStats,
+  ACTIVITIES,
+  type AutoPauseState, autoPause, countsForDistance, type FilterState, type Fix, filterFix, type Gap, isGap, type Point, pieces, presetFor, recentPaceSPerKm, splits, trackStats,
 } from "../src/recording";
+import { activitySchema, gapSchema, pointTupleSchema, spanSchema } from "../src/recording-schemas";
 
 const LAT = -35.3;
 /** One metre of longitude at LAT, in degrees. */
@@ -81,6 +82,17 @@ describe("autoPause", () => {
   });
 });
 
+describe("schemas", () => {
+  it("parse the shapes recording.ts describes", () => {
+    expect(activitySchema.parse("hiking")).toBe("hiking");
+    expect(activitySchema.safeParse("sailing").success).toBe(false);
+    expect(spanSchema.parse({ from: 1, to: 2 })).toEqual({ from: 1, to: 2 });
+    expect(gapSchema.parse({ from: 1, to: 2, fromAt: [149, -35], toAt: [149, -35], repair: "trail", addedM: 5 }).repair).toBe("trail");
+    expect(pointTupleSchema.safeParse([1, 2, 149, -35, null, 5, null]).success).toBe(true);
+    expect(pointTupleSchema.safeParse([1, 2, 149, -35]).success).toBe(false);
+  });
+});
+
 describe("gaps", () => {
   it("finds gaps longer than 60 s", () => {
     expect(isGap(0, 60_000)).toBe(false);
@@ -114,6 +126,10 @@ describe("trackStats", () => {
   it("leaves paused and auto-paused time out of moving time", () => {
     const s = trackStats([], { startedAt: 0, endedAt: 3_600_000, pauses: [{ from: 0, to: 600_000 }], autoPauses: [{ from: 1_000_000, to: 1_300_000 }], gaps: [] });
     expect(s).toMatchObject({ durationS: 3600, movingS: 2700 });
+  });
+  it("subtracts a stretch covered by both a manual pause and an auto-pause once", () => {
+    const s = trackStats([], { startedAt: 0, endedAt: 3_600_000, pauses: [{ from: 0, to: 600_000 }], autoPauses: [{ from: 300_000, to: 900_000 }], gaps: [] });
+    expect(s.movingS).toBe(2700);
   });
   it("counts climb with 10 m hysteresis, per piece", () => {
     const ps = [0, 4, 12, 30, 28].map((ele, i) => pt(i, T0 + i * 1000, i, { ele }));

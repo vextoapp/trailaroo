@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
  */
 const WEB = join(import.meta.dirname, "../../../apps/web");
 const CORE_SRC = join(import.meta.dirname, "../src");
-const SERVER_ONLY = ["@trailaroo/core", "@trailaroo/core/trail-i18n", "@trailaroo/core/trail-text", "@trailaroo/core/related", "@trailaroo/core/exports", "@trailaroo/core/weather", "@trailaroo/core/weather-cache", "@trailaroo/core/conditions"];
+const SERVER_ONLY = ["@trailaroo/core", "@trailaroo/core/trail-i18n", "@trailaroo/core/trail-text", "@trailaroo/core/related", "@trailaroo/core/exports", "@trailaroo/core/weather", "@trailaroo/core/weather-cache", "@trailaroo/core/conditions", "@trailaroo/core/recording-schemas"];
 /** Full Zod and every subpath of it; only zod/mini is cheap enough for client code. */
 const isFullZod = (spec: string) => spec === "zod" || (spec.startsWith("zod/") && spec !== "zod/mini");
 const isBanned = (spec: string) => SERVER_ONLY.includes(spec) || isFullZod(spec);
@@ -145,5 +145,12 @@ describe("@trailaroo/core/client", () => {
     const core = load(CORE_SRC);
     expect(existsSync(join(CORE_SRC, "client.ts"))).toBe(true);
     expect(problems([join(CORE_SRC, "client.ts")], core, isFullZod)).toEqual([]);
+  });
+  it("recording.ts and record-i18n.ts reach no full Zod, so the browser recorder can import them", () => {
+    const core = load(CORE_SRC);
+    for (const f of ["recording.ts", "record-i18n.ts"]) {
+      expect(existsSync(join(CORE_SRC, f))).toBe(true);
+      expect(problems([join(CORE_SRC, f)], core, isFullZod)).toEqual([]);
+    }
   });
 });
