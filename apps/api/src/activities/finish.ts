@@ -48,6 +48,21 @@ async function terrainClimb(lines: Point[][], terrain: Terrain, timeoutMs: numbe
   }
 }
 
+/** Where a track is broken: manual pauses and gaps nobody repaired (a repaired gap is drawn straight across). */
+export const breaksOf = (pauses: Span[], gaps: Gap[]): Span[] => [...pauses, ...gaps.filter((g) => !g.repair || g.repair === "none")];
+
+/**
+ * Erases a recording the way a delete does: points, track, last position, stats, notes and marks go; the row stays
+ * as a tombstone so a late upload from the phone gets a 410. Call inside a transaction that holds the row lock.
+ */
+export async function clearActivity(db: Db, id: string, deletedAt: Date | null): Promise<void> {
+  await db.delete(activityPoints).where(eq(activityPoints.activityId, id));
+  await db
+    .update(activities)
+    .set({ geom: null, lastPosition: null, lastPointAt: null, durationS: null, movingS: null, distanceM: null, estimatedM: null, gainM: null, lossM: null, climbSource: null, pauses: [], autoPauses: [], gaps: [], waypoints: [], name: null, note: null, deletedAt: deletedAt ?? sql`now()`, updatedAt: sql`now()` })
+    .where(eq(activities.id, id));
+}
+
 const PAGE = 5000;
 
 /** A recording's points in seq order, read a page at a time so a 12-hour hike never needs one huge query. */
@@ -79,8 +94,7 @@ export async function finishActivity(db: Db, id: string, terrain?: Terrain, terr
   const gaps: Gap[] = z.array(gapSchema).parse(row.gaps);
   const stats = trackStats(points, { startedAt: row.startedAt.getTime(), endedAt: row.endedAt.getTime(), pauses, autoPauses, gaps });
 
-  // The line is broken at manual pauses and gaps nobody repaired; a repaired gap is drawn straight across.
-  const breaks: Span[] = [...pauses, ...gaps.filter((g) => !g.repair || g.repair === "none")];
+  const breaks = breaksOf(pauses, gaps);
   const lines = pieces(points.filter((p) => countsForDistance(p.accuracy)), breaks).filter((piece) => piece.length >= 2);
   const geom = lines.length
     ? sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: "MultiLineString", coordinates: lines.map((piece) => piece.map((p) => [p.lon, p.lat, p.ele ?? 0])) })}), 4326)`

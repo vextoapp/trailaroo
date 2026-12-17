@@ -1,5 +1,6 @@
 // Server-only: GPX and KML downloads for a trail. Not in index.ts (that barrel ships to the browser).
 import type { Position } from "./geo";
+import { type Activity, type Point, pieces, type Span } from "./recording";
 import type { Trail } from "./trail";
 
 const ODBL_URL = "https://opendatacommons.org/licenses/odbl/1-0/";
@@ -70,5 +71,28 @@ ${strings}
     </Placemark>
   </Document>
 </kml>
+`;
+}
+
+/** A recorded hike as GPX 1.1: one track segment per piece, broken where the hiker paused or the signal was lost. */
+export function activityToGpx(a: { name: string; activity: Activity; points: Point[]; breaks: Span[] }, o: { appName: string }): string {
+  const name = xmlEscape(a.name);
+  const segs = pieces(a.points, a.breaks)
+    .map((piece) => {
+      const pts = piece.map((p) => `      <trkpt lat="${fix(p.lat)}" lon="${fix(p.lon)}">${p.ele === null ? "" : `<ele>${p.ele}</ele>`}<time>${new Date(p.t).toISOString()}</time></trkpt>`);
+      return `    <trkseg>\n${pts.join("\n")}\n    </trkseg>`;
+    })
+    .join("\n");
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="${xmlEscape(o.appName)}" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>${name}</name>
+  </metadata>
+  <trk>
+    <name>${name}</name>
+    <type>${xmlEscape(a.activity)}</type>
+${segs}
+  </trk>
+</gpx>
 `;
 }

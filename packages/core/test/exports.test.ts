@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { toGpx, toKml, xmlEscape } from "../src/exports";
+import { activityToGpx, toGpx, toKml, xmlEscape } from "../src/exports";
+import type { Point } from "../src/recording";
 import type { Trail } from "../src/trail";
 
 const trail: Trail = {
@@ -74,5 +75,27 @@ describe("toKml", () => {
   it("writes coordinates as lon,lat pairs", () => {
     expect(kml).toContain("149.123457,-35.281234 149.200000,-35.300000");
     expect(kml).toContain("OpenStreetMap contributors");
+  });
+});
+
+describe("activityToGpx", () => {
+  const pt = (seq: number): Point => ({ seq, t: Date.UTC(2026, 11, 1, 22, 0, seq), lon: 149 + seq / 1000, lat: -35, ele: 600 + seq, accuracy: 5, speed: 1 });
+  const points = [0, 1, 2, 3, 4].map(pt);
+  const t1 = Date.UTC(2026, 11, 1, 22, 0, 1);
+  const gpx = activityToGpx({ name: "Tom & <Jerry>", activity: "hiking", points, breaks: [{ from: t1 + 200, to: t1 + 800 }] }, { appName: "TestApp" });
+  it("has one trkseg per piece and every point with time and elevation", () => {
+    expect(gpx.match(/<trkseg>/g)).toHaveLength(2);
+    expect(gpx.match(/<trkpt /g)).toHaveLength(5);
+    expect(gpx.match(/<time>2026-12-01T22:00:0\d\.000Z<\/time>/g)).toHaveLength(5);
+    expect(gpx.match(/<ele>6\d\d<\/ele>/g)).toHaveLength(5);
+  });
+  it("names it with the escaped hike name and credits the app as creator", () => {
+    expect(gpx).toContain('creator="TestApp"');
+    expect(gpx).toContain("<name>Tom &amp; &lt;Jerry&gt;</name>");
+    expect(gpx).not.toContain("<Jerry>");
+  });
+  it("leaves out ele for a point without one", () => {
+    const out = activityToGpx({ name: "x", activity: "hiking", points: [{ ...pt(0), ele: null }], breaks: [] }, { appName: "A" });
+    expect(out).not.toContain("<ele>");
   });
 });

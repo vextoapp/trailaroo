@@ -1,12 +1,15 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { type ApiActivity, type ApiActivityDetail, activityCreateSchema, activityPatchSchema, activityPointsSchema, apiActivityDetailSchema, apiActivitySchema, apiErrorSchema } from "@trailaroo/core/api";
+import type { Activity } from "@trailaroo/core/recording";
 import { activities, activityPoints, and, count, type Db, desc, eq, isNotNull, isNull, sql, trails } from "@trailaroo/db";
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../auth/session";
 import { requireUser } from "../auth/session";
 import { idempotent } from "../writes/idempotency";
 import { rateLimit } from "../writes/rate-limit";
-import { finishActivity, pointPages } from "./finish";
+import { clearActivity, finishActivity, pointPages } from "./finish";
+import { activityToFit } from "./fit";
+import { activityFile, trackOf } from "./gpx";
 import type { Terrain } from "./terrain";
 
 const MAX_LIST = 500;
@@ -51,6 +54,20 @@ const routes = {
     path: "/v1/me/activities",
     summary: "Your finished recordings, newest first",
     responses: { 200: json("Your recordings", z.array(apiActivitySchema)), 401: err("Not signed in") },
+  }),
+  gpx: createRoute({
+    method: "get",
+    path: "/v1/activities/{id}/gpx",
+    summary: "One of your finished recordings as a GPX file",
+    request: { params: id },
+    responses: { 200: { description: "The GPX file", content: { "application/gpx+xml": { schema: z.string() } } }, 401: err("Not signed in"), 404: err("Not yours") },
+  }),
+  fit: createRoute({
+    method: "get",
+    path: "/v1/activities/{id}/fit",
+    summary: "One of your finished recordings as a FIT file",
+    request: { params: id },
+    responses: { 200: { description: "The FIT file", content: { "application/vnd.ant.fit": { schema: z.string() } } }, 401: err("Not signed in"), 404: err("Not yours") },
   }),
   one: createRoute({
     method: "get",
@@ -112,6 +129,8 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
 
   const writesOnly = (mw: MiddlewareHandler<AppEnv>): MiddlewareHandler<AppEnv> => async (c, next) => (c.req.method === "GET" ? next() : mw(c, next));
   app.use("/v1/me/*", requireUser);
+  app.use("/v1/activities/:id/gpx", requireUser);
+  app.use("/v1/activities/:id/fit", requireUser);
   for (const path of ["/v1/activities", "/v1/activities/:id", "/v1/activities/:id/points"]) {
     app.use(path, requireUser, writesOnly(idempotent(db)), writesOnly(rateLimit(db, "activity")));
   }
@@ -202,11 +221,7 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
     const found = await db.transaction(async (tx) => {
       const row = await lockOwn(tx, activityId, owner);
       if (!row) return false;
-      await tx.delete(activityPoints).where(eq(activityPoints.activityId, activityId));
-      await tx
-        .update(activities)
-        .set({ geom: null, lastPosition: null, lastPointAt: null, durationS: null, movingS: null, distanceM: null, estimatedM: null, gainM: null, lossM: null, climbSource: null, pauses: [], autoPauses: [], gaps: [], waypoints: [], name: null, note: null, deletedAt: row.deletedAt ?? sql`now()`, updatedAt: sql`now()` })
-        .where(eq(activities.id, activityId));
+      await clearActivity(tx, activityId, row.deletedAt);
       return true;
     });
     if (!found) return c.json({ error: "not_found" }, 404);
@@ -227,6 +242,27 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
     const points: ApiActivityDetail["points"] = [];
     for await (const page of pointPages(db, row.a.id)) for (const p of page) points.push([p.t, p.lon, p.lat, p.ele, p.accuracy]);
     return c.json({ ...toApi(row), points }, 200);
+  });
+
+  /** A finished recording of yours that hasn't been deleted; anything else (or anyone else's) is a 404. */
+  const finishedOwn = async (activityId: string, owner: string) => {
+    const row = await ownOrNull(activityId, owner);
+    return row && !row.a.deletedAt && row.a.startedAt && row.a.endedAt ? row.a : undefined;
+  };
+
+  app.openapi(routes.gpx, async (c) => {
+    const a = await finishedOwn(c.req.valid("param").id, meId(c));
+    if (!a) return c.json({ error: "not_found" }, 404);
+    const { gpx } = await trackOf(db, a);
+    return c.body(gpx, 200, { "Content-Type": "application/gpx+xml", "Content-Disposition": `attachment; filename="${activityFile(a, "gpx")}"`, "Cache-Control": "private, no-store" });
+  });
+
+  app.openapi(routes.fit, async (c) => {
+    const a = await finishedOwn(c.req.valid("param").id, meId(c));
+    if (!a?.startedAt || !a.endedAt) return c.json({ error: "not_found" }, 404);
+    const { points } = await trackOf(db, a);
+    const bytes = activityToFit({ activity: a.activity as Activity, startedAt: a.startedAt.getTime(), endedAt: a.endedAt.getTime(), movingS: a.movingS ?? 0, distanceM: a.distanceM ?? 0, points });
+    return c.body(bytes as Uint8Array<ArrayBuffer>, 200, { "Content-Type": "application/vnd.ant.fit", "Content-Disposition": `attachment; filename="${activityFile(a, "fit")}"`, "Cache-Control": "private, no-store" });
   });
 
   return app;

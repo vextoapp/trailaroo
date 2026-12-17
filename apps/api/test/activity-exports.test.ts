@@ -1,0 +1,133 @@
+import { sql } from "@trailaroo/db";
+import FitParser from "fit-file-parser";
+import { v7 as uuidv7 } from "uuid";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { browser, signIn, testApi, userId } from "./helpers";
+
+let api: Awaited<ReturnType<typeof testApi>>;
+let alex = "";
+let sam = "";
+let kim = "";
+const T0 = Date.UTC(2026, 11, 1, 22, 0, 0);
+const N = 100;
+const LENGTH_M = 1000;
+
+beforeAll(async () => {
+  api = await testApi();
+  alex = await signIn(api, "alex.exports@example.com", "192.0.2.90");
+  sam = await signIn(api, "sam.exports@example.com", "192.0.2.91");
+  kim = await signIn(api, "kim.exports@example.com", "192.0.2.92");
+}, 60_000);
+afterAll(() => api.database.close());
+
+const call = (cookie: string, method: string, path: string, body?: object) =>
+  api.app.request(path, { method, headers: browser({ cookie, ...(method === "GET" ? {} : { "Idempotency-Key": uuidv7() }) }), body: body ? JSON.stringify(body) : undefined });
+
+const points = Array.from({ length: N }, (_, i) => [i, T0 + i * 1000, 149 + (i * LENGTH_M) / (N - 1) / 91_000, -35, 600 + (i % 50), 5, 1]);
+
+/** A finished recording with 100 points, named and of the given activity. */
+async function record(cookie: string, activity = "hiking", name: string | null = "Mt Ainslie loop") {
+  const id = uuidv7();
+  const owner = await userId(api, cookie);
+  expect((await call(cookie, "POST", "/v1/activities", { id, owner, activity, trail: null, startedAt: T0 })).status).toBe(201);
+  expect((await call(cookie, "POST", `/v1/activities/${id}/points`, { points })).status).toBe(200);
+  expect((await call(cookie, "PATCH", `/v1/activities/${id}`, { endedAt: T0 + N * 1000, ...(name && { name }) })).status).toBe(200);
+  return id;
+}
+const parseFit = async (res: Response) => {
+  const fit = await new FitParser({ force: false }).parseAsync(Buffer.from(await res.arrayBuffer()));
+  return { records: fit.records ?? [], session: fit.sessions?.[0] };
+};
+
+describe("GPX and FIT downloads", () => {
+  it("serves GPX with every point, as an attachment named for the hike and day", async () => {
+    const id = await record(alex);
+    const res = await call(alex, "GET", `/v1/activities/${id}/gpx`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/gpx+xml");
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="Mt-Ainslie-loop-2026-12-01.gpx"');
+    const gpx = await res.text();
+    expect(gpx.match(/<trkpt /g)).toHaveLength(N);
+    expect(gpx).toContain("<name>Mt Ainslie loop</name>");
+  });
+
+  it("falls back to the activity name for the file", async () => {
+    const id = await record(alex, "walking", null);
+    const res = await call(alex, "GET", `/v1/activities/${id}/fit`);
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="walking-2026-12-01.fit"');
+  });
+
+  it("serves a FIT file that parses back to the same track, distance and sport", async () => {
+    const id = await record(alex);
+    const res = await call(alex, "GET", `/v1/activities/${id}/fit`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/vnd.ant.fit");
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="Mt-Ainslie-loop-2026-12-01.fit"');
+    const fit = await parseFit(res);
+    expect(fit.records).toHaveLength(N);
+    const a = fit.records[0];
+    const b = fit.records[N - 1];
+    expect(a?.position_lat).toBeCloseTo(-35, 5);
+    expect(a?.position_long).toBeCloseTo(points[0]?.[2] as number, 5);
+    expect(b?.position_lat).toBeCloseTo(-35, 5);
+    expect(b?.position_long).toBeCloseTo(points[N - 1]?.[2] as number, 5);
+    const detail = (await (await call(alex, "GET", `/v1/activities/${id}`)).json()) as { distanceM: number };
+    expect(Math.abs((fit.session?.total_distance ?? 0) - detail.distanceM)).toBeLessThanOrEqual(1);
+    expect(fit.session?.sport).toBe("hiking");
+  });
+
+  it.each([["walking", "walking"], ["road-biking", "cycling"]])("a %s recording is %s in FIT", async (activity, sport) => {
+    const id = await record(alex, activity);
+    expect((await parseFit(await call(alex, "GET", `/v1/activities/${id}/fit`))).session?.sport).toBe(sport);
+  });
+
+  it("is 404 for another user, a deleted recording, or one that is not finished, and 401 signed out", async () => {
+    const id = await record(alex);
+    expect((await call(sam, "GET", `/v1/activities/${id}/gpx`)).status).toBe(404);
+    expect((await call(sam, "GET", `/v1/activities/${id}/fit`)).status).toBe(404);
+    expect((await call("", "GET", `/v1/activities/${id}/gpx`)).status).toBe(401);
+    const open = uuidv7();
+    await call(alex, "POST", "/v1/activities", { id: open, owner: await userId(api, alex), activity: "hiking", trail: null, startedAt: T0 });
+    expect((await call(alex, "GET", `/v1/activities/${open}/gpx`)).status).toBe(404);
+    await call(alex, "DELETE", `/v1/activities/${id}`);
+    expect((await call(alex, "GET", `/v1/activities/${id}/gpx`)).status).toBe(404);
+    expect((await call(alex, "GET", `/v1/activities/${id}/fit`)).status).toBe(404);
+  });
+});
+
+describe("account data", () => {
+  it("lists finished recordings in the export with points and GPX, and leaves out deleted ones", async () => {
+    const keep = await record(sam);
+    const gone = await record(sam);
+    await call(sam, "DELETE", `/v1/activities/${gone}`);
+    const open = uuidv7();
+    await call(sam, "POST", "/v1/activities", { id: open, owner: await userId(api, sam), activity: "hiking", trail: null, startedAt: T0 });
+    const exported = (await (await call(sam, "GET", "/v1/me/export")).json()) as { activities: { id: string; name: string; points: unknown[]; gpx: string }[] };
+    expect(exported.activities.map((a: { id: string }) => a.id)).toEqual([keep]);
+    const [a] = exported.activities;
+    if (!a) throw new Error("no activity");
+    expect(a.name).toBe("Mt Ainslie loop");
+    expect(a.points).toHaveLength(N);
+    expect(a.gpx).toContain("<trkpt ");
+    expect((a.gpx.match(/<trkpt /g) ?? []).length).toBe(N);
+  });
+
+  it("deleting the account removes every recording's points and track", async () => {
+    const ids = [await record(kim), await record(kim)];
+    const open = uuidv7();
+    await call(kim, "POST", "/v1/activities", { id: open, owner: await userId(api, kim), activity: "hiking", trail: null, startedAt: T0 });
+    await call(kim, "POST", `/v1/activities/${open}/points`, { points: points.slice(0, 5) });
+    expect((await call(kim, "DELETE", "/v1/me", { confirm: "delete" })).status).toBe(200);
+    const rows = (await api.database.db.execute(sql`select count(*)::int as n from activity_points p join activities a on a.id = p.activity_id where a.user_id = ${await userIdOf("kim.exports@example.com")}`)) as unknown as { rows?: { n: number }[] } | { n: number }[];
+    expect((Array.isArray(rows) ? rows : (rows.rows ?? []))[0]?.n).toBe(0);
+    const acts = (await api.database.db.execute(sql`select id, geom is null as no_geom, last_position is null as no_pos, deleted_at is not null as deleted, name from activities where id in (${sql.join([...ids, open].map((i) => sql`${i}`), sql`, `)})`)) as unknown as { rows?: Record<string, unknown>[] } | Record<string, unknown>[];
+    const list = Array.isArray(acts) ? acts : (acts.rows ?? []);
+    expect(list).toHaveLength(3);
+    for (const r of list) expect(r).toMatchObject({ no_geom: true, no_pos: true, deleted: true, name: null });
+  });
+});
+
+async function userIdOf(email: string): Promise<string> {
+  const rows = (await api.database.db.execute(sql`select id from "user" where email = ${email}`)) as unknown as { rows?: { id: string }[] } | { id: string }[];
+  return (Array.isArray(rows) ? rows : (rows.rows ?? []))[0]?.id ?? "";
+}
