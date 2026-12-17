@@ -11,6 +11,7 @@ describe("record formats", () => {
   it("writes pace and speed, or a dash", () => {
     expect(paceText(948)).toBe("15:48");
     expect(paceText(null)).toBe("–");
+    expect(paceText(6000)).toBe("100:00");
     expect(speedText(360)).toBe("10.0");
     expect(speedText(null)).toBe("–");
   });

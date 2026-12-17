@@ -62,7 +62,7 @@ type Props = {
  */
 export function LiveStats({ rec, stats, statsAt, preset, points, lastFix, autoPaused, now, children }: Props) {
   const { elapsedS, movingS, distanceM } = liveNumbers(rec, stats, statsAt, autoPaused, now);
-  const pace = preset.mainStat === "time" ? undefined : recentPaceSPerKm(points, now);
+  const pace = preset.mainStat === "time" ? undefined : recentPaceSPerKm(points, now, [...rec.pauses, ...rec.gaps]);
   const high = lastFix?.ele ?? points.at(-1)?.ele ?? null;
   const closed = rec.gaps.filter((g) => g.to > g.from);
   const gapMs = closed.reduce((sum, g) => sum + (g.to - g.from), 0);

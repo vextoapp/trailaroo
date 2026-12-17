@@ -166,6 +166,26 @@ describe("splits and pace", () => {
     const out = splits(walk(1000), [{ from: T0 + 100_500, to: T0 + 200_500 }]);
     expect(out[0]?.timeS).toBeLessThan(910);
   });
+  it("keeps the climb a split had before a pause", () => {
+    const ps = [pt(0, T0, 0, { ele: 600 }), pt(1, T0 + 100_000, 100, { ele: 650 }), pt(2, T0 + 300_000, 100, { ele: 650 }), pt(3, T0 + 400_000, 200, { ele: 650 })];
+    const out = splits(ps, [{ from: T0 + 150_000, to: T0 + 250_000 }]);
+    expect(out).toHaveLength(1);
+    expect(out[0]?.gainM).toBe(50);
+  });
+  it("gives each km of one long leg its own share of the time", () => {
+    const out = splits([pt(0, T0, 0), pt(1, T0 + 2_500_000, 2500)], []);
+    expect(out.map((s) => Math.round(s.timeS))).toEqual([1000, 1000, 500]);
+  });
+  it("puts climb in the split where it happens, even inside one long leg", () => {
+    const out = splits([pt(0, T0, 0, { ele: 600 }), pt(1, T0 + 2_500_000, 2500, { ele: 850 })], []);
+    expect(out.map((s) => s.gainM)).toEqual([100, 100, 50]);
+  });
+  it("leaves a pair across a pause out of the pace", () => {
+    const ps = [pt(0, T0, 0), pt(1, T0 + 22_000, 30), pt(2, T0 + 52_000, 60)];
+    expect(recentPaceSPerKm(ps, T0 + 60_000)).toBeCloseTo((52 / 60) * 1000, 0);
+    expect(recentPaceSPerKm(ps, T0 + 60_000, [{ from: T0 + 1000, to: T0 + 21_000 }])).toBeCloseTo(1000, 0);
+    expect(recentPaceSPerKm(ps.slice(0, 2), T0 + 60_000, [{ from: T0 + 1000, to: T0 + 21_000 }])).toBeNull();
+  });
   it("gives the last 5 minutes' pace", () => {
     const ps = walk(600);
     expect(recentPaceSPerKm(ps, T0 + 600_000)).toBeCloseTo(1000, -1);

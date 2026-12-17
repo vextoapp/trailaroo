@@ -10,9 +10,11 @@ export function clock(seconds: number): string {
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
-/** Pace in minutes and seconds a kilometre ("15:48"), or a dash when it isn't known. */
+/** Pace in minutes and seconds a kilometre ("15:48", "100:00": never hours), or a dash when it isn't known. */
 export function paceText(secondsPerKm: number | null): string {
-  return secondsPerKm === null ? "–" : clock(Math.round(secondsPerKm));
+  if (secondsPerKm === null) return "–";
+  const s = Math.max(0, Math.round(secondsPerKm));
+  return `${Math.floor(s / 60)}:${pad(s % 60)}`;
 }
 
 /** Speed in km/h to one decimal ("9.4"), from a pace; a dash when it isn't known. */

@@ -162,28 +162,35 @@ export function trackStats(points: Point[], o: { startedAt: number; endedAt: num
 export function splits(points: Point[], pauses: Span[], unitM = 1000): { n: number; timeS: number; gainM: number }[] {
   const out: { n: number; timeS: number; gainM: number }[] = [];
   const broken = brokenBetween(points, pauses);
-  let dist = 0, timeS = 0, eles: number[] = [];
+  // `eles` is the climb so far in this split since the last pause; `gainM` holds what came before that pause.
+  let dist = 0, timeS = 0, gainM = 0, eles: number[] = [];
   const first = points[0];
   if (first?.ele != null) eles.push(first.ele);
   const emit = () => {
-    out.push({ n: out.length + 1, timeS, gainM: climb(eles, 10).gainM });
+    out.push({ n: out.length + 1, timeS, gainM: gainM + climb(eles, 10).gainM });
     timeS = 0;
+    gainM = 0;
     eles = eles.slice(-1);
   };
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1] as Point, b = points[i] as Point;
-    if (broken[i - 1]) { eles = b.ele === null ? [] : [b.ele]; continue; }
+    if (broken[i - 1]) {
+      gainM += climb(eles, 10).gainM;
+      eles = b.ele === null ? [] : [b.ele];
+      continue;
+    }
     const dt = (b.t - a.t) / 1000;
     const d = countsForDistance(a.accuracy) && countsForDistance(b.accuracy) ? fixDistanceM(a, b) : 0;
     let usedS = 0, left = d;
-    // A long leg can cross several unit boundaries; cut the time where each one falls.
+    // A long leg can cross several unit boundaries: each split gets the time and climb of its own part of the leg.
     while (d > 0 && dist + left >= unitM) {
       const part = unitM - dist;
       const partS = (dt * part) / d;
-      timeS += partS - usedS;
-      usedS = partS;
+      timeS += partS;
+      usedS += partS;
       left -= part;
       dist = 0;
+      if (a.ele !== null && b.ele !== null) eles.push(a.ele + ((b.ele - a.ele) * (d - left)) / d);
       emit();
     }
     dist += left;
@@ -196,14 +203,18 @@ export function splits(points: Point[], pauses: Span[], unitM = 1000): { n: numb
 
 const MIN_PACE_DISTANCE_M = 10;
 
-/** Pace over the last `windowS` seconds (default 5 minutes), in seconds per km; null until there is enough to say. */
-export function recentPaceSPerKm(points: Point[], now: number, windowS = 300): number | null {
+/**
+ * Pace over the last `windowS` seconds (default 5 minutes), in seconds per km; null until there is enough to say.
+ * Like distance, it skips any pair of points with a break (a manual pause or a gap) between them.
+ */
+export function recentPaceSPerKm(points: Point[], now: number, breaks: Span[] = [], windowS = 300): number | null {
   const from = now - windowS * 1000;
+  const broken = brokenBetween(points, breaks);
   let dist = 0, timeS = 0;
   for (let i = points.length - 1; i > 0; i--) {
     const b = points[i] as Point, a = points[i - 1] as Point;
     if (a.t < from) break;
-    if (isGap(a.t, b.t) || !countsForDistance(a.accuracy) || !countsForDistance(b.accuracy)) continue;
+    if (broken[i - 1] || isGap(a.t, b.t) || !countsForDistance(a.accuracy) || !countsForDistance(b.accuracy)) continue;
     dist += fixDistanceM(a, b);
     timeS += (b.t - a.t) / 1000;
   }
