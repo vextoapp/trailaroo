@@ -267,10 +267,10 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       {h1}
       <div className="banner-slot">
         <RecordAlerts snap={snap} onTryAgain={tryAgain} />
-        {failed === "command" && (
+        {(failed === "command" || (failed === "finish" && !confirming)) && (
           <div className="notice loud" data-severity="danger" role="alert">
             <Icon id="i-alert" />
-            <div><p>{rt("record.error.command")}</p></div>
+            <div><p>{rt(failed === "finish" ? "record.error.finish" : "record.error.command")}</p></div>
           </div>
         )}
       </div>
@@ -315,11 +315,12 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       {pocket && <PocketScreen time={clock(numbers.elapsedS)} distance={formatDistance(numbers.distanceM)} onClose={() => setPocket(false)} />}
       <Sheet
         open={confirming}
+        busy={finishing}
         onClose={() => setConfirming(false)}
         title={rt("record.finish.title")}
         foot={
           <>
-            <button type="button" className="btn" onClick={() => setConfirming(false)}>{rt("record.finish.keep")}</button>
+            <button type="button" className="btn" disabled={finishing} onClick={() => setConfirming(false)}>{rt("record.finish.keep")}</button>
             <button type="button" className="btn btn-primary" disabled={finishing} onClick={() => void finish()}>{rt("record.finish")}</button>
           </>
         }

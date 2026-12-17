@@ -196,6 +196,14 @@ describe("recorder", () => {
     expect((await a.db.recordings.get(rec.id))?.state).toBe("finished");
   });
 
+  it("rejects start() when the recording can't be saved, and leaves nothing open", async () => {
+    const { db, gps, r, last } = setup();
+    vi.spyOn(db.recordings, "add").mockRejectedValue(new Error("write failed"));
+    await expect(r.start(START)).rejects.toThrow("write failed");
+    expect(gps.watches).toBe(0);
+    expect(last().recording).toBeUndefined();
+  });
+
   it("stops and says so when phone storage is full", async () => {
     const { db, clock, gps, r, last } = setup();
     const rec = await r.start(START);

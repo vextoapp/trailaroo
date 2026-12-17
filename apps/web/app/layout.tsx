@@ -3,6 +3,7 @@ import { APP_NAME, DEFAULT_LOCALE, SEEN_HOME_KEY, THEME_KEY, t } from "@trailaro
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { LighthouseMember } from "@/components/lighthouse-member";
+import { RecordingKeeper } from "@/components/recording-keeper";
 import { SITE_URL } from "@/lib/site";
 import { appBodyFont, appDisplayFont } from "./fonts";
 import "./globals.css";
@@ -53,6 +54,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <SerwistProvider swUrl="/serwist/sw.js" disable={process.env.NODE_ENV === "development"} reloadOnOnline={false}>
           <a className="skip" href="#main">{t("skip")}</a>
           <LighthouseMember />
+          <RecordingKeeper />
           {children}
         </SerwistProvider>
       </body>
