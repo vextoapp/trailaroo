@@ -15,7 +15,7 @@ export function setRecordingFlag(on: boolean): void {
   window.dispatchEvent(new Event(EVENT));
 }
 
-const read = () => {
+export const recordingFlag = (): boolean => {
   try {
     return localStorage.getItem(KEY) === "1";
   } catch {
@@ -33,4 +33,4 @@ const subscribe = (notify: () => void) => {
 };
 
 /** Whether a recording is open on this phone (false on the server and until the page has hydrated). */
-export const useRecordingFlag = (): boolean => useSyncExternalStore(subscribe, read, () => false);
+export const useRecordingFlag = (): boolean => useSyncExternalStore(subscribe, recordingFlag, () => false);

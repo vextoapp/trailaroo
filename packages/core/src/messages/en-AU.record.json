@@ -43,7 +43,7 @@
   "record.follow.loop": "loop",
   "record.follow.oneWay": "one way",
   "record.follow.none": "No trail chosen",
-  "record.follow.noneHelp": "Open a trail in Explore and tap Start this trail, or just record",
+  "record.follow.noneHelp": "Pick a trail in Explore to follow it, or just record",
   "record.follow.find": "Find a trail",
   "record.keepOpen.title": "Keep the app open while you record.",
   "record.keepOpen.body": "Phones stop web apps from using GPS when the screen locks.",
@@ -56,7 +56,7 @@
   "record.batterySaver.label": "Battery saver",
   "record.batterySaver.help": "Keeps one GPS reading in five. Off-route alerts may come up to about 35 m off.",
   "record.offRoute.label": "Wrong-turn alerts",
-  "record.offRoute.help": "A banner if you're more than 25 m off the trail.",
+  "record.offRoute.help": "Sound and a banner if you're more than 25 m off the trail.",
   "record.startRecording": "Start recording",
   "record.elsewhere.title": "Recording in another tab",
   "record.elsewhere.body": "A recording is already running in another tab or window of this app. Only one recording can run at a time, so you can't start another here. Switch to that tab to pause or finish it.",
@@ -111,5 +111,8 @@
   "record.writeFailed.body": "The last position wasn't saved, and recording stops if this keeps happening. Tap Try again, or finish to keep what is saved.",
   "record.error.start": "Couldn't start the recording. Try again.",
   "record.error.open.title": "Can't open recordings on this phone",
-  "record.error.open.body": "Your browser may be blocking storage (private browsing, or site data turned off). Nothing can be recorded until it's allowed."
+  "record.error.open.body": "Your browser may be blocking storage (private browsing, or site data turned off). Nothing can be recorded until it's allowed.",
+  "record.screenRetry": "Keep the screen on",
+  "record.error.finish": "Couldn't finish the recording. It's still recording and nothing is lost. Tap Finish to try again.",
+  "record.error.command": "That didn't work. Try again."
 }

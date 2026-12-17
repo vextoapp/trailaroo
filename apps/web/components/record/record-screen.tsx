@@ -4,7 +4,7 @@ import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { type Point, presetFor } from "@trailaroo/core/recording";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as z from "zod/mini";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
@@ -14,7 +14,7 @@ import { watchBattery } from "@/lib/recorder/battery";
 import { clock } from "@/lib/recorder/format";
 import { type LiveSnapshot, type Recorder, recorder } from "@/lib/recorder/recorder";
 import { setRecordingFlag } from "@/lib/recorder/recording-flag";
-import { keepAwake } from "@/lib/recorder/wake-lock";
+import { awakeHeld, retryAwake, subscribeAwake, wakeLockSupported } from "@/lib/recorder/wake-lock";
 import { RecordAlerts } from "./alerts";
 import { LiveStats, liveNumbers } from "./live-stats";
 import { PocketScreen } from "./pocket-screen";
@@ -64,7 +64,9 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   const [note, setNote] = useState("");
   const [dismissed, setDismissed] = useState<string>();
   const [keepOpenSeen] = useState(() => readStored(KEEP_OPEN_KEY, seenSchema) === true);
-  const [awake, setAwake] = useState(false);
+  const awake = useSyncExternalStore(subscribeAwake, awakeHeld, () => false);
+  const [failed, setFailed] = useState<"finish" | "command">();
+  const [finishing, setFinishing] = useState(false);
   const [battery, setBattery] = useState<{ level: number; hoursLeft: number | null }>();
   const [track, setTrack] = useState<Position[]>([]);
   const points = useRef<Point[]>([]);
@@ -125,16 +127,10 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
     if (opened === "ok") setRecordingFlag(isOpen);
   }, [opened, isOpen]);
 
-  // Keep the screen on, and watch the battery, while this tab records.
+  // The screen is kept on by the RecordingKeeper in the layout (so it also holds on other pages); the battery is watched here.
   useEffect(() => {
     if (!active) return;
-    const lock = keepAwake();
-    setAwake(lock.supported);
-    const stop = watchBattery(setBattery);
-    return () => {
-      lock.release();
-      stop();
-    };
+    return watchBattery(setBattery);
   }, [active]);
 
   // Every point of the open recording, for the map and the pace: those on the phone, then each new one.
@@ -187,14 +183,35 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       setStarting(false);
     }
   };
-  const waypoint = async () => {
-    const w = await rec?.addWaypoint().catch(() => undefined);
-    setNote(rt(w ? "record.waypoint.saved" : "record.waypoint.noFix"));
+  /** A command that failed says so on screen (never only in the console), and clears when the next one works. */
+  const command = async (fn: () => Promise<unknown>) => {
+    setFailed(undefined);
+    try {
+      return await fn();
+    } catch (e) {
+      console.error(e);
+      setFailed("command");
+      return undefined;
+    }
   };
+  const waypoint = async () => {
+    const ok = await command(async () => (await rec?.addWaypoint()) ?? null);
+    if (ok !== undefined) setNote(rt(ok ? "record.waypoint.saved" : "record.waypoint.noFix"));
+  };
+  // The sheet stays open until the recorder has saved the finish; if it can't, it says so and Finish tries again.
   const finish = async () => {
-    setConfirming(false);
-    setPocket(false);
-    await rec?.finish().catch(console.error);
+    setFinishing(true);
+    setFailed(undefined);
+    try {
+      await rec?.finish();
+      setConfirming(false);
+      setPocket(false);
+    } catch (e) {
+      console.error(e);
+      setFailed("finish");
+    } finally {
+      setFinishing(false);
+    }
   };
 
   const h1 = <h1 className={snap?.recording ? "visually-hidden" : undefined}>{rt("record.title")}</h1>;
@@ -250,6 +267,12 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       {h1}
       <div className="banner-slot">
         <RecordAlerts snap={snap} onTryAgain={tryAgain} />
+        {failed === "command" && (
+          <div className="notice loud" data-severity="danger" role="alert">
+            <Icon id="i-alert" />
+            <div><p>{rt("record.error.command")}</p></div>
+          </div>
+        )}
       </div>
       <div className="map live-map">
         <RecordMap trail={r.trail} points={track} gaps={r.gaps} here={snap.lastFix} followMe={follow} onUserMove={() => setFollow(false)} />
@@ -261,7 +284,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       </div>
       <LiveStats rec={r} stats={snap.stats} statsAt={statsAt} preset={presetFor(r.activity)} points={points.current} lastFix={snap.lastFix} autoPaused={snap.autoPaused} now={now}>
         <div className="controls">
-          <button type="button" className="btn btn-primary pause" onClick={() => void (paused ? rec?.unpause() : rec?.pause())}>
+          <button type="button" className="btn btn-primary pause" onClick={() => void command(async () => (paused ? rec?.unpause() : rec?.pause()))}>
             <Icon id={paused ? "i-play" : "i-pause"} />
             {rt(paused ? "record.resume" : "record.pause")}
           </button>
@@ -273,7 +296,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
             <Icon id="i-lock" />
             {rt("record.pocket")}
           </button>
-          <button type="button" className="btn btn-danger" onClick={() => setConfirming(true)}>
+          <button type="button" className="btn btn-danger" onClick={() => { setFailed(undefined); setConfirming(true); }}>
             <Icon id="i-stop" />
             {rt("record.finish")}
           </button>
@@ -282,6 +305,9 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
           <p role="status">{note}</p>
           <p>
             <Icon small id="i-battery" /> {rt(awake ? "record.screenOn" : "record.screenMayLock")}{" "}
+            {!awake && wakeLockSupported() && (
+              <button type="button" className="btn btn-quiet" onClick={retryAwake}>{rt("record.screenRetry")}</button>
+            )}{" "}
             {level !== undefined && (battery?.hoursLeft ? rt("record.battery.left", { level, duration: hoursText(battery.hoursLeft) }) : rt("record.battery", { level }))}
           </p>
         </div>
@@ -294,11 +320,17 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
         foot={
           <>
             <button type="button" className="btn" onClick={() => setConfirming(false)}>{rt("record.finish.keep")}</button>
-            <button type="button" className="btn btn-primary" onClick={() => void finish()}>{rt("record.finish")}</button>
+            <button type="button" className="btn btn-primary" disabled={finishing} onClick={() => void finish()}>{rt("record.finish")}</button>
           </>
         }
       >
         <p>{rt("record.finish.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
+        {failed === "finish" && (
+          <div className="notice loud" data-severity="danger" role="alert">
+            <Icon id="i-alert" />
+            <div><p>{rt("record.error.finish")}</p></div>
+          </div>
+        )}
       </Sheet>
     </div>
   );
