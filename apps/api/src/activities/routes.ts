@@ -1,0 +1,206 @@
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
+import { type ApiActivity, type ApiActivityDetail, activityCreateSchema, activityPatchSchema, activityPointsSchema, apiActivityDetailSchema, apiActivitySchema, apiErrorSchema } from "@trailaroo/core/api";
+import { activities, activityPoints, and, count, type Db, desc, eq, isNotNull, isNull, sql, trails } from "@trailaroo/db";
+import type { MiddlewareHandler } from "hono";
+import type { AppEnv } from "../auth/session";
+import { requireUser } from "../auth/session";
+import { idempotent } from "../writes/idempotency";
+import { rateLimit } from "../writes/rate-limit";
+import { finishActivity, pointPages, type Terrain } from "./finish";
+
+const MAX_LIST = 500;
+const BATCH = 500;
+const id = z.object({ id: z.uuid() });
+const ok = z.object({ ok: z.literal(true) });
+const err = (description: string) => ({ description, content: { "application/json": { schema: apiErrorSchema } } });
+const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
+const body = <T extends z.ZodType>(schema: T) => ({ content: { "application/json": { schema } } });
+
+const routes = {
+  create: createRoute({
+    method: "post",
+    path: "/v1/activities",
+    summary: "Start saving a recording (sending the same id again returns it)",
+    request: { body: body(activityCreateSchema) },
+    responses: { 201: json("Started", apiActivitySchema), 200: json("Already started", apiActivitySchema), 401: err("Not signed in"), 404: err("Not yours"), 410: err("Deleted") },
+  }),
+  points: createRoute({
+    method: "post",
+    path: "/v1/activities/{id}/points",
+    summary: "Save a chunk of track points (a point sent twice is stored once)",
+    request: { params: id, body: body(activityPointsSchema) },
+    responses: { 200: json("Saved", z.object({ ok: z.literal(true), pointCount: z.number().int() })), 404: err("Not yours"), 410: err("Deleted") },
+  }),
+  patch: createRoute({
+    method: "patch",
+    path: "/v1/activities/{id}",
+    summary: "Change a recording; once it has an end time the server works out its stats and track",
+    request: { params: id, body: body(activityPatchSchema) },
+    responses: { 200: json("Saved", apiActivitySchema), 404: err("Not yours"), 410: err("Deleted") },
+  }),
+  remove: createRoute({
+    method: "delete",
+    path: "/v1/activities/{id}",
+    summary: "Delete a recording and its points",
+    request: { params: id },
+    responses: { 200: json("Deleted", ok), 404: err("Not yours") },
+  }),
+  mine: createRoute({
+    method: "get",
+    path: "/v1/me/activities",
+    summary: "Your finished recordings, newest first",
+    responses: { 200: json("Your recordings", z.array(apiActivitySchema)), 401: err("Not signed in") },
+  }),
+  one: createRoute({
+    method: "get",
+    path: "/v1/activities/{id}",
+    summary: "One of your recordings, with its track",
+    request: { params: id },
+    responses: { 200: json("The recording", apiActivityDetailSchema), 401: err("Not signed in"), 404: err("Not yours") },
+  }),
+};
+
+export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
+  const app = new OpenAPIHono<AppEnv>({
+    defaultHook: (result, c) => {
+      if (!result.success) return c.json({ error: "invalid_request" }, 400);
+    },
+  });
+  const meId = (c: { get: (k: "user") => { id: string } | null }) => c.get("user")?.id ?? "";
+
+  const pointCount = sql<number>`(select count(*)::int from ${activityPoints} where ${activityPoints.activityId} = ${activities.id})`;
+  const select = () =>
+    db
+      .select({ a: activities, trailSlug: trails.slug, trailName: sql<string | null>`${trails.data}->>'name'`, pointCount })
+      .from(activities)
+      .leftJoin(trails, eq(trails.id, activities.trailId));
+  type Row = Awaited<ReturnType<ReturnType<typeof select>["limit"]>>[number];
+  const toApi = ({ a, trailSlug, trailName, pointCount }: Row): ApiActivity => ({
+    id: a.id,
+    activity: a.activity as ApiActivity["activity"],
+    trail: trailSlug ? { slug: trailSlug, name: trailName ?? trailSlug } : null,
+    startedAt: a.startedAt?.getTime() ?? 0,
+    endedAt: a.endedAt?.getTime() ?? null,
+    durationS: a.durationS,
+    movingS: a.movingS,
+    distanceM: a.distanceM,
+    estimatedM: a.estimatedM,
+    gainM: a.gainM,
+    lossM: a.lossM,
+    climbSource: a.climbSource,
+    name: a.name,
+    note: a.note,
+    pauses: a.pauses as ApiActivity["pauses"],
+    autoPauses: a.autoPauses as ApiActivity["autoPauses"],
+    gaps: a.gaps as ApiActivity["gaps"],
+    waypoints: a.waypoints as ApiActivity["waypoints"],
+    pointCount,
+  });
+  const load = async (activityId: string) => (await select().where(eq(activities.id, activityId)).limit(1))[0];
+  /** Someone else's recording looks exactly like one that doesn't exist. */
+  const ownOrNull = async (activityId: string, owner: string) => {
+    const row = await load(activityId);
+    return row && row.a.userId === owner ? row : undefined;
+  };
+
+  const writesOnly = (mw: MiddlewareHandler<AppEnv>): MiddlewareHandler<AppEnv> => async (c, next) => (c.req.method === "GET" ? next() : mw(c, next));
+  app.use("/v1/me/*", requireUser);
+  for (const path of ["/v1/activities", "/v1/activities/:id", "/v1/activities/:id/points"]) {
+    app.use(path, requireUser, writesOnly(idempotent(db)), writesOnly(rateLimit(db, "activity")));
+  }
+
+  app.openapi(routes.create, async (c) => {
+    const owner = meId(c);
+    const input = c.req.valid("json");
+    const [t] = input.trail ? await db.select({ id: trails.id }).from(trails).where(eq(trails.slug, input.trail)) : [];
+    const made = await db
+      .insert(activities)
+      .values({ id: input.id, userId: owner, activity: input.activity, trailId: t?.id ?? null, startedAt: new Date(input.startedAt) })
+      .onConflictDoNothing()
+      .returning({ id: activities.id });
+    const row = await load(input.id);
+    if (!row || row.a.userId !== owner) return c.json({ error: "not_found" }, 404);
+    if (row.a.deletedAt) return c.json({ error: "deleted" }, 410);
+    return c.json(toApi(row), made.length ? 201 : 200);
+  });
+
+  app.openapi(routes.points, async (c) => {
+    const { id: activityId } = c.req.valid("param");
+    const row = await ownOrNull(activityId, meId(c));
+    if (!row) return c.json({ error: "not_found" }, 404);
+    if (row.a.deletedAt) return c.json({ error: "deleted" }, 410);
+    const { points } = c.req.valid("json");
+    for (let i = 0; i < points.length; i += BATCH) {
+      await db
+        .insert(activityPoints)
+        .values(points.slice(i, i + BATCH).map(([seq, t, lon, lat, ele, accuracy, speed]) => ({ activityId, seq, t: new Date(t), lon, lat, ele, accuracy, speed })))
+        .onConflictDoNothing();
+    }
+    // The newest point of this chunk is the last known position, unless a later chunk already set a newer one.
+    const newest = points.reduce((a, b) => (b[1] > a[1] ? b : a));
+    await db
+      .update(activities)
+      .set({ lastPointAt: new Date(newest[1]), lastPosition: sql`ST_SetSRID(ST_MakePoint(${newest[2]}, ${newest[3]}), 4326)`, updatedAt: sql`now()` })
+      .where(and(eq(activities.id, activityId), sql`(${activities.lastPointAt} is null or ${activities.lastPointAt} < ${new Date(newest[1])})`));
+    const [n] = await db.select({ n: count() }).from(activityPoints).where(eq(activityPoints.activityId, activityId));
+    return c.json({ ok: true as const, pointCount: n?.n ?? 0 }, 200);
+  });
+
+  app.openapi(routes.patch, async (c) => {
+    const { id: activityId } = c.req.valid("param");
+    const row = await ownOrNull(activityId, meId(c));
+    if (!row) return c.json({ error: "not_found" }, 404);
+    if (row.a.deletedAt) return c.json({ error: "deleted" }, 410);
+    const input = c.req.valid("json");
+    await db
+      .update(activities)
+      .set({
+        ...(input.endedAt !== undefined && { endedAt: new Date(input.endedAt) }),
+        ...(input.activity !== undefined && { activity: input.activity }),
+        ...(input.name !== undefined && { name: input.name || null }),
+        ...(input.note !== undefined && { note: input.note || null }),
+        ...(input.pauses !== undefined && { pauses: input.pauses }),
+        ...(input.autoPauses !== undefined && { autoPauses: input.autoPauses }),
+        ...(input.gaps !== undefined && { gaps: input.gaps }),
+        ...(input.waypoints !== undefined && { waypoints: input.waypoints }),
+        updatedAt: sql`now()`,
+      })
+      .where(eq(activities.id, activityId));
+    if (input.endedAt !== undefined || row.a.endedAt) await finishActivity(db, activityId, terrain);
+    const saved = await load(activityId);
+    if (!saved) return c.json({ error: "not_found" }, 404);
+    return c.json(toApi(saved), 200);
+  });
+
+  app.openapi(routes.remove, async (c) => {
+    const { id: activityId } = c.req.valid("param");
+    const row = await ownOrNull(activityId, meId(c));
+    if (!row) return c.json({ error: "not_found" }, 404);
+    await db.transaction(async (tx) => {
+      await tx.delete(activityPoints).where(eq(activityPoints.activityId, activityId));
+      await tx
+        .update(activities)
+        .set({ geom: null, lastPosition: null, gaps: [], waypoints: [], name: null, note: null, deletedAt: row.a.deletedAt ?? sql`now()`, updatedAt: sql`now()` })
+        .where(eq(activities.id, activityId));
+    });
+    return c.json({ ok: true as const }, 200);
+  });
+
+  app.openapi(routes.mine, async (c) => {
+    const rows = await select()
+      .where(and(eq(activities.userId, meId(c)), isNull(activities.deletedAt), isNotNull(activities.endedAt)))
+      .orderBy(desc(activities.startedAt))
+      .limit(MAX_LIST);
+    return c.json(rows.map(toApi), 200);
+  });
+
+  app.openapi(routes.one, async (c) => {
+    const row = await ownOrNull(c.req.valid("param").id, meId(c));
+    if (!row || row.a.deletedAt) return c.json({ error: "not_found" }, 404);
+    const points: ApiActivityDetail["points"] = [];
+    for await (const page of pointPages(db, row.a.id)) for (const p of page) points.push([p.t, p.lon, p.lat, p.ele, p.accuracy]);
+    return c.json({ ...toApi(row), points }, 200);
+  });
+
+  return app;
+}

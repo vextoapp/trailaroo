@@ -90,6 +90,9 @@ describe("schemas", () => {
     expect(gapSchema.parse({ from: 1, to: 2, fromAt: [149, -35], toAt: [149, -35], repair: "trail", addedM: 5 }).repair).toBe("trail");
     expect(pointTupleSchema.safeParse([1, 2, 149, -35, null, 5, null]).success).toBe(true);
     expect(pointTupleSchema.safeParse([1, 2, 149, -35]).success).toBe(false);
+    expect(pointTupleSchema.safeParse([1, 2, 200, -35, null, 5, null]).success).toBe(false);
+    expect(pointTupleSchema.safeParse([-1, 2, 149, -35, null, 5, null]).success).toBe(false);
+    expect(pointTupleSchema.safeParse([1, 2, 149, -35, null, -5, null]).success).toBe(false);
   });
 });
 

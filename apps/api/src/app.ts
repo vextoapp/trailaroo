@@ -4,6 +4,7 @@ import { type Db, sql } from "@trailaroo/db";
 import { compress } from "hono/compress";
 import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
+import { activityRoutes } from "./activities/routes";
 import type { Auth } from "./auth/auth";
 import type { SendEmail } from "./auth/email";
 import { authRoutes } from "./auth/routes";
@@ -84,6 +85,7 @@ export function createApp({ db, auth, sendEmail, providers = { google: false }, 
   app.route("/", authRoutes(auth, sendEmail, providers, emailsPerNetwork, emailsPerAddress));
   app.route("/", reviewRoutes({ db, store, screener, capUsd: aiCapUsd }));
   app.route("/", listRoutes({ db }));
+  app.route("/", activityRoutes({ db, terrain: undefined }));
   app.route("/", editRoutes({ db, store, screener, capUsd: aiCapUsd }));
   app.route("/", conditionRoutes({ db, screener, capUsd: aiCapUsd }));
   app.route("/", moderationRoutes({ db, store }));

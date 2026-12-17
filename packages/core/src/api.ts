@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { activitySchema, gapSchema, MAX_EPOCH_MS, pointTupleSchema, spanSchema } from "./recording-schemas";
 import { trailPhotoSchema, trailSchema } from "./trail";
 
 /** A trail as the public API serves it: the imported record with community edits applied, plus community data. */
@@ -225,3 +226,46 @@ export const profileInputSchema = z.object({
   handle: z.string().trim().toLowerCase().regex(HANDLE).optional(),
   bio: z.string().trim().max(300).optional(),
 });
+
+const epochMs = z.number().int().min(0).max(MAX_EPOCH_MS);
+const waypointSchema = z.object({ id: z.uuid(), t: epochMs, lon: z.number().min(-180).max(180), lat: z.number().min(-90).max(90), name: z.string().max(80).optional() });
+
+/** Start a recording. The id is made on the phone, so a replay finds the same activity. */
+export const activityCreateSchema = z.object({ id: z.uuid({ version: "v7" }), activity: activitySchema, trail: z.string().regex(/^[a-z0-9-]+$/).nullable(), startedAt: epochMs });
+/** A chunk of points, as [seq, t, lon, lat, ele, accuracy, speed]. Sending a point again changes nothing. */
+export const activityPointsSchema = z.object({ points: z.array(pointTupleSchema).min(1).max(600) });
+/** Finish or edit a recording. Sending `endedAt` makes the server work out the stats and the track. */
+export const activityPatchSchema = z
+  .object({
+    endedAt: epochMs, activity: activitySchema, name: z.string().trim().max(80), note: z.string().trim().max(2000),
+    pauses: z.array(spanSchema).max(500), autoPauses: z.array(spanSchema).max(5000), gaps: z.array(gapSchema).max(500), waypoints: z.array(waypointSchema).max(200),
+  })
+  .partial();
+
+/** One of your own recorded hikes, without its points. Private: only its owner ever gets this. */
+export const apiActivitySchema = z.object({
+  id: z.uuid(),
+  activity: activitySchema,
+  trail: z.object({ slug: z.string(), name: z.string() }).nullable(),
+  startedAt: z.number().int(),
+  endedAt: z.number().int().nullable(),
+  durationS: z.number().nullable(),
+  movingS: z.number().nullable(),
+  distanceM: z.number().nullable(),
+  estimatedM: z.number().nullable(),
+  gainM: z.number().nullable(),
+  lossM: z.number().nullable(),
+  climbSource: z.enum(["terrain", "gps"]).nullable(),
+  name: z.string().nullable(),
+  note: z.string().nullable(),
+  pauses: z.array(spanSchema),
+  autoPauses: z.array(spanSchema),
+  gaps: z.array(gapSchema),
+  waypoints: z.array(waypointSchema),
+  pointCount: z.number().int(),
+});
+export type ApiActivity = z.infer<typeof apiActivitySchema>;
+
+/** The hike with its track, as [t, lon, lat, ele, accuracy]. */
+export const apiActivityDetailSchema = apiActivitySchema.extend({ points: z.array(z.tuple([z.number(), z.number(), z.number(), z.number().nullable(), z.number()])) });
+export type ApiActivityDetail = z.infer<typeof apiActivityDetailSchema>;
