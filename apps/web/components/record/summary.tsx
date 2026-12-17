@@ -2,7 +2,7 @@
 import type { ApiActivityDetail } from "@trailaroo/core/api";
 import { distanceM, formatClimb, formatDistance, resampleProfile } from "@trailaroo/core/client";
 import { rt } from "@trailaroo/core/record-i18n";
-import { ACTIVITIES, type Activity, type Point, pieces, presetFor, type RecordFamily, splits } from "@trailaroo/core/recording";
+import { ACTIVITIES, type Activity, type Point, pieces, presetFor, type RecordFamily, type Span, splits } from "@trailaroo/core/recording";
 import { liveQuery } from "dexie";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -14,7 +14,7 @@ import { Icon } from "@/components/icon";
 import { outbox } from "@/lib/outbox";
 import type { Recording } from "@/lib/recorder/db";
 import { dayText, durationText, paceText, speedText, timeText } from "@/lib/recorder/format";
-import { type Hike, localHike, serverHike } from "@/lib/recorder/hike";
+import { localHike, serverHike } from "@/lib/recorder/hike";
 import { recorder, recorderDb, uploader } from "@/lib/recorder/recorder";
 import { trackLines } from "@/lib/recorder/track-lines";
 import { piecesLeft } from "@/lib/recorder/upload";
@@ -29,10 +29,10 @@ type Source = { kind: "local"; recording: Recording; points: Point[] } | { kind:
 type UploadState = { saved: boolean; pending: number; signedIn: boolean };
 
 /** The elevation profile's heights along the recorded distance (never across a pause or a gap), when the track has heights. */
-function profileOf(hike: Hike) {
+function profileOf(points: Point[], breaks: Span[]) {
   const samples: { distM: number; elevM: number }[] = [];
   let run = 0;
-  for (const piece of pieces(hike.points, [...hike.pauses, ...hike.gaps])) {
+  for (const piece of pieces(points, breaks)) {
     piece.forEach((p, i) => {
       const prev = piece[i - 1];
       if (prev) run += distanceM([prev.lon, prev.lat], [p.lon, p.lat]);
@@ -81,9 +81,9 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
   const { id, stats } = hike;
   const breaks = useMemo(() => [...hike.pauses, ...hike.gaps], [hike]);
   const lines = useMemo(() => trackLines(hike.points, breaks), [hike, breaks]);
-  const elevation = useMemo(() => profileOf(hike), [hike]);
+  const elevation = useMemo(() => profileOf(hike.points, breaks), [hike, breaks]);
   const kms = useMemo(() => splits(hike.points, breaks), [hike, breaks]);
-  const preset = presetFor(hike.activity);
+  const pace = presetFor(hike.activity).mainStat === "pace";
 
   const [name, setName] = useState(hike.name);
   const [activity, setActivity] = useState<Activity>(hike.activity);
@@ -157,11 +157,7 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
             <div className="stat"><span className="value">{durationText(stats.durationS)}</span><span className="label">{rt("summary.stat.time")}</span>{timeMeta && <span className="meta">{timeMeta}</span>}</div>
             <div className="stat"><span className="value">{durationText(stats.movingS)}</span><span className="label">{rt("summary.stat.moving")}</span><span className="meta">{rt("summary.stat.moving.meta")}</span></div>
             <div className="stat"><span className="value">{formatDistance(total)}</span><span className="label">{rt("summary.stat.distance")}</span>{stats.estimatedM > 0 && <span className="meta">{rt("summary.stat.distance.estimated")}</span>}</div>
-            {preset.mainStat === "pace" ? (
-              <div className="stat"><span className="value">{paceText(sPerKm)}</span><span className="label">{rt("summary.stat.pace")}</span><span className="meta">{rt("summary.stat.speed.meta")}</span></div>
-            ) : (
-              <div className="stat"><span className="value">{speedText(sPerKm)}</span><span className="label">{rt("summary.stat.speed")}</span><span className="meta">{rt("summary.stat.speed.meta")}</span></div>
-            )}
+            <div className="stat"><span className="value">{pace ? paceText(sPerKm) : speedText(sPerKm)}</span><span className="label">{rt(pace ? "summary.stat.pace" : "summary.stat.speed")}</span><span className="meta">{rt("summary.stat.speed.meta")}</span></div>
             <div className="stat"><span className="value">{formatClimb(stats.gainM)}</span><span className="label">{rt("summary.stat.climb")}</span><span className="meta">{climbMeta}</span></div>
             <div className="stat"><span className="value">{formatClimb(stats.lossM)}</span><span className="label">{rt("summary.stat.descent")}</span><span className="meta">{climbMeta}</span></div>
           </div>

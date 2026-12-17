@@ -216,17 +216,10 @@ export function createUploader(d: {
     }
     if (isGone(w, error)) return gone(r);
     // Sent while another account's session was in the browser (or before the create landed): the phone still has it all.
-    if (WRONG_SESSION.includes(error)) {
-      await drop(key);
-      if (waiting.get(w.id)?.key === key) waiting.delete(w.id);
-      return;
-    }
-    // Any other refusal: the next chunk starts from the last sent point again, so nothing is skipped.
+    if (WRONG_SESSION.includes(error)) await drop(key);
+    // Either way the next chunk starts from the last sent point again, so nothing is skipped.
     if (waiting.get(w.id)?.key === key) waiting.delete(w.id);
   }
-
-  /** Expired or refused writes are dropped and sent again from the phone (step does that); the points there are go now. */
-  const replayId = (id: string) => step(id, true);
 
   outbox.subscribe((e: OutboxEvent) => {
     if (e.type === "sign-in-needed") {
@@ -247,7 +240,7 @@ export function createUploader(d: {
       answering.delete(e.key);
       if (e.type === "sent") await onSent(e.key, w);
       else if (e.type === "failed") await onFailed(e.key, w, e.error);
-      else await replayId(w.id);
+      else await step(w.id, true); // expired: dropped and sent again from the phone, with the points there are now
     });
   });
 
@@ -299,11 +292,11 @@ export function createUploader(d: {
       return (await outbox.entries()).filter((e) => e.state === "queued" && writeOf(e, id)).length;
     },
     /** Sends a recording again from the phone: its create, every point not yet sent, then the finish. */
-    replay: (r: Recording) => serial(() => replayId(r.id)),
+    replay: (r: Recording) => serial(() => step(r.id, true)),
     /** After sign-in, coming back online or opening the app: carries on with every recording not yet saved. */
     async resume(): Promise<void> {
       const open = await db.recordings.filter((r) => r.upload.deleted === true || (!r.upload.saved && !r.upload.gone)).primaryKeys();
-      for (const id of open) await serial(() => replayId(id));
+      for (const id of open) await serial(() => step(id, true));
       await outbox.flush(); // writes held back by a 401 go now
     },
   };
