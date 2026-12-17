@@ -41,7 +41,7 @@ async function trailLine(page: Page): Promise<Position[]> {
 const phoneDb = (page: Page) =>
   page.evaluate(
     () =>
-      new Promise<{ recordings: { state: string; gaps: unknown[] }[]; points: { lon: number; lat: number }[] }>((resolve, reject) => {
+      new Promise<{ recordings: { state: string; gaps: { from: number; to: number }[] }[]; points: { seq: number; t: number; lon: number; lat: number }[] }>((resolve, reject) => {
         const open = indexedDB.open("trailaroo-rec");
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
@@ -80,12 +80,20 @@ test("records a walk, keeps every point after a reload, and shows the gap", asyn
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(distanceStat(page)).toHaveText("0 m");
 
+  // Count every fix walk() hands the browser (the default activity, hiking, keeps every fix).
+  let sent = 0;
+  const setGeolocation = context.setGeolocation.bind(context);
+  context.setGeolocation = (g) => {
+    sent++;
+    return setGeolocation(g);
+  };
+
   await walk(context, page, first, { speedMps: 1.4 });
   // Stats refresh at most every 5 s of page time: let one go by.
   await page.clock.runFor(6000);
   await expect.poll(() => metres(page)).toBeGreaterThanOrEqual(190);
   expect(await metres(page)).toBeLessThanOrEqual(210);
-  const before = (await phoneDb(page)).points.length;
+  const before = (await phoneDb(page)).points;
 
   await page.reload();
   // The recorder carries on by itself.
@@ -104,8 +112,25 @@ test("records a walk, keeps every point after a reload, and shows the gap", asyn
   expect(db.recordings).toHaveLength(1);
   expect(db.recordings[0]?.state).toBe("finished");
   expect(db.recordings[0]?.gaps).toHaveLength(1);
-  // Every fix kept: nothing from before the reload was lost, and the walk after it was added.
-  expect(db.points.length).toBeGreaterThan(before);
+  // Nothing from before the reload was lost: every earlier point is still there, with the same seq and time.
+  expect(before.length).toBeGreaterThan(100);
+  const have = new Set(db.points.map((p) => `${p.seq}@${p.t}`));
+  for (const p of before) expect(have.has(`${p.seq}@${p.t}`)).toBe(true);
+  // No point twice, no hole: seq runs 0..n-1.
+  const seqs = db.points.map((p) => p.seq).sort((x, y) => x - y);
+  expect(seqs).toEqual(seqs.map((_, i) => i));
+  // Every fix sent was kept. The foot preset drops only a duplicate time or a glitch jump; the allowance of 3 covers a
+  // repeat of the start position and a re-emit by the browser when the watch is set up again after the reload.
+  expect(db.points.length).toBeGreaterThanOrEqual(sent - 3);
+  // The recorder resumed with new fixes after the old ones.
+  const lastBefore = before.reduce((m, p) => Math.max(m, p.t), 0);
+  const firstAfter = db.points.filter((p) => p.seq >= before.length).reduce((m, p) => Math.min(m, p.t), Number.POSITIVE_INFINITY);
+  expect(firstAfter).toBeGreaterThan(lastBefore);
+  // Resuming after a reload always adds a gap (the time away), however short, so it needn't be over 60 s: it runs from the
+  // last point before the reload to the first point after it (about 16 s of page clock here: the 6 s run and the reload).
+  const gap = db.recordings[0]?.gaps[0];
+  expect(gap?.from).toBeGreaterThanOrEqual(lastBefore);
+  expect(gap?.to).toBeLessThanOrEqual(firstAfter);
   const pts = db.points.map((p) => [p.lon, p.lat] as Position);
   const walked = pts.slice(1).reduce((sum, p, i) => sum + dist(pts[i] as Position, p), 0);
   expect(walked).toBeGreaterThan(285);
