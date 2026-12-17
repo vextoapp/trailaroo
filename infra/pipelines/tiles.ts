@@ -28,7 +28,7 @@ function extract(source: string, name: string, maxzoom: number, o: { minzoom?: n
   if (o.minzoom !== undefined) args.push(`--minzoom=${o.minzoom}`);
   execFileSync("pmtiles", args, { stdio: "inherit" });
   const size = statSync(out).size;
-  // Only the API reads terrain-z12 (server side, not through the CDN), so it is exempt from the CDN cache limit.
+  // Only the API reads terrain-z12 (server side, whole-file range reads), so it is exempt from the 512 MB CDN cache limit.
   if (o.cdnCacheable !== false && size > MAX_BYTES) throw new Error(`${out} is ${Math.round(size / 1e6)} MB, over the 512 MB CDN cache limit`);
   console.log(`${out}: ${Math.round(size / 1e6)} MB`);
 }

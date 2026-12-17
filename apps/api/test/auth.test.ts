@@ -134,6 +134,11 @@ describe("hardening", () => {
   it("refuses the dev secret on any https site, even without NODE_ENV=production", () => {
     expect(() => envSchema.parse({ BETTER_AUTH_URL: "https://trailaroo.com", RESEND_API_KEY: "re_x" })).toThrow(/BETTER_AUTH_SECRET/);
   });
+
+  it("treats an empty TERRAIN_URL as unset, and rejects a bad one", () => {
+    expect(envSchema.parse({ TERRAIN_URL: "" }).TERRAIN_URL).toBeUndefined();
+    expect(() => envSchema.parse({ TERRAIN_URL: "not a url" })).toThrow(/TERRAIN_URL/);
+  });
 });
 
 describe("sign-in email text", () => {

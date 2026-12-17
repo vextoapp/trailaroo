@@ -11,7 +11,7 @@ type Decoded = { data: Uint8Array; size: number; channels: number } | null;
 
 /** Terrain from zoom-12 Terrarium tiles. `getTile` hands back an image file's bytes, or null where the extract has no tile. */
 export function createTerrain(getTile: (z: number, x: number, y: number) => Promise<Uint8Array | null>, o: { cacheTiles?: number } = {}): Terrain {
-  const limit = o.cacheTiles ?? 256;
+  const limit = o.cacheTiles ?? 32;
   const cache = new Map<string, Promise<Decoded>>(); // insertion order = least recently used first
   const load = async (x: number, y: number): Promise<Decoded> => {
     const bytes = await getTile(Z, x, y);

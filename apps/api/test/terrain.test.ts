@@ -58,18 +58,28 @@ describe("createTerrain", () => {
     expect(await t.elevationAt([lonOfPixel(100) + 1, LAT])).toBeNull();
   });
 
-  it("keeps at most the cached number of tiles", async () => {
+  it("keeps the most recently used tiles and drops the least recently used", async () => {
     let reads = 0;
-    const t = createTerrain((z, x, y) => {
-      reads++;
-      return loadTile(z, x, y);
-    }, { cacheTiles: 1 });
-    await t.elevationAt([lonOfPixel(100), LAT]);
-    await t.elevationAt([lonOfPixel(110), LAT]);
-    expect(reads).toBe(1);
-    await t.elevationAt([lonOfPixel(100) + 1, LAT]); // a different tile pushes the first out
-    await t.elevationAt([lonOfPixel(100), LAT]);
+    const t = createTerrain(
+      (z, x, y) => {
+        reads++;
+        return loadTile(z, x, y);
+      },
+      { cacheTiles: 2 },
+    );
+    const a: [number, number] = [lonOfPixel(100), LAT];
+    const b: [number, number] = [lonOfPixel(100) + 1, LAT];
+    const c: [number, number] = [lonOfPixel(100) + 2, LAT];
+    await t.elevationAt(a);
+    await t.elevationAt(b);
+    await t.elevationAt(a); // A is now the more recently used
+    expect(reads).toBe(2);
+    await t.elevationAt(c); // pushes out B, not A
     expect(reads).toBe(3);
+    await t.elevationAt(a);
+    expect(reads).toBe(3); // A is still cached
+    await t.elevationAt(b);
+    expect(reads).toBe(4); // B was dropped
   });
 });
 
