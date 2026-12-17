@@ -1,6 +1,6 @@
 import { FitWriter } from "@markw65/fit-file-writer";
 import { distanceM } from "@trailaroo/core/geo";
-import { type Activity, type Point, presetFor } from "@trailaroo/core/recording";
+import { type Activity, countsForDistance, type Point, pieces, presetFor, type Span } from "@trailaroo/core/recording";
 
 const SPORTS: Partial<Record<Activity, string>> = {
   walking: "walking",
@@ -22,11 +22,12 @@ const SPORTS: Partial<Record<Activity, string>> = {
   camping: "generic",
 };
 /** The FIT sport for an activity: its own where FIT has one, otherwise hiking for anything on foot. */
+// Cast: the writer types `sport` as a literal union; every value in SPORTS is one of its members.
 const sportOf = (activity: Activity) => (SPORTS[activity] ?? (presetFor(activity).family === "foot" ? "hiking" : "generic")) as "hiking";
 const radians = (deg: number) => (deg * Math.PI) / 180;
 
 /** A recording as a FIT activity file: one lap, one session, and a record per track point with its cumulative distance. */
-export function activityToFit(a: { activity: Activity; startedAt: number; endedAt: number; movingS: number; distanceM: number; points: Point[] }): Uint8Array {
+export function activityToFit(a: { activity: Activity; startedAt: number; endedAt: number; movingS: number; distanceM: number; points: Point[]; /** Pauses and gaps, as for the stats. */ breaks: Span[] }): Uint8Array {
   const w = new FitWriter();
   const at = (ms: number) => w.time(new Date(ms));
   const start = at(a.startedAt);
@@ -38,11 +39,11 @@ export function activityToFit(a: { activity: Activity; startedAt: number; endedA
 
   w.writeMessage("file_id", { type: "activity", manufacturer: "development", product: 0, serial_number: 1, time_created: start }, null, true);
   w.writeMessage("event", { timestamp: start, event: "timer", event_type: "start", event_group: 0 }, null, true);
+  // Same rule as trackStats: no distance across a break, none from a point too inaccurate to count.
   let along = 0;
-  let prev: Point | undefined;
-  for (const p of a.points) {
-    if (prev) along += distanceM([prev.lon, prev.lat], [p.lon, p.lat]);
-    prev = p;
+  const flat = pieces(a.points, a.breaks).flatMap((piece) => piece.map((p, i) => ({ p, prev: i === 0 ? undefined : piece[i - 1] })));
+  for (const { p, prev } of flat) {
+    if (prev && countsForDistance(prev.accuracy) && countsForDistance(p.accuracy)) along += distanceM([prev.lon, prev.lat], [p.lon, p.lat]);
     w.writeMessage("record", {
       timestamp: at(p.t),
       position_lat: w.latlng(radians(p.lat)),

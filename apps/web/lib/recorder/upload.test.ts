@@ -248,12 +248,16 @@ describe("uploader", () => {
     await db.recordings.add(r);
     await up.started(r);
     const total = 12 * 60 * 60; // a fix a second
-    for (let seq = 0; seq < total; seq += 60) {
-      const batch: (Point & { recordingId: string })[] = range(60).map((k) => ({ recordingId: id, seq: seq + k, t: (seq + k + 1) * 1000, lon: 149.1, lat: -35.3, ele: 600, accuracy: 5, speed: 1 }));
-      await db.points.bulkAdd(batch);
-      clock.now = (seq + 60) * 1000;
-      await db.recordings.update(id, { nextSeq: seq + 60, lastFixAt: clock.now });
-      r = (await db.recordings.get(id)) as Recording;
+    // The points are read from an array, not fake-indexeddb: storing 43,200 there takes seconds, which timed this test
+    // out on a busy machine. This test counts requests; the others read real stored points. The recording's nextSeq
+    // moves on 60 points at a time, so the uploader sees the hike as it was walked.
+    const points: (Point & { recordingId: string })[] = range(total).map((seq) => ({ recordingId: id, seq, t: (seq + 1) * 1000, lon: 149.1, lat: -35.3, ele: 600, accuracy: 5, speed: 1 }));
+    const between = (from: [string, number], to: [string, number]) => ({ toArray: async () => points.slice(from[1], to[1]) });
+    vi.spyOn(db.points, "where").mockReturnValue({ between } as unknown as ReturnType<typeof db.points.where>);
+    for (let seq = 60; seq <= total; seq += 60) {
+      clock.now = seq * 1000;
+      r = { ...r, nextSeq: seq, lastFixAt: clock.now };
+      await db.recordings.update(id, { nextSeq: r.nextSeq, lastFixAt: r.lastFixAt });
       await up.point(r);
     }
     await up.pending(id);

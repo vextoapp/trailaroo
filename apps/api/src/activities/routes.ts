@@ -260,8 +260,8 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
   app.openapi(routes.fit, async (c) => {
     const a = await finishedOwn(c.req.valid("param").id, meId(c));
     if (!a?.startedAt || !a.endedAt) return c.json({ error: "not_found" }, 404);
-    const { points } = await trackOf(db, a);
-    const bytes = activityToFit({ activity: a.activity as Activity, startedAt: a.startedAt.getTime(), endedAt: a.endedAt.getTime(), movingS: a.movingS ?? 0, distanceM: a.distanceM ?? 0, points });
+    const { points, statBreaks } = await trackOf(db, a);
+    const bytes = activityToFit({ activity: a.activity as Activity, startedAt: a.startedAt.getTime(), endedAt: a.endedAt.getTime(), movingS: a.movingS ?? 0, distanceM: a.distanceM ?? 0, points, breaks: statBreaks });
     return c.body(bytes as Uint8Array<ArrayBuffer>, 200, { "Content-Type": "application/vnd.ant.fit", "Content-Disposition": `attachment; filename="${activityFile(a, "fit")}"`, "Cache-Control": "private, no-store" });
   });
 

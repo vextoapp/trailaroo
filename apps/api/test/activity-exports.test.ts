@@ -45,16 +45,26 @@ describe("GPX and FIT downloads", () => {
     const res = await call(alex, "GET", `/v1/activities/${id}/gpx`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/gpx+xml");
-    expect(res.headers.get("content-disposition")).toBe('attachment; filename="Mt-Ainslie-loop-2026-12-01.gpx"');
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="Mt-Ainslie-loop-2026-12-02.gpx"');
     const gpx = await res.text();
     expect(gpx.match(/<trkpt /g)).toHaveLength(N);
     expect(gpx).toContain("<name>Mt Ainslie loop</name>");
   });
 
+  it("dates the file by the local day in the launch region, not UTC", async () => {
+    const id = uuidv7();
+    const startedAt = Date.UTC(2026, 11, 17, 21, 30);
+    await call(alex, "POST", "/v1/activities", { id, owner: await userId(api, alex), activity: "hiking", trail: null, startedAt });
+    await call(alex, "POST", `/v1/activities/${id}/points`, { points: points.map(([seq, , ...rest]) => [seq, startedAt + (seq as number) * 1000, ...rest]) });
+    await call(alex, "PATCH", `/v1/activities/${id}`, { endedAt: startedAt + N * 1000, name: "Dawn" });
+    const res = await call(alex, "GET", `/v1/activities/${id}/gpx`);
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="Dawn-2026-12-18.gpx"');
+  });
+
   it("falls back to the activity name for the file", async () => {
     const id = await record(alex, "walking", null);
     const res = await call(alex, "GET", `/v1/activities/${id}/fit`);
-    expect(res.headers.get("content-disposition")).toBe('attachment; filename="walking-2026-12-01.fit"');
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="walking-2026-12-02.fit"');
   });
 
   it("serves a FIT file that parses back to the same track, distance and sport", async () => {
@@ -62,7 +72,7 @@ describe("GPX and FIT downloads", () => {
     const res = await call(alex, "GET", `/v1/activities/${id}/fit`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/vnd.ant.fit");
-    expect(res.headers.get("content-disposition")).toBe('attachment; filename="Mt-Ainslie-loop-2026-12-01.fit"');
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="Mt-Ainslie-loop-2026-12-02.fit"');
     const fit = await parseFit(res);
     expect(fit.records).toHaveLength(N);
     const a = fit.records[0];
@@ -74,6 +84,18 @@ describe("GPX and FIT downloads", () => {
     const detail = (await (await call(alex, "GET", `/v1/activities/${id}`)).json()) as { distanceM: number };
     expect(Math.abs((fit.session?.total_distance ?? 0) - detail.distanceM)).toBeLessThanOrEqual(1);
     expect(fit.session?.sport).toBe("hiking");
+  });
+
+  it("keeps a record's distance in step with the session total across a pause that jumped 1 km", async () => {
+    const id = uuidv7();
+    const jumped = points.map((p, i) => (i < 50 ? p : [p[0], p[1], (p[2] as number) + 0.011, ...p.slice(3)]));
+    await call(alex, "POST", "/v1/activities", { id, owner: await userId(api, alex), activity: "hiking", trail: null, startedAt: T0 });
+    await call(alex, "POST", `/v1/activities/${id}/points`, { points: jumped });
+    await call(alex, "PATCH", `/v1/activities/${id}`, { endedAt: T0 + N * 1000, pauses: [{ from: T0 + 49_500, to: T0 + 50_500 }] });
+    const fit = await parseFit(await call(alex, "GET", `/v1/activities/${id}/fit`));
+    const last = fit.records[N - 1]?.distance ?? 0;
+    expect(fit.session?.total_distance).toBeLessThan(1100);
+    expect(Math.abs(last - (fit.session?.total_distance ?? 0))).toBeLessThanOrEqual(1);
   });
 
   it.each([["walking", "walking"], ["road-biking", "cycling"]])("a %s recording is %s in FIT", async (activity, sport) => {
