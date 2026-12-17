@@ -19,8 +19,12 @@ export const MAX_CHUNK_POINTS = 600;
 /** Idempotency keys are UUIDs made from what the request is, so the same request queued again is the same write. */
 const KEY_SPACE = "6f1d3c5e-2b7a-4c1e-9f0d-8a4b2c6e1d3f";
 const keyFor = (name: string) => uuidv5(name, KEY_SPACE);
-/** Only a 410 means the hike was deleted. A 404 is "not yours" (another account's session sent it) or "not created yet". */
-const isGone = (error: string) => error === "deleted";
+/**
+ * Whether the recording is gone for good: deleted (410), or its create got a 404 (the id is in another account; a
+ * create sent under the wrong session gets 409 instead). A 404 for points or the finish is the wrong session or "not
+ * created yet", so it's sent again.
+ */
+const isGone = (w: Write, error: string) => error === "deleted" || (error === "not_found" && w.kind === "create");
 /** Refusals that are about the session that sent the write, not the recording: drop it, keep everything, send again. */
 const WRONG_SESSION = ["wrong_account", "not_found"];
 
@@ -126,7 +130,7 @@ export function createUploader(d: {
     // Left the outbox with no answer here (another tab's outbox sent it): forget it, and send again if need be.
     const inOutbox = new Set(all.map((e) => e.key));
     for (const [key, w] of writes) if (w.id === id && !inOutbox.has(key)) writes.delete(key);
-    if (mine.some(({ e }) => e.state === "failed" && isGone(e.error ?? ""))) return gone(r);
+    if (mine.some(({ e, w }) => e.state === "failed" && isGone(w, e.error ?? ""))) return gone(r);
     // Expired or refused writes are replaced by sending again from the phone.
     const stale = mine.filter(({ e }) => e.state !== "queued");
     for (const { e } of stale) await drop(e.key);
@@ -169,7 +173,7 @@ export function createUploader(d: {
     if (!r.upload.finishQueued) await setUpload(r, { finishQueued: true });
   }
 
-  /** Deleted on the server (410): stop, and drop what's still waiting for it. */
+  /** Deleted on the server, or its id is another account's: stop, and drop what's still waiting for it. */
   async function gone(r: Recording) {
     await setUpload(r, { gone: true });
     for (const e of await outbox.entries()) if (writeOf(e, r.id)) await drop(e.key);
@@ -190,13 +194,13 @@ export function createUploader(d: {
   async function onFailed(key: string, w: Write, error: string) {
     const r = await db.recordings.get(w.id);
     if (!r) return;
+    if (isGone(w, error)) return gone(r);
     // Sent while another account's session was in the browser (or before the create landed): the phone still has it all.
     if (WRONG_SESSION.includes(error)) {
       await drop(key);
       if (waiting.get(w.id)?.key === key) waiting.delete(w.id);
       return;
     }
-    if (isGone(error)) return gone(r);
     // Any other refusal: the next chunk starts from the last sent point again, so nothing is skipped.
     if (waiting.get(w.id)?.key === key) waiting.delete(w.id);
   }

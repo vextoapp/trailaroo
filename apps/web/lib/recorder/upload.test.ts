@@ -315,6 +315,19 @@ describe("uploader", () => {
     expect(await up.pending(r.id)).toBe(0);
   });
 
+  it("stops when the create gets a 404 (that id is someone else's), instead of asking again on every fix", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    box.refusals = [{ status: 404, error: "not_found" }];
+    const r = await rec.start(START);
+    await walk(r.id, 5);
+    expect((await stored(r.id)).upload.gone).toBe(true);
+    const before = box.enqueued.length;
+    await walk(r.id, 250);
+    await up.resume();
+    await up.pending(r.id);
+    expect(box.enqueued).toHaveLength(before);
+  });
+
   it("takes a 404 after the create was confirmed as the wrong account, not a deleted hike", async () => {
     const { rec, box, walk, up, stored } = setup();
     const r = await rec.start(START);
