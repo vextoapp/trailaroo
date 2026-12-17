@@ -4,7 +4,7 @@ import type { LiveSnapshot } from "./recorder";
 const resume = vi.fn();
 const flag = vi.fn();
 const subscribe = vi.fn((l: (s: LiveSnapshot) => void) => {
-  l({ recording: undefined, autoPaused: false, elsewhere: false, storageFull: false, writeFailed: false });
+  l({ recording: undefined, statsAt: 0, autoPaused: false, elsewhere: false, storageFull: false, writeFailed: false });
   return () => {};
 });
 vi.mock("./recorder", () => ({ recorder: () => ({ resume, subscribe }) }));

@@ -13,7 +13,7 @@ function Alert({ severity, role = "alert", icon, title, body, onTryAgain }: Aler
     <div className="notice loud" data-severity={severity} role={role}>
       <Icon id={icon} />
       <div>
-        <h3>{title}</h3>
+        <h2>{title}</h2>
         <p>{body}</p>
       </div>
       {onTryAgain && (

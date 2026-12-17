@@ -2,7 +2,7 @@
 import { ACTIVE_REGION, type Position } from "@trailaroo/core/client";
 import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
-import type { Fix, Gap } from "@trailaroo/core/recording";
+import type { Fix, Gap, Point, Span } from "@trailaroo/core/recording";
 import type { FeatureCollection } from "geojson";
 import maplibregl, { type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -31,16 +31,17 @@ const ME = "#2F80ED";
 /** Seconds the track layer may lag a new fix by: a 12-hour recording is a long line to re-tile. */
 const TRACK_EVERY_MS = 2000;
 const FOLLOW_ZOOM = 15;
+const lonLat = (p?: Point): Position | undefined => (p ? [p.lon, p.lat] : undefined);
 
-type Props = { trail?: FollowTrail; points: Position[]; gaps: Gap[]; here?: Fix; followMe: boolean; onUserMove?: () => void };
+type Props = { trail?: FollowTrail; points: Point[]; pauses: Span[]; gaps: Gap[]; here?: Fix; followMe: boolean; onUserMove?: () => void };
 
 function sources(p: Props) {
   const at: Position | undefined = p.here ? [p.here.lon, p.here.lat] : undefined;
   return {
     route: lineFC(p.trail?.lines ?? []),
-    track: lineFC(trackLines(p.points, p.gaps)),
+    track: lineFC(trackLines(p.points, [...p.pauses, ...p.gaps])),
     gaps: lineFC(gapLines(p.gaps)),
-    start: pointFC(p.points[0]),
+    start: pointFC(p.points[0] && [p.points[0].lon, p.points[0].lat]),
     here: pointFC(at),
     accuracy: circleFC(at, p.here?.accuracy ?? 0),
   };
@@ -56,7 +57,6 @@ function buildStyle(p: Props): StyleSpecification {
     sources: { ...base.sources, ...Object.fromEntries(Object.entries(d).map(([id, data]) => [id, { type: "geojson" as const, data }])) },
     layers: [
       ...base.below,
-      ...base.labels,
       // The trail being followed, faint underneath, so the recorded track reads on top of it.
       { id: "route-casing", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": cssVar("--map-route-casing"), "line-width": 9, "line-opacity": 0.6 } },
       { id: "route", type: "line", source: "route", layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": cssVar("--route"), "line-width": 4, "line-opacity": 0.5 } },
@@ -67,6 +67,8 @@ function buildStyle(p: Props): StyleSpecification {
       { id: "start", type: "circle", source: "start", paint: { "circle-radius": 8, "circle-color": cssVar("--route"), "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF" } },
       { id: "accuracy", type: "fill", source: "accuracy", paint: { "fill-color": ME, "fill-opacity": 0.18 } },
       { id: "here", type: "circle", source: "here", paint: { "circle-radius": 9, "circle-color": ME, "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF" } },
+      // Labels last, so place names stay readable over the track.
+      ...base.labels,
     ],
   };
 }
@@ -80,7 +82,7 @@ export default function RecordMap(props: Props) {
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
   const pushedAt = useRef(0);
-  const { points, gaps, trail, here, followMe } = props;
+  const { points, pauses, gaps, trail, here, followMe } = props;
 
   // The map is created once per mount; later props go in through setData.
   useEffect(() => {
@@ -88,7 +90,7 @@ export default function RecordMap(props: Props) {
     if (!node) return;
     ensureProtocol();
     const first = latest.current;
-    const start = first.here ? ([first.here.lon, first.here.lat] as Position) : (first.points.at(-1) ?? first.trail?.start);
+    const start = first.here ? ([first.here.lon, first.here.lat] as Position) : (lonLat(first.points.at(-1)) ?? first.trail?.start);
     const [w, s, e, n] = ACTIVE_REGION.bbox;
     const map = new maplibregl.Map({
       container: node,
@@ -140,7 +142,7 @@ export default function RecordMap(props: Props) {
     if (wait <= 0) return go();
     const timer = setTimeout(go, wait);
     return () => clearTimeout(timer);
-  }, [points, gaps, ready]);
+  }, [points, pauses, gaps, ready]);
 
   // The followed trail, and the blue dot with its accuracy circle.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `push` only reads a ref
@@ -155,13 +157,13 @@ export default function RecordMap(props: Props) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !followMe || !here) return;
-    map.easeTo({ center: [here.lon, here.lat], zoom: Math.max(map.getZoom(), FOLLOW_ZOOM), duration: 600 });
+    map.easeTo({ center: [here.lon, here.lat], zoom: Math.max(map.getZoom(), FOLLOW_ZOOM), duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600 });
   }, [followMe, here, ready]);
 
   return (
     <>
       <section ref={el} className="map-canvas" aria-label={rt("record.map.label")} tabIndex={-1} />
-      {!ready && <p className="map-status" aria-hidden={!offline}>{rt(offline ? "map.offline" : "map.loading")}</p>}
+      {!ready && <p className="map-status" role="status">{rt(offline ? "map.offline" : "map.loading")}</p>}
     </>
   );
 }

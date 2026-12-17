@@ -20,7 +20,7 @@ export function Sheet({ open, onClose, title, children, foot, busy = false }: Sh
   }, [open]);
   return (
     // React passes a nested sheet's close event up to this one: only this dialog's own close counts.
-    <dialog ref={ref} className="sheet" aria-labelledby={titleId} onCancel={(e) => busy && e.preventDefault()} onClose={(e) => e.target === e.currentTarget && onClose()}>
+    <dialog ref={ref} className="sheet" aria-labelledby={titleId} aria-busy={busy} onCancel={(e) => busy && e.preventDefault()} onClose={(e) => e.target === e.currentTarget && onClose()}>
       <div className="sheet-head">
         <h2 id={titleId}>{title}</h2>
         <button type="button" className="btn btn-icon btn-quiet" aria-label={t("filters.close")} disabled={busy} onClick={onClose}>

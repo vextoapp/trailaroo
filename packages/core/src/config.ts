@@ -14,3 +14,5 @@ export const SEEN_HOME_KEY = "seen-home";
 export const LOCATION_KEY = "location";
 export const RECENT_SEARCHES_KEY = "recent-searches";
 export const LAST_VIEWED_KEY = "last-viewed";
+/** Local-storage key set once the record screen has shown its "keep the app open" note. */
+export const KEEP_OPEN_SEEN_KEY = "record-keep-open-seen";

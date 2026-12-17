@@ -27,6 +27,8 @@ export type LiveSnapshot = {
   recording: Recording | undefined;
   lastFix?: Fix;
   stats?: TrackStats;
+  /** When `stats` were worked out (the moving clock carries on from there). */
+  statsAt: number;
   autoPaused: boolean;
   elsewhere: boolean;
   storageFull: boolean;
@@ -44,6 +46,9 @@ const LOCK_NAME = "trailaroo-recorder";
 const STATS_EVERY_MS = 5000;
 /** After this many failed point writes in a row the recorder stops, rather than look live while keeping nothing. */
 const MAX_WRITE_FAILURES = 3;
+/** Recording, not paused, and no fix kept for this long: GPS is lost (the browser's own timeout errors are dropped, so this is how it shows). */
+const SIGNAL_LOST_MS = 30_000;
+const SIGNAL_CHECK_MS = 5000;
 
 /** Web Locks, shared by every tab of the app. A browser without them records anyway (no second tab to guard against). */
 const webLock: Lock = async (name, fn) => {
@@ -81,6 +86,9 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
   let stats: TrackStats | undefined;
   let statsAt = Number.NEGATIVE_INFINITY;
   let stopWatch: (() => void) | undefined;
+  let signalTimer: ReturnType<typeof setInterval> | undefined;
+  /** When the watch last gave us a kept fix (or when it started or the recording was last un-paused). */
+  let lastKeptAt = 0;
   let release: (() => void) | undefined;
   const subs = new Set<(s: LiveSnapshot) => void>();
   const listeners = new Set<(e: RecorderEvent) => void>();
@@ -104,7 +112,7 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
       statsAt = t;
     }
   }
-  const snapshot = (): LiveSnapshot => ({ recording: rec, lastFix, stats, autoPaused: auto.paused, elsewhere, storageFull, gpsError, writeFailed: writeFailures > 0 });
+  const snapshot = (): LiveSnapshot => ({ recording: rec, lastFix, stats, statsAt, autoPaused: auto.paused, elsewhere, storageFull, gpsError, writeFailed: writeFailures > 0 });
   /** Tells subscribers. `force` recomputes the stats now; a new fix alone recomputes them at most every 5 s. */
   const publish = (force = true) => {
     refreshStats(force);
@@ -137,6 +145,8 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
     stopGps();
     filter = { started: false, sinceKept: 0 };
     auto = { paused: false };
+    lastKeptAt = now();
+    signalTimer = setInterval(() => void serial(checkSignal), SIGNAL_CHECK_MS);
     stopWatch = source.watch(
       (f) => void serial(() => onFix(f)).catch((e) => console.error(e)),
       // In order with the fixes. The watch carries on; the time without fixes becomes a gap by the usual rules.
@@ -147,7 +157,16 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
         }),
     );
   }
+  /** No kept fix for 30 s while recording (not paused by hand or by auto-pause): say GPS is lost, until the next kept fix. */
+  async function checkSignal() {
+    if (!isOpen(rec) || rec.state !== "recording" || auto.paused || elsewhere || storageFull || gpsError !== undefined) return;
+    if (now() - lastKeptAt < SIGNAL_LOST_MS) return;
+    gpsError = "unavailable";
+    publish(false);
+  }
   function stopGps() {
+    clearInterval(signalTimer);
+    signalTimer = undefined;
     stopWatch?.();
     stopWatch = undefined;
   }
@@ -184,6 +203,7 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
       return;
     }
     const prev = lastFix;
+    lastKeptAt = f.t;
     if (r.state === "paused") {
       // Shown, not stored.
       filter = kept.state;
@@ -352,6 +372,7 @@ export function createRecorder({ db, source, now = Date.now, lock = webLock }: {
       const t = now();
       return serial(async () => {
         if (rec?.state !== "paused" || elsewhere) return;
+        lastKeptAt = t; // the time paused doesn't count as lost signal
         await save({ ...rec, state: "recording", pauses: endLast(rec.pauses, t) });
         publish();
       });

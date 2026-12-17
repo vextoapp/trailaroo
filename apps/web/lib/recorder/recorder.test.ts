@@ -242,6 +242,39 @@ describe("recorder", () => {
     expect(done.gaps[0]?.toAt).toEqual(done.gaps[0]?.fromAt);
   });
 
+  it("says GPS is lost when no fix is kept for 30 s while recording, not while paused, and clears on the next fix", async () => {
+    // Only the interval is faked: fake-indexeddb needs the real timers.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { clock, gps, r, last } = setup();
+      const rec = await r.start(START);
+      const tick = async (to: number) => {
+        clock.now = to;
+        vi.advanceTimersByTime(5000);
+        await r.points(rec.id); // waits for the queued check
+      };
+      clock.now = 1000;
+      gps.emit(fix(1000));
+      await tick(20_000);
+      expect(last().gpsError).toBeUndefined();
+      await tick(40_000);
+      expect(last().gpsError).toBe("unavailable");
+      clock.now = 41_000;
+      gps.emit(fix(41_000));
+      await r.points(rec.id);
+      expect(last().gpsError).toBeUndefined();
+      await r.pause();
+      await tick(200_000);
+      expect(last().gpsError).toBeUndefined();
+      await r.unpause();
+      await tick(220_000);
+      expect(last().gpsError).toBeUndefined();
+      await r.finish();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says when a point can't be saved, and doesn't show a fix it couldn't keep", async () => {
     const { db, clock, gps, r, last } = setup();
     const rec = await r.start(START);

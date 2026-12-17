@@ -5,14 +5,18 @@ import { useSyncExternalStore } from "react";
 const KEY = "trailaroo.recording";
 const EVENT = "trailaroo:recording";
 
-export function setRecordingFlag(on: boolean): void {
+/** Returns false if storage blocked the write (the keeper then never mounts, so the record screen holds the screen lock itself). */
+export function setRecordingFlag(on: boolean): boolean {
+  let written = true;
   try {
     if (on) localStorage.setItem(KEY, "1");
     else localStorage.removeItem(KEY);
   } catch {
     /* storage blocked: the dot just doesn't show */
+    written = false;
   }
   window.dispatchEvent(new Event(EVENT));
+  return written;
 }
 
 export const recordingFlag = (): boolean => {

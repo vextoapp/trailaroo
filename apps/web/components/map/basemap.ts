@@ -26,7 +26,7 @@ export const themeNow = (): "dark" | "light" => (document.documentElement.datase
 
 /**
  * The basemap and terrain sources, the non-symbol layers plus hillshade (`below`), and the label layers (`labels`).
- * A map puts its own layers between the two, so labels stay on top.
+ * The record map puts its own layers between the two, so labels stay on top; trail-map draws labels first, with its layers over them.
  */
 export function basemapStyle(): Pick<StyleSpecification, "version" | "glyphs" | "sprite" | "sources"> & { below: LayerSpecification[]; labels: LayerSpecification[] } {
   const theme = themeNow();

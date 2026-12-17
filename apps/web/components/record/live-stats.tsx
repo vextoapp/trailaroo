@@ -9,8 +9,10 @@ import { clock, paceText, speedText } from "@/lib/recorder/format";
 
 const number = new Intl.NumberFormat(DEFAULT_LOCALE, { maximumFractionDigits: 0 });
 
-/** "4 min", "1 h 5 min": gaps are over a minute, so minutes are the unit. */
+/** "40 s", "4 min", "1 h 5 min": seconds under a minute, then minutes. */
 const minutes = (ms: number) => {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return rt("record.duration.sec", { s: Math.max(1, s) });
   const m = Math.max(1, Math.round(ms / 60_000));
   return m < 60 ? rt("record.duration.min", { m }) : rt("record.duration.hm", { h: Math.floor(m / 60), m: m % 60 });
 };
@@ -24,7 +26,15 @@ export function liveNumbers(rec: Recording, stats: TrackStats | undefined, stats
   return { elapsedS, movingS, distanceM: stats?.distanceM ?? 0 };
 }
 
-function Stat({ value, label }: { value: string; label: string }) {
+/** A dash on screen, "Not available yet" to a screen reader. */
+const NA = (
+  <>
+    <span aria-hidden="true">–</span>
+    <span className="visually-hidden">{rt("record.stat.na")}</span>
+  </>
+);
+
+function Stat({ value, label }: { value: ReactNode; label: string }) {
   return (
     <div className="stat">
       <span className="value">{value}</span>
@@ -62,14 +72,14 @@ export function LiveStats({ rec, stats, statsAt, preset, points, lastFix, autoPa
       <div className="stats big" style={{ "--cols": preset.mainStat === "time" ? 2 : 3 } as CSSProperties}>
         <Stat value={clock(elapsedS)} label={rt("record.stat.time")} />
         <Stat value={formatDistance(distanceM)} label={rt("record.stat.distance")} />
-        {preset.mainStat === "pace" && <Stat value={paceText(pace ?? null)} label={rt("record.stat.pace")} />}
-        {preset.mainStat === "speed" && <Stat value={speedText(pace ?? null)} label={rt("record.stat.speed")} />}
+        {preset.mainStat === "pace" && <Stat value={pace == null ? NA : paceText(pace)} label={rt("record.stat.pace")} />}
+        {preset.mainStat === "speed" && <Stat value={pace == null ? NA : speedText(pace)} label={rt("record.stat.speed")} />}
       </div>
       <div className="stats small">
         <Stat value={clock(movingS)} label={rt("record.stat.moving")} />
-        <Stat value={stats ? number.format(stats.gainM) : "–"} label={rt("record.stat.up")} />
-        <Stat value={stats ? number.format(stats.lossM) : "–"} label={rt("record.stat.down")} />
-        <Stat value={high === null ? "–" : number.format(high)} label={rt("record.stat.high")} />
+        <Stat value={stats ? number.format(stats.gainM) : NA} label={rt("record.stat.up")} />
+        <Stat value={stats ? number.format(stats.lossM) : NA} label={rt("record.stat.down")} />
+        <Stat value={high === null ? NA : number.format(high)} label={rt("record.stat.high")} />
       </div>
       <p className="meta">{rt("record.stat.climbNote")}</p>
       {rec.state === "paused" && (

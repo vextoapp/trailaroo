@@ -4,7 +4,7 @@ import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { ACTIVITIES, type Activity, presetFor, type RecordFamily } from "@trailaroo/core/recording";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { type KeyboardEvent, useId, useState } from "react";
 import { Icon } from "@/components/icon";
 import { wakeLockSupported } from "@/lib/recorder/wake-lock";
 
@@ -12,6 +12,8 @@ export type StartOptions = { activity: Activity; batterySaver: boolean; autoPaus
 
 const FAMILIES: RecordFamily[] = ["foot", "technical", "bike", "vehicle", "snow", "water"];
 const DEFAULT_ACTIVITY: Activity = "hiking";
+/** Activities in the order they're shown, family by family: the order the arrow keys walk. */
+const ORDER: Activity[] = FAMILIES.flatMap((family) => ACTIVITIES.filter((a) => presetFor(a).family === family));
 
 /** Each family's own defaults (design > Location presets): auto-pause where it has one, wrong-turn alerts for foot, bike and snowshoe. */
 const defaultsFor = (activity: Activity) => {
@@ -21,13 +23,15 @@ const defaultsFor = (activity: Activity) => {
 
 function Switch({ label, help, checked, onChange }: { label: string; help: string; checked: boolean; onChange: (on: boolean) => void }) {
   const id = useId();
+  const helpId = `${id}-help`;
   return (
     <li className="row">
-      <label htmlFor={id}>
-        <strong>{label}</strong>
-        <span className="meta">{help}</span>
-      </label>
-      <input id={id} className="switch" type="checkbox" role="switch" aria-checked={checked} checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <div className="grow">
+        <label htmlFor={id}><strong>{label}</strong></label>
+        <span className="meta" id={helpId}>{help}</span>
+      </div>
+      {/* biome-ignore lint/a11y/useAriaPropsForRole: a native checkbox already exposes its checked state to the browser */}
+      <input id={id} className="switch" type="checkbox" role="switch" aria-describedby={helpId} checked={checked} onChange={(e) => onChange(e.target.checked)} />
     </li>
   );
 }
@@ -43,31 +47,38 @@ export function ReadyPanel({ trail, starting, keepOpenSeen, onStart }: { trail?:
     setFlags((f) => ({ ...f, ...defaultsFor(a) }));
   };
 
+  const onKeys = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (step === undefined) return;
+    e.preventDefault();
+    const next = ORDER[(ORDER.indexOf(activity) + step + ORDER.length) % ORDER.length] as Activity;
+    pick(next);
+    e.currentTarget.querySelector<HTMLElement>(`[data-activity="${next}"]`)?.focus();
+  };
+
   return (
     <div className="ready">
-      <h1>{rt("record.title")}</h1>
+      <h1 tabIndex={-1}>{rt("record.title")}</h1>
       <section aria-labelledby="act-h">
         <h2 id="act-h">{rt("record.activity.heading")}</h2>
-        <div className="picker">
-          {FAMILIES.map((family) => {
-            const names = ACTIVITIES.filter((a) => presetFor(a).family === family);
-            return (
-              // biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons; a fieldset would add a border and legend styling
-              <div key={family} role="group" aria-labelledby={`fam-${family}`}>
-                <p className="fam-name" id={`fam-${family}`}>{rt(`record.family.${family}`)}</p>
-                <div className="chips wrap">
-                  {names.map((a) => (
-                    <button key={a} type="button" className="chip" aria-pressed={a === activity} onClick={() => pick(a)}>
-                      <span className="family" data-family={family}>
-                        <svg aria-hidden="true"><use href={`/icons.svg#f-${family}`} /></svg>
-                      </span>
-                      {rt(`record.activity.${a}`)}
-                    </button>
-                  ))}
-                </div>
+        {/* One choice across all families: a radio group with roving focus and arrow keys. */}
+        <div className="picker" role="radiogroup" aria-labelledby="act-h" onKeyDown={onKeys}>
+          {FAMILIES.map((family) => (
+            <div key={family}>
+              <p className="fam-name">{rt(`record.family.${family}`)}</p>
+              <div className="chips wrap">
+                {ORDER.filter((a) => presetFor(a).family === family).map((a) => (
+                  // biome-ignore lint/a11y/useSemanticElements: a pill button in a radio group; a native radio would lose the chip look and layout
+                  <button key={a} type="button" role="radio" aria-checked={a === activity} tabIndex={a === activity ? 0 : -1} data-activity={a} className="chip" onClick={() => pick(a)}>
+                    <span className="family" data-family={family}>
+                      <svg aria-hidden="true"><use href={`/icons.svg#f-${family}`} /></svg>
+                    </span>
+                    {rt(`record.activity.${a}`)}
+                  </button>
+                ))}
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
       </section>
 
@@ -106,15 +117,15 @@ export function ReadyPanel({ trail, starting, keepOpenSeen, onStart }: { trail?:
 
       <ul className="rows settings-rows">
         {preset.autoPauseKmh !== null && (
-          <Switch label={rt("record.autoPause.label")} help={rt("record.autoPause.help", { speed: `${preset.autoPauseKmh} km/h` })} checked={flags.autoPauseOn} onChange={(autoPauseOn) => setFlags((f) => ({ ...f, autoPauseOn }))} />
+          <Switch label={rt("record.autoPause.label")} help={rt("record.autoPause.help", { speed: rt("record.speedKmh", { n: preset.autoPauseKmh }) })} checked={flags.autoPauseOn} onChange={(autoPauseOn) => setFlags((f) => ({ ...f, autoPauseOn }))} />
         )}
         <Switch label={rt("record.batterySaver.label")} help={rt("record.batterySaver.help")} checked={flags.batterySaver} onChange={(batterySaver) => setFlags((f) => ({ ...f, batterySaver }))} />
         {trail && <Switch label={rt("record.offRoute.label")} help={rt("record.offRoute.help")} checked={flags.offRouteOn} onChange={(offRouteOn) => setFlags((f) => ({ ...f, offRouteOn }))} />}
       </ul>
 
-      <button type="button" className="btn btn-primary start" disabled={starting} onClick={() => onStart({ activity, ...flags, autoPauseOn: flags.autoPauseOn && preset.autoPauseKmh !== null })}>
+      <button type="button" className="btn btn-primary start" disabled={starting} aria-busy={starting} onClick={() => onStart({ activity, ...flags, autoPauseOn: flags.autoPauseOn && preset.autoPauseKmh !== null })}>
         <Icon id="i-play" />
-        {rt("record.startRecording")}
+        {rt(starting ? "record.starting" : "record.startRecording")}
       </button>
     </div>
   );
@@ -124,11 +135,11 @@ export function ReadyPanel({ trail, starting, keepOpenSeen, onStart }: { trail?:
 export function ElsewherePanel({ onCheck }: { onCheck: () => void }) {
   return (
     <div className="ready">
-      <h1>{rt("record.title")}</h1>
+      <h1 tabIndex={-1}>{rt("record.title")}</h1>
       <div className="notice loud" data-severity="warning" role="alert">
         <Icon id="i-alert" />
         <div>
-          <h3>{rt("record.elsewhere.title")}</h3>
+          <h2>{rt("record.elsewhere.title")}</h2>
           <p>{rt("record.elsewhere.body")}</p>
         </div>
         <div className="actions">

@@ -115,5 +115,13 @@
   "record.screenRetry": "Keep the screen on",
   "record.error.finish": "Couldn't finish the recording. It's still recording and nothing is lost. Tap Finish to try again.",
   "record.error.command": "That didn't work. Try again.",
-  "record.finish.slow": "Still saving. You can close this; the recording keeps going until it's saved."
+  "record.finish.slow": "Still saving. You can close this; the recording keeps going until it's saved.",
+  "record.duration.sec": "{s} s",
+  "record.stat.na": "Not available yet",
+  "record.speedKmh": "{n} km/h",
+  "record.starting": "Starting…",
+  "record.pocket.alert.denied": "GPS is blocked. Nothing is being recorded.",
+  "record.pocket.alert.gps": "No GPS signal. Nothing is being recorded right now.",
+  "record.pocket.alert.storageFull": "This phone is full. Recording has stopped.",
+  "record.pocket.alert.writeFailed": "Can't save points on this phone. Unlock to see what to do."
 }

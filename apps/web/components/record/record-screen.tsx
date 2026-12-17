@@ -1,5 +1,5 @@
 "use client";
-import { formatDistance, type Position } from "@trailaroo/core/client";
+import { formatDistance, KEEP_OPEN_SEEN_KEY } from "@trailaroo/core/client";
 import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { type Point, presetFor } from "@trailaroo/core/recording";
@@ -14,17 +14,15 @@ import { watchBattery } from "@/lib/recorder/battery";
 import { clock } from "@/lib/recorder/format";
 import { type LiveSnapshot, type Recorder, recorder } from "@/lib/recorder/recorder";
 import { setRecordingFlag } from "@/lib/recorder/recording-flag";
-import { awakeHeld, retryAwake, subscribeAwake, wakeLockSupported } from "@/lib/recorder/wake-lock";
+import { awakeHeld, keepAwake, retryAwake, subscribeAwake, wakeLockSupported } from "@/lib/recorder/wake-lock";
 import { RecordAlerts } from "./alerts";
 import { LiveStats, liveNumbers } from "./live-stats";
-import { PocketScreen } from "./pocket-screen";
+import { PocketScreen, pocketAlert } from "./pocket-screen";
 import { ElsewherePanel, ReadyPanel, type StartOptions } from "./ready-panel";
 
 const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
 
-const KEEP_OPEN_KEY = "trailaroo.record.keep-open-seen";
 const seenSchema = z.literal(true);
-const at = (p: Point): Position => [p.lon, p.lat];
 
 /** Dev builds only: `/record?gps=replay` walks a track instead of reading GPS. The import is cut from production builds. */
 async function devSource(trail?: FollowTrail): Promise<LocationSource | undefined> {
@@ -61,9 +59,9 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   const [confirming, setConfirming] = useState(false);
   const [pocket, setPocket] = useState(false);
   const [follow, setFollow] = useState(true);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState<{ text: string; n: number }>();
   const [dismissed, setDismissed] = useState<string>();
-  const [keepOpenSeen] = useState(() => readStored(KEEP_OPEN_KEY, seenSchema) === true);
+  const [keepOpenSeen] = useState(() => readStored(KEEP_OPEN_SEEN_KEY, seenSchema) === true);
   const awake = useSyncExternalStore(subscribeAwake, awakeHeld, () => false);
   const [failed, setFailed] = useState<"finish" | "command">();
   const [finishing, setFinishing] = useState(false);
@@ -76,17 +74,19 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
     return () => clearTimeout(id);
   }, [finishing]);
   const [battery, setBattery] = useState<{ level: number; hoursLeft: number | null }>();
-  const [track, setTrack] = useState<Position[]>([]);
+  const [track, setTrack] = useState<Point[]>([]);
   const points = useRef<Point[]>([]);
   const latest = useRef<LiveSnapshot>(undefined);
 
   const open = snap?.recording?.state === "finished" ? undefined : snap?.recording;
   const active = open !== undefined && !snap?.elsewhere;
   const now = useNow(active);
-  // When the stats were worked out, so the moving clock can carry on from there.
-  const [statsAt, setStatsAt] = useState(Date.now);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new stats object is the signal; the time is read inside
-  useEffect(() => setStatsAt(Date.now()), [snap?.stats]);
+  // The waypoint message goes after a few seconds; each new one is announced again.
+  useEffect(() => {
+    if (!note) return;
+    const id = setTimeout(() => setNote(undefined), 4000);
+    return () => clearTimeout(id);
+  }, [note]);
 
   // The recorder: one for the whole app. Opening it resumes an unfinished recording (adding a gap for the time away).
   const openRecorder = useCallback(async (r: Recorder) => {
@@ -131,9 +131,16 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
 
   // The header's Recording dot.
   const isOpen = open !== undefined;
+  const [flagBlocked, setFlagBlocked] = useState(false);
   useEffect(() => {
-    if (opened === "ok") setRecordingFlag(isOpen);
+    if (opened === "ok") setFlagBlocked(!setRecordingFlag(isOpen));
   }, [opened, isOpen]);
+  // Normally the RecordingKeeper (in the layout) holds the screen lock. If storage blocked the flag it never mounts, so hold it here.
+  useEffect(() => {
+    if (!active || !flagBlocked) return;
+    const lock = keepAwake();
+    return () => lock.release();
+  }, [active, flagBlocked]);
 
   // The screen is kept on by the RecordingKeeper in the layout (so it also holds on other pages); the battery is watched here.
   useEffect(() => {
@@ -155,7 +162,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
     const add = (p: Point) => {
       if (p.seq <= (points.current.at(-1)?.seq ?? -1)) return;
       points.current.push(p);
-      setTrack((t) => [...t, at(p)]);
+      setTrack((t) => [...t, p]);
     };
     const off = rec.on((e) => {
       if (e.type !== "point" || e.recording.id !== recId) return;
@@ -166,7 +173,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       if (!live) return;
       points.current = all;
       loaded = true;
-      setTrack(all.map(at));
+      setTrack(all);
       for (const p of early) add(p);
     }, console.error);
     return () => {
@@ -182,7 +189,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
     setStartFailed(false);
     try {
       await rec.start({ ...o, trail });
-      writeStored(KEEP_OPEN_KEY, true);
+      writeStored(KEEP_OPEN_SEEN_KEY, true);
     } catch (e) {
       console.error(e);
       // The two-tabs race: the recorder has already said "recording in another tab", which this screen shows.
@@ -204,7 +211,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   };
   const waypoint = async () => {
     const ok = await command(async () => (await rec?.addWaypoint()) ?? null);
-    if (ok !== undefined) setNote(rt(ok ? "record.waypoint.saved" : "record.waypoint.noFix"));
+    if (ok !== undefined) setNote({ text: rt(ok ? "record.waypoint.saved" : "record.waypoint.noFix"), n: Date.now() });
   };
   // The sheet stays open until the recorder has saved the finish; if it can't, it says so and Finish tries again.
   const finish = async () => {
@@ -222,7 +229,16 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
     }
   };
 
-  const h1 = <h1 className={snap?.recording ? "visually-hidden" : undefined}>{rt("record.title")}</h1>;
+  // When the screen swaps (ready, live, finished), focus goes to the new heading, so a screen reader starts there.
+  const view = !snap || opened !== "ok" ? "loading" : snap.elsewhere ? "elsewhere" : !snap.recording || (snap.recording.state === "finished" && dismissed === snap.recording.id) ? "ready" : snap.recording.state === "finished" ? "finished" : "live";
+  const shown = useRef(view);
+  useEffect(() => {
+    const before = shown.current;
+    shown.current = view;
+    if (before !== view && before !== "loading" && view !== "loading") document.querySelector<HTMLElement>("main h1")?.focus();
+  }, [view]);
+
+  const h1 = <h1 tabIndex={-1} className={snap?.recording ? "visually-hidden" : undefined}>{rt("record.title")}</h1>;
   if (opened === "failed") {
     return (
       <div className="ready">
@@ -230,7 +246,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
         <div className="notice loud" data-severity="danger" role="alert">
           <Icon id="i-alert" />
           <div>
-            <h3>{rt("record.error.open.title")}</h3>
+            <h2>{rt("record.error.open.title")}</h2>
             <p>{rt("record.error.open.body")}</p>
           </div>
           <div className="actions"><button type="button" className="btn btn-primary" onClick={() => rec && void openRecorder(rec)}>{rt("record.tryAgain")}</button></div>
@@ -257,11 +273,12 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       </>
     );
   }
+  const statsAt = snap.statsAt;
   const numbers = liveNumbers(r, snap.stats, statsAt, snap.autoPaused, now);
   if (r.state === "finished") {
     return (
       <div className="ready">
-        <h1>{rt("record.finished.title")}</h1>
+        <h1 tabIndex={-1}>{rt("record.finished.title")}</h1>
         <p>{rt("record.finished.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
         <button type="button" className="btn btn-primary" onClick={() => setDismissed(r.id)}>{rt("record.finished.done")}</button>
       </div>
@@ -283,7 +300,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
         )}
       </div>
       <div className="map live-map">
-        <RecordMap trail={r.trail} points={track} gaps={r.gaps} here={snap.lastFix} followMe={follow} onUserMove={() => setFollow(false)} />
+        <RecordMap trail={r.trail} points={track} pauses={r.pauses} gaps={r.gaps} here={snap.lastFix} followMe={follow} onUserMove={() => setFollow(false)} />
         <div className="map-controls">
           <button type="button" className="btn btn-icon" aria-pressed={follow} aria-label={rt("record.map.centre")} onClick={() => setFollow(true)}>
             <Icon id="i-locate" />
@@ -310,7 +327,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
           </button>
         </div>
         <div className="meta">
-          <p role="status">{note}</p>
+          <p role="status"><span key={note?.n}>{note?.text}</span></p>
           <p>
             <Icon small id="i-battery" /> {rt(awake ? "record.screenOn" : "record.screenMayLock")}{" "}
             {!awake && wakeLockSupported() && (
@@ -320,7 +337,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
           </p>
         </div>
       </LiveStats>
-      {pocket && <PocketScreen time={clock(numbers.elapsedS)} distance={formatDistance(numbers.distanceM)} onClose={() => setPocket(false)} />}
+      {pocket && <PocketScreen time={clock(numbers.elapsedS)} distance={formatDistance(numbers.distanceM)} alert={pocketAlert(snap)} onClose={() => setPocket(false)} />}
       <Sheet
         open={confirming}
         busy={finishing && !slow}
