@@ -1,9 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { z } from "zod";
 import { FIXTURE_SLUG } from "./fixtures";
 import { startGps, walk } from "./gps";
 
-type Position = [lon: number, lat: number];
+const positionSchema = z.tuple([z.number(), z.number()]);
+type Position = z.infer<typeof positionSchema>;
+const trailSchema = z.object({ lines: z.array(z.array(positionSchema)).min(1) });
+const phoneDbSchema = z.object({
+  recordings: z.array(z.object({ state: z.string(), gaps: z.array(z.object({ from: z.number(), to: z.number() })) })),
+  points: z.array(z.object({ seq: z.number(), t: z.number(), lon: z.number(), lat: z.number() })),
+});
 
 const M_PER_DEG = 111_195.08;
 const dist = (a: Position, b: Position) => Math.hypot((b[0] - a[0]) * Math.cos((a[1] * Math.PI) / 180), b[1] - a[1]) * M_PER_DEG;
@@ -33,15 +40,15 @@ function stretch(line: Position[], fromM: number, toM: number): Position[] {
 async function trailLine(page: Page): Promise<Position[]> {
   const res = await page.request.get(`/v1/trails/${FIXTURE_SLUG}`);
   expect(res.ok()).toBe(true);
-  const trail = (await res.json()) as { lines: Position[][] };
-  return trail.lines[0] as Position[];
+  return trailSchema.parse(await res.json()).lines[0] as Position[];
 }
 
 /** The phone's own database: every recording and its points. */
-const phoneDb = (page: Page) =>
-  page.evaluate(
+const phoneDb = async (page: Page) =>
+  phoneDbSchema.parse(
+    await page.evaluate(
     () =>
-      new Promise<{ recordings: { state: string; gaps: { from: number; to: number }[] }[]; points: { seq: number; t: number; lon: number; lat: number }[] }>((resolve, reject) => {
+      new Promise<{ recordings: unknown[]; points: unknown[] }>((resolve, reject) => {
         const open = indexedDB.open("trailaroo-rec");
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
@@ -54,10 +61,11 @@ const phoneDb = (page: Page) =>
             });
           void Promise.all([all("recordings"), all("points")]).then(([recordings, points]) => {
             db.close();
-            resolve({ recordings, points } as never);
+            resolve({ recordings, points });
           }, reject);
         };
       }),
+    ),
   );
 
 const serious = async (page: Page) =>
@@ -71,10 +79,12 @@ const metres = async (page: Page) => Number.parseFloat((await distanceStat(page)
 // Hundreds of fixes of page-clock time: slow when the whole suite runs at once.
 test.setTimeout(120_000);
 
-test("records a walk, keeps every point after a reload, and shows the gap", async ({ page, context }) => {
+test("records a walk, keeps every point after leaving the page, and shows the gap", async ({ page, context }) => {
   const line = await trailLine(page);
   const first = stretch(line, 0, 200);
-  const second = stretch(line, 200, 300);
+  // The 100 m between the two stretches is walked while no page is open: a gap, never distance.
+  const second = stretch(line, 300, 400);
+  expect(second.length).toBeGreaterThan(1);
   await startGps(context, page, first[0] as Position);
   await page.goto("/record");
   await page.getByRole("button", { name: "Start recording" }).click();
@@ -95,12 +105,17 @@ test("records a walk, keeps every point after a reload, and shows the gap", asyn
   expect(await metres(page)).toBeLessThanOrEqual(210);
   const before = (await phoneDb(page)).points;
 
-  await page.reload();
+  await page.goto("about:blank");
+  await setGeolocation({ longitude: (second[0] as Position)[0], latitude: (second[0] as Position)[1], accuracy: 5 });
+  await page.goto("/record");
   // The recorder carries on by itself.
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start recording" })).toHaveCount(0);
   await walk(context, page, second, { speedMps: 1.4 });
   await page.clock.runFor(6000);
+  // The app's own distance: both stretches, not the 100 m moved while away.
+  expect(await metres(page)).toBeGreaterThan(285);
+  expect(await metres(page)).toBeLessThan(315);
 
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Finish" }).click();
@@ -112,7 +127,7 @@ test("records a walk, keeps every point after a reload, and shows the gap", asyn
   expect(db.recordings).toHaveLength(1);
   expect(db.recordings[0]?.state).toBe("finished");
   expect(db.recordings[0]?.gaps).toHaveLength(1);
-  // Nothing from before the reload was lost: every earlier point is still there, with the same seq and time.
+  // Nothing from before leaving was lost: every earlier point is still there, with the same seq and time.
   expect(before.length).toBeGreaterThan(100);
   const have = new Set(db.points.map((p) => `${p.seq}@${p.t}`));
   for (const p of before) expect(have.has(`${p.seq}@${p.t}`)).toBe(true);
@@ -121,20 +136,24 @@ test("records a walk, keeps every point after a reload, and shows the gap", asyn
   expect(seqs).toEqual(seqs.map((_, i) => i));
   // Every fix sent was kept, exactly. Two more are stored than walk() sent, both a position the browser reports when a
   // watch starts (it reads the device position straight away): the one set by startGps before the count began, when the
-  // first watch started, and the one standing at the end of the first stretch, when the watch started again after the reload.
+  // first watch started, and the one standing at the start of the second stretch, when the watch started again on coming back.
   expect(db.points.length).toBe(sent + 2);
   // The recorder resumed with new fixes after the old ones.
   const lastBefore = before.reduce((m, p) => Math.max(m, p.t), 0);
   const firstAfter = db.points.filter((p) => p.seq >= before.length).reduce((m, p) => Math.min(m, p.t), Number.POSITIVE_INFINITY);
   expect(Number.isFinite(firstAfter)).toBe(true);
   expect(firstAfter).toBeGreaterThan(lastBefore);
-  // Resuming after a reload always adds a gap (the time away), however short, so it needn't be over 60 s: it runs from the
-  // last point before the reload to the first point after it (its length depends on how long the reload takes).
+  // Resuming after the page was away always adds a gap (the time away), however short, so it needn't be over 60 s: it runs from the
+  // last point before leaving to the first point after coming back (its length depends on how long that takes).
   const gap = db.recordings[0]?.gaps[0];
   expect(gap?.from).toBeGreaterThanOrEqual(lastBefore);
   expect(gap?.to).toBeLessThanOrEqual(firstAfter);
-  const pts = db.points.map((p) => [p.lon, p.lat] as Position);
-  const walked = pts.slice(1).reduce((sum, p, i) => sum + dist(pts[i] as Position, p), 0);
+  // The replay path itself: the stored points walk both stretches, with one ~100 m jump across the time away.
+  const pts = [...db.points].sort((a, b) => a.seq - b.seq).map((p) => [p.lon, p.lat] as Position);
+  const legs = pts.slice(1).map((p, i) => dist(pts[i] as Position, p));
+  const jump = legs[before.length - 1] as number;
+  expect(jump).toBeGreaterThan(90);
+  const walked = legs.reduce((sum, d) => sum + d, 0) - jump;
   expect(walked).toBeGreaterThan(285);
   expect(walked).toBeLessThan(315);
 });

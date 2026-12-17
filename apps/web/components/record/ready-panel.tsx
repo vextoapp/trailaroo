@@ -4,7 +4,7 @@ import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { ACTIVITIES, type Activity, presetFor, type RecordFamily } from "@trailaroo/core/recording";
 import Link from "next/link";
-import { type KeyboardEvent, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Icon } from "@/components/icon";
 import { wakeLockSupported } from "@/lib/recorder/wake-lock";
 
@@ -12,8 +12,6 @@ export type StartOptions = { activity: Activity; batterySaver: boolean; autoPaus
 
 const FAMILIES: RecordFamily[] = ["foot", "technical", "bike", "vehicle", "snow", "water"];
 const DEFAULT_ACTIVITY: Activity = "hiking";
-/** Activities in the order they're shown, family by family: the order the arrow keys walk. */
-const ORDER: Activity[] = FAMILIES.flatMap((family) => ACTIVITIES.filter((a) => presetFor(a).family === family));
 
 /** Each family's own defaults (design > Location presets): auto-pause where it has one, wrong-turn alerts for foot, bike and snowshoe. */
 const defaultsFor = (activity: Activity) => {
@@ -47,34 +45,25 @@ export function ReadyPanel({ trail, starting, keepOpenSeen, onStart }: { trail?:
     setFlags((f) => ({ ...f, ...defaultsFor(a) }));
   };
 
-  const onKeys = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (step === undefined) return;
-    e.preventDefault();
-    const next = ORDER[(ORDER.indexOf(activity) + step + ORDER.length) % ORDER.length] as Activity;
-    pick(next);
-    e.currentTarget.querySelector<HTMLElement>(`[data-activity="${next}"]`)?.focus();
-  };
-
   return (
     <div className="ready">
       <h1 tabIndex={-1}>{rt("record.title")}</h1>
       <section aria-labelledby="act-h">
         <h2 id="act-h">{rt("record.activity.heading")}</h2>
-        {/* One choice across all families: a radio group with roving focus and arrow keys. */}
-        <div className="picker" role="radiogroup" aria-labelledby="act-h" onKeyDown={onKeys}>
+        {/* One choice across all families: native radios with one name, so one tab stop and the browser's own arrow keys. */}
+        <div className="picker" role="radiogroup" aria-labelledby="act-h">
           {FAMILIES.map((family) => (
             <div key={family}>
               <p className="fam-name">{rt(`record.family.${family}`)}</p>
               <div className="chips wrap">
-                {ORDER.filter((a) => presetFor(a).family === family).map((a) => (
-                  // biome-ignore lint/a11y/useSemanticElements: a pill button in a radio group; a native radio would lose the chip look and layout
-                  <button key={a} type="button" role="radio" aria-checked={a === activity} tabIndex={a === activity ? 0 : -1} data-activity={a} className="chip" onClick={() => pick(a)}>
+                {ACTIVITIES.filter((a) => presetFor(a).family === family).map((a) => (
+                  <label key={a} className="chip">
+                    <input type="radio" name="activity" className="visually-hidden" value={a} checked={a === activity} onChange={() => pick(a)} />
                     <span className="family" data-family={family}>
                       <svg aria-hidden="true"><use href={`/icons.svg#f-${family}`} /></svg>
                     </span>
                     {rt(`record.activity.${a}`)}
-                  </button>
+                  </label>
                 ))}
               </div>
             </div>

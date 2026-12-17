@@ -75,6 +75,9 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   }, [finishing]);
   const [battery, setBattery] = useState<{ level: number; hoursLeft: number | null }>();
   const [track, setTrack] = useState<Point[]>([]);
+  // Reading the stored points failed: say so, and Try again reads them again (each try bumps `trackTry`).
+  const [trackFailed, setTrackFailed] = useState(false);
+  const [trackTry, setTrackTry] = useState(0);
   const points = useRef<Point[]>([]);
   const latest = useRef<LiveSnapshot>(undefined);
 
@@ -150,6 +153,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
 
   // Every point of the open recording, for the map and the pace: those on the phone, then each new one.
   const recId = open?.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `trackTry` reruns the read
   useEffect(() => {
     if (!rec || !recId) {
       points.current = [];
@@ -169,18 +173,25 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       if (loaded) add(e.point);
       else early.push(e.point);
     });
-    rec.points(recId).then((all) => {
-      if (!live) return;
-      points.current = all;
-      loaded = true;
-      setTrack(all);
-      for (const p of early) add(p);
-    }, console.error);
+    rec.points(recId).then(
+      (all) => {
+        if (!live) return;
+        points.current = all;
+        loaded = true;
+        setTrack(all);
+        setTrackFailed(false);
+        for (const p of early) add(p);
+      },
+      (e) => {
+        console.error(e);
+        if (live) setTrackFailed(true);
+      },
+    );
     return () => {
       live = false;
       off();
     };
-  }, [rec, recId]);
+  }, [rec, recId, trackTry]);
 
   const tryAgain = () => rec && void rec.resume().catch(console.error);
   const start = async (o: StartOptions) => {
@@ -292,6 +303,13 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       {h1}
       <div className="banner-slot">
         <RecordAlerts snap={snap} onTryAgain={tryAgain} />
+        {trackFailed && (
+          <div className="notice" data-severity="warning" role="alert">
+            <Icon id="i-alert" />
+            <div><p>{rt("record.error.track")}</p></div>
+            <div className="actions"><button type="button" className="btn" onClick={() => setTrackTry((n) => n + 1)}>{rt("record.tryAgain")}</button></div>
+          </div>
+        )}
         {(failed === "command" || (failed === "finish" && !confirming)) && (
           <div className="notice loud" data-severity="danger" role="alert">
             <Icon id="i-alert" />

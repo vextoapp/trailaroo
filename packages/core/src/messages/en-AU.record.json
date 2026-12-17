@@ -115,6 +115,7 @@
   "record.screenRetry": "Keep the screen on",
   "record.error.finish": "Couldn't finish the recording. It's still recording and nothing is lost. Tap Finish to try again.",
   "record.error.command": "That didn't work. Try again.",
+  "record.error.track": "Couldn't load your track so far, so the map and pace may be missing part of it. It's still recording.",
   "record.finish.slow": "Still saving. You can close this; the recording keeps going until it's saved.",
   "record.duration.sec": "{s} s",
   "record.stat.na": "Not available yet",

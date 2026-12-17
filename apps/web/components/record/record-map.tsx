@@ -35,21 +35,21 @@ const lonLat = (p?: Point): Position | undefined => (p ? [p.lon, p.lat] : undefi
 
 type Props = { trail?: FollowTrail; points: Point[]; pauses: Span[]; gaps: Gap[]; here?: Fix; followMe: boolean; onUserMove?: () => void };
 
-function sources(p: Props) {
+/** The recorded track: the costly part, rebuilt at most every 2 s. */
+const trackSources = (p: Props) => ({
+  track: lineFC(trackLines(p.points, [...p.pauses, ...p.gaps])),
+  gaps: lineFC(gapLines(p.gaps)),
+  start: pointFC(p.points[0] && [p.points[0].lon, p.points[0].lat]),
+});
+/** The followed trail and the blue dot: cheap, so they follow every fix. */
+function hereSources(p: Props) {
   const at: Position | undefined = p.here ? [p.here.lon, p.here.lat] : undefined;
-  return {
-    route: lineFC(p.trail?.lines ?? []),
-    track: lineFC(trackLines(p.points, [...p.pauses, ...p.gaps])),
-    gaps: lineFC(gapLines(p.gaps)),
-    start: pointFC(p.points[0] && [p.points[0].lon, p.points[0].lat]),
-    here: pointFC(at),
-    accuracy: circleFC(at, p.here?.accuracy ?? 0),
-  };
+  return { route: lineFC(p.trail?.lines ?? []), here: pointFC(at), accuracy: circleFC(at, p.here?.accuracy ?? 0) };
 }
 
 function buildStyle(p: Props): StyleSpecification {
   const base = basemapStyle();
-  const d = sources(p);
+  const d = { ...trackSources(p), ...hereSources(p) };
   return {
     version: 8,
     glyphs: base.glyphs,
@@ -108,7 +108,9 @@ export default function RecordMap(props: Props) {
     resize.observe(node);
     map.on("load", () => setReady(true));
     // Dragging or zooming by hand ends "follow me": the screen's Centre on me button turns it back on.
+    // Only events with an originalEvent came from the person (wheel, pinch, the zoom buttons); easeTo below has none.
     map.on("dragstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
+    map.on("zoomstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("error", (ev) => {
       if (!navigator.onLine && !map.loaded()) setOffline(true);
       console.error("map", ev.error);
@@ -133,7 +135,7 @@ export default function RecordMap(props: Props) {
     if (!ready) return;
     const go = () => {
       pushedAt.current = Date.now();
-      const d = sources(latest.current);
+      const d = trackSources(latest.current);
       push("track", d.track);
       push("gaps", d.gaps);
       push("start", d.start);
@@ -148,7 +150,7 @@ export default function RecordMap(props: Props) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: `push` only reads a ref
   useEffect(() => {
     if (!ready) return;
-    const d = sources(latest.current);
+    const d = hereSources(latest.current);
     push("route", d.route);
     push("here", d.here);
     push("accuracy", d.accuracy);

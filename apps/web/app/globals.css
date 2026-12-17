@@ -198,7 +198,7 @@ html[data-seen-home] .newhere { display: none; }
 .live { display: grid; gap: var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100dvh - 130px); }
 .live .banner-slot { display: grid; gap: var(--space-2); }
 .live .banner-slot:empty { display: none; }
-@media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; } }
+@media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .live-map { grid-row: 2; grid-column: 1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; } }
 .live-map { min-height: 300px; }
 .live-map .map-controls { right: auto; left: var(--space-3); }
 .live-map .map-controls .btn { width: var(--tap-trail); min-height: var(--tap-trail); }
