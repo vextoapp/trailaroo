@@ -89,7 +89,9 @@ body[data-recording] .nav .nav-record .lbl { display: none; }
 .chips { display: flex; gap: var(--space-2); overflow-x: auto; padding: 2px 2px var(--space-1); scrollbar-width: none; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
 .chip { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); padding: 0 var(--space-4); border-radius: 999px; border: 1.5px solid var(--border); background: transparent; color: var(--text); font-size: var(--step--1); font-weight: 650; cursor: pointer; white-space: nowrap; }
-.chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.chip[aria-pressed="true"], .chip[aria-checked="true"], .chip:has(> input:checked) { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+/* A chip that wraps a native radio (a label): the hidden input takes focus, the chip shows it. */
+.chip:has(> input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .chip:disabled { border: 1.5px dashed var(--border); background: transparent; color: var(--text-muted); cursor: not-allowed; }
 .chip .count { font-variant-numeric: tabular-nums; opacity: 0.85; }
 

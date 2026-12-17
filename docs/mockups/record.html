@@ -39,7 +39,7 @@
   .start { min-height: 72px; font-size: var(--step-2); border-radius: var(--radius-l); }
 
   .live { display: grid; gap: var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100dvh - 120px); }
-  @media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; } }
+  @media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .live-map { grid-row: 2; grid-column: 1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; } }
   .live-map { min-height: 300px; }
   .panel { background: var(--surface); border-radius: var(--radius-l); padding: var(--space-4); display: grid; gap: var(--space-4); }
   .big { --cols: 3; text-align: center; }
@@ -106,55 +106,55 @@
     <h1>Record</h1>
     <section aria-labelledby="act-h">
       <h2 id="act-h">Activity</h2>
-      <div class="picker" data-single role="radiogroup" aria-labelledby="act-h">
+      <div class="picker" role="radiogroup" aria-labelledby="act-h">
         <div>
           <p class="fam-name" id="fam-foot">On foot</p>
           <div class="chips wrap">
-            <button type="button" class="chip" role="radio" aria-checked="true" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Hiking</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Walking</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Running</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Trail running</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Backpacking</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Bird watching</button>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" checked data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Hiking</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Walking</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Running</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Trail running</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Backpacking</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Bird watching</label>
           </div>
         </div>
         <div>
           <p class="fam-name" id="fam-technical">Technical on foot</p>
           <div class="chips wrap">
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Rock climbing</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Via ferrata</button>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Rock climbing</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Via ferrata</label>
           </div>
         </div>
         <div>
           <p class="fam-name" id="fam-bike">Bike</p>
           <div class="chips wrap">
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Mountain biking</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Road biking</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Bike touring</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Horse riding</button>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Mountain biking</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Road biking</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Bike touring</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Horse riding</label>
           </div>
         </div>
         <div>
           <p class="fam-name" id="fam-vehicle">Vehicle</p>
           <div class="chips wrap">
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Off-road driving</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Scenic driving</button>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Off-road driving</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Scenic driving</label>
           </div>
         </div>
         <div>
           <p class="fam-name" id="fam-snow">Snow</p>
           <div class="chips wrap">
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Skiing</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Cross-country skiing</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Snowshoeing</button>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Skiing</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Cross-country skiing</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Snowshoeing</label>
           </div>
         </div>
         <div>
           <p class="fam-name" id="fam-water">Water and camp</p>
           <div class="chips wrap">
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Paddle sports</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Fishing</button>
-            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Camping</button>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Paddle sports</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Fishing</label>
+            <label class="chip"><input type="radio" name="activity" class="visually-hidden" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Camping</label>
           </div>
         </div>
       </div>
@@ -300,10 +300,9 @@
   document.body.dataset.trail = new URLSearchParams(location.search).get("trail") ? "gibraltar" : "none";
   document.querySelectorAll('[data-set^="trail="]').forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === "trail=" + document.body.dataset.trail)));
   // Each activity uses its family's preset: auto-pause only where the family has one, wrong-turn alerts on for foot, bike and snowshoe.
-  document.querySelector(".picker").addEventListener("click", (e) => {
-    const c = e.target.closest(".chip");
-    if (!c) return;
-    document.querySelectorAll(".picker .chip").forEach((x) => x.setAttribute("aria-checked", String(x === c)));
+  // Native radios with one name: one tab stop, and the arrow keys move the choice.
+  document.querySelector(".picker").addEventListener("change", (e) => {
+    const c = e.target;
     const row = document.getElementById("row-auto");
     row.hidden = !c.dataset.auto;
     if (c.dataset.auto) document.getElementById("auto-meta").textContent = `Pauses when you're slower than ${c.dataset.auto} for 30 seconds, and carries on when you move.`;
