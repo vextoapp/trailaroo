@@ -26,9 +26,10 @@ export function keepRecording(): () => void {
     });
   };
   // Only after resume() has looked for the open recording: before that the recorder says "none". If it can't look
-  // (storage busy), the flag stays as it is and the next time the page is visible it looks again.
+  // (storage busy), the flag stays as it is. Every time the page is visible it looks again: the tab that was
+  // recording may have closed since, and this one takes over (resume() is a no-op while this tab is recording).
   const look = () => r.resume().then(settle, (e) => console.error("recording: couldn't open the recorder yet", e));
-  const onVisible = () => !document.hidden && !settled && void look();
+  const onVisible = () => !document.hidden && void look();
   document.addEventListener("visibilitychange", onVisible);
   void look();
   return () => {

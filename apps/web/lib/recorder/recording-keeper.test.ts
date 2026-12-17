@@ -43,4 +43,22 @@ describe("keepRecording", () => {
     expect(flag).toHaveBeenCalledWith(false);
     stop();
   });
+
+  it("looks again every time the page is visible, with one subscription", async () => {
+    // "Recording in another tab" settles the first look; that tab may have closed by the next visit.
+    resume.mockResolvedValue(undefined);
+    const { keepRecording } = await import("./recording-keeper");
+    const stop = keepRecording();
+    await flush();
+    doc.dispatchEvent(new Event("visibilitychange"));
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+    expect(resume).toHaveBeenCalledTimes(3);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    doc.hidden = true;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await flush();
+    expect(resume).toHaveBeenCalledTimes(3);
+    stop();
+  });
 });

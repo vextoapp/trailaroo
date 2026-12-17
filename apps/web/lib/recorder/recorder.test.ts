@@ -43,10 +43,10 @@ const granted = (_: string, fn: () => Promise<void>) => fn().then(() => true);
 const START = { activity: "hiking", batterySaver: false, autoPauseOn: false, offRouteOn: true } as const;
 
 let n = 0;
-function setup(db: RecorderDb = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `rec${n++}` }), o: { lock?: typeof granted } = {}) {
+function setup(db: RecorderDb = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `rec${n++}` }), o: { lock?: typeof granted; flag?: (on: boolean) => boolean } = {}) {
   const clock = { now: 0 };
   const gps = fakeSource();
-  const r = createRecorder({ db, source: gps.source, now: () => clock.now, lock: o.lock ?? granted });
+  const r = createRecorder({ db, source: gps.source, now: () => clock.now, lock: o.lock ?? granted, flag: o.flag ?? (() => true) });
   const snaps: LiveSnapshot[] = [];
   r.subscribe((s) => snaps.push(s));
   const last = () => snaps.at(-1) as LiveSnapshot;
@@ -374,6 +374,185 @@ describe("recorder", () => {
     await r.points(rec.id);
     clock.now = 45_000;
     expect((await r.finish()).autoPauses).toEqual([{ from: 1000, to: 45_000 }]);
+  });
+
+  it("never counts time paused by hand as a gap: at Finish, after a reload, or after the page was hidden", async () => {
+    const pausedThen = async (s: ReturnType<typeof setup>) => {
+      const rec = await s.r.start(START);
+      s.clock.now = 1000;
+      s.gps.emit(fix(1000, 1));
+      s.clock.now = 2000;
+      await s.r.pause();
+      s.clock.now = 100_000;
+      await s.r.unpause();
+      return rec;
+    };
+    const f = setup();
+    await pausedThen(f);
+    f.clock.now = 300_000;
+    expect((await f.r.finish()).gaps).toMatchObject([{ from: 100_000, to: 300_000 }]);
+
+    const a = setup();
+    await pausedThen(a);
+    const b = setup(a.db);
+    b.clock.now = 200_000;
+    expect((await b.r.resume())?.gaps).toMatchObject([{ from: 100_000, to: 200_000 }]);
+
+    const h = setup();
+    await pausedThen(h);
+    h.clock.now = 101_000;
+    h.r.pageHidden();
+    h.clock.now = 200_000;
+    h.r.pageVisible();
+    await h.r.points("x");
+    expect(h.last().recording?.gaps).toMatchObject([{ from: 100_000, to: 200_000 }]);
+  });
+
+  it("doesn't stretch a gap across a later manual pause", async () => {
+    const { clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    clock.now = 1000;
+    gps.emit(fix(1000, 1));
+    clock.now = 2000;
+    r.pageHidden();
+    clock.now = 100_000;
+    r.pageVisible();
+    clock.now = 110_000;
+    await r.pause();
+    clock.now = 300_000;
+    await r.unpause();
+    clock.now = 301_000;
+    gps.emit(fix(301_000, 2));
+    await r.points(rec.id);
+    expect(last().recording?.gaps).toMatchObject([{ from: 1000, to: 110_000 }]);
+  });
+
+  it("drops fixes queued after too many failed writes, and stays stopped until resume()", async () => {
+    const { db, clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    const add = vi.spyOn(db.points, "add");
+    for (let i = 0; i < 3; i++) add.mockRejectedValueOnce(new DOMException("x", "UnknownError"));
+    for (let t = 1000; t <= 4000; t += 1000) {
+      clock.now = t;
+      gps.emit(fix(t));
+    }
+    expect(await r.points(rec.id)).toHaveLength(0);
+    expect(last()).toMatchObject({ writeFailed: true, lastFix: undefined });
+    clock.now = 5000;
+    await r.resume();
+    expect(gps.watches).toBe(2);
+    clock.now = 6000;
+    gps.emit(fix(6000));
+    expect(await r.points(rec.id)).toHaveLength(1);
+    expect(last().writeFailed).toBe(false);
+  });
+
+  it("reads the open recording only once it holds the lock", async () => {
+    // Start: another tab started (and died) while this one waited for the lock. No second open recording.
+    const a = setup();
+    let first: string | undefined;
+    const b = setup(a.db, { lock: async (_, fn) => { first = (await a.r.start(START)).id; return fn().then(() => true); } });
+    expect((await b.r.start({ ...START, activity: "running" })).id).toBe(first);
+    expect(await a.db.recordings.count()).toBe(1);
+
+    // Resume: the other tab finished while this one waited. Nothing is written back and the lock is let go.
+    const c = setup();
+    const rec = await c.r.start(START);
+    let held = 0;
+    const d = setup(c.db, { lock: async (_, fn) => { await c.r.finish(); held++; return fn().then(() => { held--; return true; }); } });
+    expect(await d.r.resume()).toBeUndefined();
+    expect(held).toBe(0);
+    expect(d.gps.watches).toBe(0);
+    expect((await c.db.recordings.get(rec.id))?.state).toBe("finished");
+
+    // Resume: the other tab kept a point while this one waited. This one carries on from the next seq.
+    const e = setup();
+    const r2 = await e.r.start(START);
+    const g = setup(e.db, { lock: async (_, fn) => { e.clock.now = 1000; e.gps.emit(fix(1000)); await e.r.points(r2.id); return fn().then(() => true); } });
+    g.clock.now = 2000;
+    expect((await g.r.resume())?.nextSeq).toBe(1);
+  });
+
+  it("refuses to write once this tab has lost the lock", async () => {
+    const { db, clock, gps, r } = setup();
+    const rec = await r.start(START);
+    clock.now = 1000;
+    gps.emit(fix(1000));
+    for (let i = 0; i < 3; i++) vi.spyOn(db.points, "add").mockRejectedValueOnce(new DOMException("x", "UnknownError"));
+    for (let t = 2000; t <= 4000; t += 1000) {
+      clock.now = t;
+      gps.emit(fix(t));
+    }
+    await r.points(rec.id);
+    // Try again fails too: the lock goes, so another tab may now be the one recording.
+    vi.spyOn(db.recordings, "put").mockRejectedValueOnce(new DOMException("x", "UnknownError"));
+    await expect(r.resume()).rejects.toThrow();
+    const before = await db.recordings.get(rec.id);
+    await expect(r.pause()).rejects.toThrow();
+    await expect(r.unpause()).rejects.toThrow();
+    await expect(r.addWaypoint()).rejects.toThrow();
+    await expect(r.finish()).rejects.toThrow();
+    await expect(r.discard(rec.id)).rejects.toThrow();
+    expect(await db.recordings.get(rec.id)).toEqual(before);
+    expect(await db.waypoints.count()).toBe(0);
+  });
+
+  it("sets the recording flag before it saves a new recording", async () => {
+    const log: string[] = [];
+    const { db, r } = setup(undefined, { flag: (on) => { log.push(`flag ${on}`); return true; } });
+    const add = db.recordings.add.bind(db.recordings);
+    vi.spyOn(db.recordings, "add").mockImplementation((x) => { log.push("saved"); return add(x); });
+    await r.start(START);
+    expect(log).toEqual(["flag true", "saved"]);
+  });
+
+  it("keeps auto-pause on when Pause can't be saved", async () => {
+    const { db, clock, gps, r, last } = setup();
+    const rec = await r.start({ ...START, autoPauseOn: true });
+    for (let t = 1000; t <= 40_000; t += 1000) {
+      clock.now = t;
+      gps.emit(fix(t, 1, { speed: 0 }));
+    }
+    await r.points(rec.id);
+    expect(last().autoPaused).toBe(true);
+    vi.spyOn(db.recordings, "put").mockRejectedValueOnce(new DOMException("x", "UnknownError"));
+    await expect(r.pause()).rejects.toThrow();
+    // Still standing still: still auto-paused (a reset would start the 30 s again).
+    clock.now = 41_000;
+    gps.emit(fix(41_000, 1, { speed: 0 }));
+    await r.points(rec.id);
+    expect(last().autoPaused).toBe(true);
+    expect(last().recording?.state).toBe("recording");
+  });
+
+  it("keeps recording when Finish can't be saved", async () => {
+    const { db, clock, gps, r } = setup();
+    const rec = await r.start(START);
+    vi.spyOn(db.recordings, "put").mockRejectedValueOnce(new DOMException("x", "UnknownError"));
+    clock.now = 1000;
+    await expect(r.finish()).rejects.toThrow();
+    expect(gps.stops).toBe(0);
+    clock.now = 2000;
+    gps.emit(fix(2000));
+    expect(await r.points(rec.id)).toHaveLength(1);
+    clock.now = 3000;
+    await r.finish();
+    expect(gps.stops).toBe(1);
+  });
+
+  it("recomputes stats the moment auto-pause starts or ends", async () => {
+    const { clock, gps, r, last } = setup();
+    const rec = await r.start({ ...START, autoPauseOn: true });
+    for (let t = 1000; t <= 31_000; t += 1000) {
+      clock.now = t;
+      gps.emit(fix(t, 1, { speed: 0 }));
+    }
+    await r.points(rec.id);
+    expect(last()).toMatchObject({ autoPaused: true, statsAt: 31_000 });
+    clock.now = 33_000;
+    gps.emit(fix(33_000, 2, { speed: 1.5 }));
+    await r.points(rec.id);
+    expect(last()).toMatchObject({ autoPaused: false, statsAt: 33_000 });
   });
 
   it("finishes: stops the watch, sets endedAt and state finished, closes an open pause", async () => {
