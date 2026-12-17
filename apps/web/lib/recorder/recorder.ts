@@ -21,8 +21,11 @@ import {
 import Dexie from "dexie";
 import { v7 as uuidv7 } from "uuid";
 import { browserLocation, type LocationError, type LocationSource } from "../location";
+import { outbox } from "../outbox";
+import { SIGNED_IN_EVENT } from "../signed-in";
 import { openRecorderDb, type RecorderDb, type Recording, type Waypoint } from "./db";
 import { setRecordingFlag } from "./recording-flag";
+import { createUploader, forgetAccount, signedInAccount, type Uploader } from "./upload";
 
 export type LiveSnapshot = {
   recording: Recording | undefined;
@@ -488,7 +491,8 @@ export function createRecorder({
       });
     },
 
-    update(id: string, patch: Partial<Pick<Recording, "name" | "note" | "activity" | "gaps">>): Promise<Recording> {
+    /** Also how the uploader saves `upload` and `owner`, so a point written next doesn't put back an older copy. */
+    update(id: string, patch: Partial<Pick<Recording, "name" | "note" | "activity" | "gaps" | "upload" | "owner">>): Promise<Recording> {
       return serial(async () => {
         if (owns(id) && rec) {
           await save({ ...rec, ...patch });
@@ -546,13 +550,38 @@ export function createRecorder({
 export type Recorder = ReturnType<typeof createRecorder>;
 
 let shared: Recorder | undefined;
-/** The app's one recorder (the first call picks its GPS source: dev builds pass a replay one). Resumes an unfinished recording, and marks the time the page is hidden as a gap. */
+let sharedUploader: Uploader | undefined;
+/**
+ * The app's one recorder (the first call picks its GPS source: dev builds pass a replay one). Resumes an unfinished
+ * recording, marks the time the page is hidden as a gap, and uploads recordings through the app's outbox.
+ */
 export function recorder(source: LocationSource = browserLocation): Recorder {
   if (!shared) {
-    const r = createRecorder({ db: openRecorderDb(), source });
+    const db = openRecorderDb();
+    const r = createRecorder({ db, source });
     shared = r;
+    const box = outbox();
+    const up = createUploader({ db, outbox: box, account: signedInAccount, save: (id, patch) => r.update(id, patch) });
+    sharedUploader = up;
+    r.on((e) => void up[e.type](e.recording).catch(() => {})); // logged by the uploader
+    const carryOn = () => {
+      forgetAccount();
+      void up.resume().catch((e) => console.error("upload: couldn't resume", e));
+    };
+    window.addEventListener("online", carryOn);
+    window.addEventListener(SIGNED_IN_EVENT, carryOn);
+    box.subscribe((e) => e.type === "sign-in-needed" && forgetAccount());
     document.addEventListener("visibilitychange", () => (document.hidden ? r.pageHidden() : r.pageVisible()));
-    r.resume().catch((e) => console.error("recorder: couldn't resume", e));
+    // The uploader starts once the recorder has resumed, so the two don't write the open recording at once.
+    r.resume()
+      .catch((e) => console.error("recorder: couldn't resume", e))
+      .finally(carryOn);
   }
   return shared;
+}
+
+/** The app's uploader (`edited` after a change on the summary, `pending` for what's still to send). */
+export function uploader(): Uploader {
+  recorder();
+  return sharedUploader as Uploader;
 }

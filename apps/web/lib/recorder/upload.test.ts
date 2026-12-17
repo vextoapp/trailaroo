@@ -1,0 +1,344 @@
+import type { Fix, Point } from "@trailaroo/core/recording";
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { describe, expect, it } from "vitest";
+import type { LocationSource } from "../location";
+import type { OutboxEntry, OutboxEvent, WriteMethod } from "../outbox";
+import { openRecorderDb, type Recording } from "./db";
+import { createRecorder } from "./recorder";
+import { CHUNK_MS, CHUNK_POINTS, createUploader } from "./upload";
+
+/**
+ * An outbox the test drives. Online, it sends each write as soon as it's queued (oldest first) and reports it `sent`.
+ * Offline (no signal, or the API answering 401), writes wait in order. `fail` makes the next send get a refusal.
+ */
+function fakeOutbox() {
+  let list: OutboxEntry[] = [];
+  const listeners = new Set<(e: OutboxEvent) => void>();
+  const emit = (e: OutboxEvent) => {
+    for (const l of listeners) l(e);
+  };
+  let t = 0;
+  const box = {
+    online: true,
+    refuse: undefined as { status: number; error: string } | undefined,
+    /** Refusals for the next sends, one each. */
+    refusals: [] as { status: number; error: string }[],
+    enqueued: [] as OutboxEntry[],
+    sent: [] as OutboxEntry[],
+    async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string }): Promise<string> {
+      const key = req.key ?? `k${t}`;
+      if (list.some((e) => e.key === key)) throw Object.assign(new Error("Key already exists"), { name: "ConstraintError" });
+      const e: OutboxEntry = { key, method: req.method, path: req.path, body: req.body, createdAt: t++, attempts: 0, state: "queued" };
+      list.push(e);
+      box.enqueued.push(e);
+      if (box.online) void box.flush();
+      return key;
+    },
+    entries: async () => list.map((e) => ({ ...e })),
+    discard: async (key: string) => {
+      list = list.filter((e) => e.key !== key);
+    },
+    async flush(): Promise<void> {
+      for (;;) {
+        const e = list.find((x) => x.state === "queued");
+        if (!box.online || !e) return;
+        const no = box.refusals.shift() ?? box.refuse;
+        if (no) {
+          e.state = "failed";
+          e.error = no.error;
+          emit({ type: "failed", key: e.key, status: no.status, error: no.error });
+        } else {
+          list = list.filter((x) => x !== e);
+          box.sent.push(e);
+          emit({ type: "sent", key: e.key, status: 200, body: null });
+        }
+        await Promise.resolve();
+      }
+    },
+    /** Every queued write is now older than the outbox keeps them. */
+    expireAll() {
+      for (const e of list.filter((x) => x.state === "queued")) {
+        e.state = "expired";
+        emit({ type: "expired", key: e.key });
+      }
+    },
+    subscribe(l: (e: OutboxEvent) => void) {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+  return box;
+}
+type Box = ReturnType<typeof fakeOutbox>;
+
+const isPoints = (e: OutboxEntry) => e.path.endsWith("/points");
+const seqsOf = (e: OutboxEntry) => (e.body as { points: number[][] }).points.map((p) => p[0]);
+/** The [first, last] seq of each points request. */
+const chunks = (list: OutboxEntry[]) => list.filter(isPoints).map((e) => [seqsOf(e)[0], seqsOf(e).at(-1)]);
+const kinds = (list: OutboxEntry[]) => list.map((e) => (e.method === "POST" && e.path === "/v1/activities" ? "create" : isPoints(e) ? "points" : `${e.method}`));
+/** Every seq the server got, in order (a seq sent twice shows twice). */
+const sentSeqs = (box: Box) => box.sent.filter(isPoints).flatMap(seqsOf);
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+
+/** Fix `i` at time `t`, about 0.9 m east of the one before. */
+const fix = (t: number, i: number): Fix => ({ t, lon: 149.1 + i * 1e-5, lat: -35.3, ele: 600, accuracy: 5, speed: 1, heading: null });
+const START = { activity: "hiking", batterySaver: false, autoPauseOn: false, offRouteOn: true } as const;
+
+let n = 0;
+/** The real recorder on fake-indexeddb, wired to the uploader the way `recorder()` wires them. */
+function setup(account: string | null = "account-a") {
+  const db = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `up${n++}` });
+  const clock = { now: 0 };
+  let onFix: ((f: Fix) => void) | undefined;
+  const source: LocationSource = {
+    current: async () => [149.1, -35.3],
+    watch(cb) {
+      onFix = cb;
+      return () => {
+        onFix = undefined;
+      };
+    },
+  };
+  const rec = createRecorder({ db, source, now: () => clock.now, lock: (_, fn) => fn().then(() => true), flag: () => true });
+  const box = fakeOutbox();
+  const who: { id: string | undefined } = { id: account ?? undefined };
+  const up = createUploader({ db, outbox: box, account: async () => who.id, now: () => clock.now, save: (id, patch) => rec.update(id, patch) });
+  rec.on((e) => void up[e.type](e.recording));
+  let i = 0;
+  /** `count` more fixes, `everyMs` apart, each handled by the recorder and the uploader before the next comes. */
+  const walk = async (id: string, count: number, everyMs = 1000) => {
+    for (let k = 0; k < count; k++, i++) {
+      clock.now += everyMs;
+      onFix?.(fix(clock.now, i));
+      await rec.points(id);
+      await up.pending(id);
+    }
+  };
+  const stored = async (id: string) => (await db.recordings.get(id)) as Recording;
+  return { db, clock, rec, box, who, up, walk, stored };
+}
+
+describe("uploader", () => {
+  it("creates the activity first, then sends a chunk every 120 points", async () => {
+    const { rec, box, walk, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 250);
+    expect(kinds(box.enqueued)).toEqual(["create", "points", "points"]);
+    expect(box.enqueued[0]?.body).toEqual({ id: r.id, activity: "hiking", trail: null, startedAt: 0 });
+    expect(chunks(box.enqueued)).toEqual([
+      [0, 119],
+      [120, 239],
+    ]);
+    expect(CHUNK_POINTS).toBe(120);
+    expect((await stored(r.id)).upload).toMatchObject({ created: true, sentSeq: 240, saved: false });
+  });
+
+  it("sends a chunk after 2 minutes even with fewer points", async () => {
+    const { rec, box, walk } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 30, 5000); // 150 s, a fix every 5 s
+    expect(CHUNK_MS).toBe(120_000);
+    expect(chunks(box.enqueued)).toEqual([[0, 23]]); // the fix at 120 s
+  });
+
+  it("sends what's left, then the finish, when the hike ends", async () => {
+    const { db, rec, box, walk, stored, up } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 250);
+    await rec.update(r.id, { name: "Mt Ainslie", note: "Windy" });
+    await rec.finish();
+    await up.pending(r.id);
+    expect(kinds(box.enqueued)).toEqual(["create", "points", "points", "points", "PATCH"]);
+    expect(chunks(box.enqueued).at(-1)).toEqual([240, 249]);
+    const patch = box.enqueued.at(-1) as OutboxEntry;
+    expect(patch.path).toBe(`/v1/activities/${r.id}`);
+    const done = await stored(r.id);
+    expect(patch.body).toEqual({ endedAt: done.endedAt, activity: "hiking", name: "Mt Ainslie", note: "Windy", pauses: [], autoPauses: [], gaps: [], waypoints: [] });
+    expect(done.upload).toMatchObject({ sentSeq: 250, finishQueued: true, saved: true });
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(250); // points stay on the phone
+    expect(sentSeqs(box)).toEqual(range(250));
+  });
+
+  it("keeps everything on the phone when signed out, and sends it all once after sign-in", async () => {
+    const { db, rec, box, walk, who, up, stored } = setup(null);
+    const r = await rec.start(START);
+    await walk(r.id, 250);
+    await rec.finish();
+    await up.pending(r.id);
+    expect(box.enqueued).toEqual([]);
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(250);
+
+    who.id = "account-a";
+    await up.resume(); // signed in
+    await up.pending(r.id);
+    expect(kinds(box.enqueued)).toEqual(["create", "points", "PATCH"]);
+    expect(sentSeqs(box)).toEqual(range(250));
+    expect(await stored(r.id)).toMatchObject({ owner: "account-a", upload: { saved: true } });
+    await up.resume();
+    expect(box.enqueued).toHaveLength(3); // nothing sent twice
+  });
+
+  it("sends a recording again from the phone after its outbox entries expired", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    box.online = false;
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    expect(kinds(box.enqueued)).toEqual(["create", "points"]);
+    box.expireAll();
+    await up.pending(r.id);
+    box.online = true;
+    await box.flush();
+    await up.pending(r.id);
+    expect(kinds(box.sent)).toEqual(["create", "points"]);
+    expect(sentSeqs(box)).toEqual(range(130));
+    expect((await stored(r.id)).upload).toMatchObject({ created: true, sentSeq: 130 });
+  });
+
+  it("after a 401 mid-hike, nothing is lost and each point is sent once after signing in", async () => {
+    const { rec, box, walk, who, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 100);
+    box.online = false; // the API answers 401: the outbox keeps the write and stops
+    await walk(r.id, 30);
+    expect(chunks(box.enqueued)).toEqual([[0, 119]]);
+    expect((await stored(r.id)).upload.sentSeq).toBe(0); // queued isn't sent
+    who.id = undefined; // the session is gone
+    await walk(r.id, 270);
+    await rec.finish();
+    await up.pending(r.id);
+
+    who.id = "account-a";
+    box.online = true;
+    await up.resume();
+    await up.pending(r.id);
+    expect(sentSeqs(box)).toEqual(range(400));
+    expect(kinds(box.sent).at(-1)).toBe("PATCH");
+    expect((await stored(r.id)).upload).toMatchObject({ sentSeq: 400, saved: true });
+  });
+
+  it("counts what's still to upload", async () => {
+    const { rec, box, walk, up } = setup();
+    box.online = false;
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    expect(await up.pending(r.id)).toBe(2); // the create and one chunk
+    box.online = true;
+    await box.flush();
+    expect(await up.pending(r.id)).toBe(0);
+  });
+
+  it("keeps a single points request waiting at a time, so 12 hours offline goes up in at most 72", async () => {
+    const db = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `up${n++}` });
+    const clock = { now: 0 };
+    const box = fakeOutbox();
+    box.online = false;
+    const up = createUploader({ db, outbox: box, account: async () => "account-a", now: () => clock.now });
+    const id = "0193b8c0-0000-7000-8000-000000000001";
+    let r: Recording = {
+      id, activity: "hiking", state: "recording", startedAt: 0, pauses: [], autoPauses: [], gaps: [], nextSeq: 0,
+      batterySaver: false, autoPauseOn: false, offRouteOn: false, upload: { created: false, sentSeq: 0, finishQueued: false, saved: false },
+    };
+    await db.recordings.add(r);
+    await up.started(r);
+    const total = 12 * 60 * 60; // a fix a second
+    for (let seq = 0; seq < total; seq += 60) {
+      const batch: (Point & { recordingId: string })[] = range(60).map((k) => ({ recordingId: id, seq: seq + k, t: (seq + k + 1) * 1000, lon: 149.1, lat: -35.3, ele: 600, accuracy: 5, speed: 1 }));
+      await db.points.bulkAdd(batch);
+      clock.now = (seq + 60) * 1000;
+      await db.recordings.update(id, { nextSeq: seq + 60, lastFixAt: clock.now });
+      r = (await db.recordings.get(id)) as Recording;
+      await up.point(r);
+    }
+    await up.pending(id);
+    expect((await box.entries()).filter(isPoints)).toHaveLength(1);
+
+    box.online = true;
+    await box.flush();
+    await up.pending(id);
+    expect(box.sent.filter(isPoints).length).toBeLessThanOrEqual(72);
+    expect(sentSeqs(box)).toEqual(range(total));
+  });
+
+  it("never sends one account's recording under another account", async () => {
+    const { rec, box, walk, who, up, stored } = setup("account-a");
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    expect((await stored(r.id)).owner).toBe("account-a");
+    who.id = "account-b"; // someone else signs in on this phone
+    const before = box.enqueued.length;
+    await walk(r.id, 300);
+    await rec.finish();
+    await up.resume();
+    await up.pending(r.id);
+    expect(box.enqueued).toHaveLength(before);
+    expect((await stored(r.id)).owner).toBe("account-a");
+  });
+
+  it("drops a recording's waiting writes when another account signs in, and sends them again for the owner", async () => {
+    const { rec, box, walk, who, up } = setup("account-a");
+    box.online = false;
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    expect(await up.pending(r.id)).toBe(2);
+    who.id = "account-b";
+    await up.resume();
+    expect(await up.pending(r.id)).toBe(0); // nothing of A's is left to go out under B
+    who.id = "account-a";
+    box.online = true;
+    await up.resume();
+    await up.pending(r.id);
+    expect(kinds(box.sent)).toEqual(["create", "points"]);
+    expect(sentSeqs(box)).toEqual(range(130));
+  });
+
+  it("stops uploading a recording the server says was deleted", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    box.refuse = { status: 410, error: "deleted" };
+    await walk(r.id, 120);
+    const before = box.enqueued.length;
+    box.refuse = undefined;
+    await walk(r.id, 300);
+    await rec.finish();
+    await up.resume();
+    await up.pending(r.id);
+    expect(box.enqueued).toHaveLength(before);
+    expect((await stored(r.id)).upload.gone).toBe(true);
+    expect(await up.pending(r.id)).toBe(0);
+  });
+
+  it("doesn't take a 404 for points sent before the create landed as deleted", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    box.online = false;
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    box.refusals = [
+      { status: 500, error: "server_error" }, // the create gives up after its retries
+      { status: 404, error: "not_found" }, // so the chunk behind it finds no activity
+    ];
+    box.online = true;
+    await box.flush();
+    await up.pending(r.id);
+    expect((await stored(r.id)).upload.gone).toBeUndefined();
+    await up.resume();
+    await up.pending(r.id);
+    expect(kinds(box.sent)).toEqual(["create", "points"]);
+    expect(sentSeqs(box)).toEqual(range(130));
+  });
+
+  it("sends a name or note changed after the finish", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 5);
+    await rec.finish();
+    await up.pending(r.id);
+    const edited = await rec.update(r.id, { name: "Booroomba Rocks" });
+    await up.edited(edited);
+    await up.pending(r.id);
+    expect(kinds(box.sent)).toEqual(["create", "points", "PATCH", "PATCH"]);
+    expect(box.sent.at(-1)?.body).toMatchObject({ name: "Booroomba Rocks" });
+    expect(box.sent.at(-1)?.key).not.toBe(box.sent.at(-2)?.key);
+    expect((await stored(r.id)).upload.saved).toBe(true);
+  });
+});

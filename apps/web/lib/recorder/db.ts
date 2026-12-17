@@ -27,7 +27,13 @@ export type Recording = {
   offRouteOn: boolean;
   name?: string;
   note?: string;
-  upload: { created: boolean; sentSeq: number; finishQueued: boolean; saved: boolean }; // used from Task 10
+  /** The account this recording belongs to: the one signed in when it started, else the first to sign in. Only it gets the upload. */
+  owner?: string;
+  /**
+   * Sending it to the account (upload.ts). `sentSeq`: every point below it has reached the server. `saved`: the
+   * finish has. `gone`: the server says it was deleted, so nothing more is sent. `edits` counts changes after the finish.
+   */
+  upload: { created: boolean; sentSeq: number; finishQueued: boolean; saved: boolean; gone?: boolean; edits?: number };
 };
 export type StoredPoint = Point & { recordingId: string };
 export type Waypoint = { id: string; recordingId: string; t: number; lon: number; lat: number; name?: string };

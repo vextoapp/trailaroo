@@ -1,0 +1,278 @@
+// Sends recordings to the hiker's account as they go, through the offline outbox. The phone stays the source of
+// truth: points are read from trailaroo-rec for each request, `upload.sentSeq` moves only when the outbox says a
+// chunk was sent, and a recording only goes to the account it belongs to. Load only from lazy chunks (Dexie).
+import { v5 as uuidv5 } from "uuid";
+import type { Outbox, OutboxEntry, OutboxEvent } from "../outbox";
+import { isSignedIn } from "../signed-in";
+import type { RecorderDb, Recording } from "./db";
+
+/** While recording, a chunk goes up every 2 minutes or 120 points, whichever comes first. */
+export const CHUNK_MS = 120_000;
+export const CHUNK_POINTS = 120;
+/**
+ * The most points in one request (activityPointsSchema). Only one points request per recording waits in the outbox
+ * at a time; a backlog (after a hike offline) goes up in requests this big, so 12 hours is 72 requests, not 360,
+ * and stays inside the API's 120 activity writes an hour.
+ */
+export const MAX_CHUNK_POINTS = 600;
+/** Idempotency keys are UUIDs made from what the request is, so the same request queued again is the same write. */
+const KEY_SPACE = "6f1d3c5e-2b7a-4c1e-9f0d-8a4b2c6e1d3f";
+const keyFor = (name: string) => uuidv5(name, KEY_SPACE);
+/**
+ * Whether the API's refusal means this recording is gone from the account: deleted (410), or not this account's
+ * (404). A 404 for points or the finish before the create is confirmed only means it wasn't created yet.
+ */
+const isGone = (w: Write, r: Recording, error: string) => error === "deleted" || (error === "not_found" && (w.kind === "create" || r.upload.created));
+
+type Box = Pick<Outbox, "enqueue" | "subscribe" | "discard" | "flush"> & { entries: () => Promise<OutboxEntry[]> };
+type UploadPatch = Partial<Pick<Recording, "upload" | "owner">>;
+type Write = { id: string; kind: "create" } | { id: string; kind: "points"; to: number } | { id: string; kind: "finish" };
+
+const createPath = "/v1/activities";
+const activityPath = (id: string) => `/v1/activities/${id}`;
+const pointsPath = (id: string) => `${activityPath(id)}/points`;
+const finishKey = (r: Recording) => keyFor(`${r.id}:finish:${r.endedAt}:${r.upload.edits ?? 0}`);
+
+/** Which of this recording's requests an outbox entry is, if any. */
+function writeOf(e: OutboxEntry, id: string): Write | undefined {
+  if (e.method === "POST" && e.path === createPath && (e.body as { id?: unknown } | undefined)?.id === id) return { id, kind: "create" };
+  if (e.path === pointsPath(id)) {
+    const last = (e.body as { points: number[][] }).points.at(-1)?.[0] ?? -1;
+    return { id, kind: "points", to: last + 1 };
+  }
+  if (e.method === "PATCH" && e.path === activityPath(id)) return { id, kind: "finish" };
+  return undefined;
+}
+
+export function createUploader(d: {
+  db: RecorderDb;
+  outbox: Box;
+  /** The signed-in account's id, or undefined when signed out (or it can't be told now). */
+  account: () => Promise<string | undefined>;
+  /** Writes the upload fields. The app passes the recorder's `update`, so the recorder's next save keeps them. */
+  save?: (id: string, patch: UploadPatch) => Promise<unknown>;
+  now?: () => number;
+}) {
+  const { db, outbox, account, now = Date.now } = d;
+  const save = d.save ?? ((id: string, patch: UploadPatch) => db.recordings.update(id, patch));
+  /** What each of our outbox keys is, so its answer can be acted on. */
+  const writes = new Map<string, Write>();
+  /** Answers received but not handled yet, by key: the recording they're for. Each one steps it again. */
+  const answering = new Map<string, string>();
+  /** Per recording: the points request waiting in the outbox, and when the last chunk was queued. */
+  const waiting = new Map<string, { key: string; to: number }>();
+  const lastChunkAt = new Map<string, number>();
+
+  // One step at a time, so two can't queue the same chunk.
+  let chain: Promise<unknown> = Promise.resolve();
+  function serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = chain.then(fn);
+    chain = run.catch((e) => console.error("upload:", e));
+    return run;
+  }
+  async function settled() {
+    let c: Promise<unknown>;
+    do {
+      c = chain;
+      await c;
+    } while (c !== chain);
+  }
+
+  const setUpload = (r: Recording, change: Partial<Recording["upload"]>) => {
+    r.upload = { ...r.upload, ...change };
+    return save(r.id, { upload: r.upload });
+  };
+
+  const drop = async (key: string) => {
+    writes.delete(key);
+    await outbox.discard(key);
+  };
+
+  async function enqueue(key: string, w: Write, req: Parameters<Box["enqueue"]>[0]) {
+    writes.set(key, w);
+    try {
+      await outbox.enqueue({ ...req, key });
+    } catch (e) {
+      // Already queued (a step ran again before its `sent`): the same key is the same write.
+      if ((e as { name?: string } | null)?.name !== "ConstraintError") throw e;
+    }
+  }
+
+  /** Whether the points since the last chunk are due: 120 of them, or 2 minutes. */
+  const due = (r: Recording, covered: number) =>
+    r.nextSeq - covered >= CHUNK_POINTS || (r.nextSeq > covered && now() - (lastChunkAt.get(r.id) ?? r.startedAt) >= CHUNK_MS);
+
+  /** Queues whatever this recording needs next. `force` sends the points there are now, due or not. */
+  async function step(id: string, force = false) {
+    const r = await db.recordings.get(id);
+    if (!r || r.upload.saved || r.upload.gone) return;
+    const me = await account();
+    if (!me) return; // signed out: everything stays on the phone until sign-in
+    if (r.owner === undefined) {
+      r.owner = me;
+      await save(id, { owner: me });
+    }
+    if ([...answering.values()].includes(id)) return; // an answer still to handle steps again
+    const all = await outbox.entries();
+    const mine = all.flatMap((e) => {
+      const w = writeOf(e, id);
+      return w ? [{ e, w }] : [];
+    });
+    if (r.owner !== me) {
+      // Another account is signed in: never sent under it. Its waiting writes go; the phone still has everything.
+      for (const { e } of mine) await drop(e.key);
+      return;
+    }
+    // Left the outbox with no answer here (another tab's outbox sent it): forget it, and send again if need be.
+    const inOutbox = new Set(all.map((e) => e.key));
+    for (const [key, w] of writes) if (w.id === id && !inOutbox.has(key)) writes.delete(key);
+    if (mine.some(({ e, w }) => e.state === "failed" && isGone(w, r, e.error ?? ""))) return gone(r);
+    // Expired or refused writes are replaced by sending again from the phone.
+    const stale = mine.filter(({ e }) => e.state !== "queued");
+    for (const { e } of stale) await drop(e.key);
+    const queued = mine.filter(({ e }) => e.state === "queued");
+    for (const { e, w } of queued) writes.set(e.key, w);
+    if (stale.length) await setUpload(r, { created: false, finishQueued: false });
+
+    if (!r.upload.created && !queued.some(({ w }) => w.kind === "create")) {
+      await enqueue(keyFor(`${id}:create`), { id, kind: "create" }, { method: "POST", path: createPath, body: { id, activity: r.activity, trail: r.trail?.slug ?? null, startedAt: r.startedAt } });
+    }
+
+    const pending = queued.find(({ w }) => w.kind === "points");
+    const covered = pending?.w.kind === "points" ? pending.w.to : r.upload.sentSeq;
+    if (pending) waiting.set(id, { key: pending.e.key, to: covered });
+    else waiting.delete(id);
+    const full = covered - r.upload.sentSeq >= MAX_CHUNK_POINTS;
+    if (r.nextSeq > covered && !full && (force || r.state === "finished" || due(r, covered))) {
+      // A request still waiting (offline, signed out, rate-limited) is swapped for one that also carries the new points.
+      if (pending) await drop(pending.e.key);
+      const from = r.upload.sentSeq;
+      const to = Math.min(r.nextSeq, from + MAX_CHUNK_POINTS);
+      const pts = await db.points.where("[recordingId+seq]").between([id, from], [id, to], true, false).toArray();
+      const key = keyFor(`${id}:points:${from}-${to}`);
+      await enqueue(key, { id, kind: "points", to }, { method: "POST", path: pointsPath(id), body: { points: pts.map((p) => [p.seq, p.t, p.lon, p.lat, p.ele, p.accuracy, p.speed]) } });
+      waiting.set(id, { key, to });
+      lastChunkAt.set(id, now());
+      return;
+    }
+
+    // The finish goes once every point has been sent, so the server works out the stats from the whole track.
+    if (r.state !== "finished" || pending || r.upload.sentSeq < r.nextSeq || queued.some(({ w }) => w.kind === "finish")) return;
+    const waypoints = (await db.waypoints.where("recordingId").equals(id).toArray()).map(({ recordingId: _, ...w }) => w);
+    await enqueue(finishKey(r), { id, kind: "finish" }, {
+      method: "PATCH",
+      path: activityPath(id),
+      body: { endedAt: r.endedAt, activity: r.activity, name: r.name ?? "", note: r.note ?? "", pauses: r.pauses, autoPauses: r.autoPauses, gaps: r.gaps, waypoints },
+    });
+    if (!r.upload.finishQueued) await setUpload(r, { finishQueued: true });
+  }
+
+  /** Deleted on the server (or not this account's): stop, and drop what's still waiting for it. */
+  async function gone(r: Recording) {
+    await setUpload(r, { gone: true });
+    for (const e of await outbox.entries()) if (writeOf(e, r.id)) await drop(e.key);
+    waiting.delete(r.id);
+  }
+
+  async function onSent(key: string, w: Write) {
+    const r = await db.recordings.get(w.id);
+    if (!r) return;
+    if (w.kind === "create") await setUpload(r, { created: true });
+    else if (w.kind === "points") {
+      if (w.to > r.upload.sentSeq) await setUpload(r, { sentSeq: w.to });
+      if (waiting.get(w.id)?.key === key) waiting.delete(w.id);
+    } else if (key === finishKey(r)) await setUpload(r, { saved: true });
+    await step(w.id);
+  }
+
+  async function onFailed(key: string, w: Write, error: string) {
+    const r = await db.recordings.get(w.id);
+    if (!r) return;
+    // A refusal while another account is signed in is about that account, not this recording.
+    if (isGone(w, r, error) && r.owner === (await account())) return gone(r);
+    // Any other refusal: the next chunk starts from the last sent point again, so nothing is skipped.
+    if (waiting.get(w.id)?.key === key) waiting.delete(w.id);
+  }
+
+  /** Expired or refused writes are dropped and sent again from the phone (step does that); the points there are go now. */
+  const replayId = (id: string) => step(id, true);
+
+  outbox.subscribe((e: OutboxEvent) => {
+    if (e.type !== "sent" && e.type !== "failed" && e.type !== "expired") return;
+    const w = writes.get(e.key);
+    if (!w) return;
+    writes.delete(e.key);
+    answering.set(e.key, w.id);
+    void serial(async () => {
+      answering.delete(e.key);
+      if (e.type === "sent") await onSent(e.key, w);
+      else if (e.type === "failed") await onFailed(e.key, w, e.error);
+      else await replayId(w.id);
+    });
+  });
+
+  return {
+    started: (r: Recording) => serial(() => step(r.id)),
+    /** Cheap on every point: only looks further when a chunk could be due. */
+    point(r: Recording): Promise<void> {
+      if (r.upload.saved || r.upload.gone) return Promise.resolve();
+      const w = waiting.get(r.id);
+      const covered = w?.to ?? r.upload.sentSeq;
+      if (covered - r.upload.sentSeq >= MAX_CHUNK_POINTS || !due(r, covered)) return Promise.resolve();
+      return serial(() => step(r.id));
+    },
+    finished: (r: Recording) => serial(() => step(r.id, true)),
+    /** After a name, type, note or gap-repair change: the finish is sent again with the new values. */
+    edited: (r: Recording) =>
+      serial(async () => {
+        const fresh = await db.recordings.get(r.id);
+        if (fresh?.state !== "finished" || fresh.upload.gone) return;
+        await setUpload(fresh, { saved: false, finishQueued: false, edits: (fresh.upload.edits ?? 0) + 1 });
+        await step(r.id);
+      }),
+    /** Queued outbox writes for this recording (its create, a chunk, its finish). */
+    pending: async (id: string): Promise<number> => {
+      await settled();
+      return (await outbox.entries()).filter((e) => e.state === "queued" && writeOf(e, id)).length;
+    },
+    /** Sends a recording again from the phone: its create, every point not yet sent, then the finish. */
+    replay: (r: Recording) => serial(() => replayId(r.id)),
+    /** After sign-in, coming back online or opening the app: carries on with every recording not yet saved. */
+    async resume(): Promise<void> {
+      const open = await db.recordings.filter((r) => !r.upload.saved && !r.upload.gone).primaryKeys();
+      for (const id of open) await serial(() => replayId(id));
+      await outbox.flush(); // writes held back by a 401 go now
+    },
+  };
+}
+export type Uploader = ReturnType<typeof createUploader>;
+
+let known: Promise<string | undefined> | undefined;
+/**
+ * The signed-in account's id, asked of the API once per sign-in (the session cookie is HttpOnly). Undefined when
+ * signed out, or when it can't be asked now (offline): then nothing is queued until it can.
+ */
+export function signedInAccount(): Promise<string | undefined> {
+  if (!isSignedIn()) {
+    known = undefined;
+    return Promise.resolve(undefined);
+  }
+  if (!known) {
+    const asked = fetch("/v1/me", { cache: "no-store" })
+      .then(async (res) => {
+        const me: unknown = res.ok ? await res.json() : undefined;
+        const id = (me as { id?: unknown } | undefined)?.id;
+        return typeof id === "string" ? id : undefined;
+      })
+      .catch(() => undefined);
+    known = asked;
+    void asked.then((id) => {
+      if (id === undefined && known === asked) known = undefined; // ask again next time
+    });
+  }
+  return known;
+}
+/** Forget the account (signed in or out, or the API said the session ended). */
+export const forgetAccount = () => {
+  known = undefined;
+};
