@@ -1,6 +1,6 @@
 // A finished hike as the summary and the logbook show it, from either the phone's copy or the account's.
 // Load only from lazy chunks (it reaches Dexie through upload.ts).
-import type { ApiActivity, ApiActivityDetail } from "@trailaroo/core/api";
+import { type ApiActivity, type ApiActivityDetail, MY_ACTIVITIES_MAX } from "@trailaroo/core/api";
 import { type Activity, type Gap, type Point, type Span, trackStats } from "@trailaroo/core/recording";
 import * as z from "zod/mini";
 import { readStored, writeStored } from "../device-store";
@@ -86,6 +86,17 @@ export const inLogbook = (r: Recording, me: string | undefined): boolean => r.st
 
 /** Whether a recording needs its own row from the phone: not saved yet (its latest changes are only here), or missing from the account's list. */
 export const needsLocalRow = (r: Recording, serverIds: ReadonlySet<string>): boolean => !r.upload.saved || !serverIds.has(r.id);
+
+/**
+ * This account's hikes on the phone that were deleted from the account elsewhere: saved before the account's list was
+ * asked for (`savedBefore`), yet not in it. Only when the list is complete (shorter than the most it lists) and the
+ * account is known; a hike saved after the list was asked for isn't in it yet, so it never counts.
+ */
+export function goneFromAccount(local: Recording[], savedBefore: ReadonlySet<string>, server: ApiActivity[], me: string | undefined): string[] {
+  if (!me || server.length >= MY_ACTIVITIES_MAX) return [];
+  const ids = new Set(server.map((a) => a.id));
+  return local.filter((r) => r.owner === me && r.upload.saved && !r.upload.gone && !r.upload.deleted && savedBefore.has(r.id) && !ids.has(r.id)).map((r) => r.id);
+}
 
 /**
  * The account's hikes and the phone's, one row each (the phone's copy wins while it has changes not saved yet), newest

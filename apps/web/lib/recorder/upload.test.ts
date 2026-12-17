@@ -319,6 +319,50 @@ describe("uploader", () => {
     expect(await up.pending(r.id)).toBe(0);
   });
 
+  it("removes the phone's points and marks of a hike deleted in the account from another device", async () => {
+    const { db, rec, box, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    expect(await rec.addWaypoint("Lookout")).toBeDefined();
+    await rec.finish();
+    await up.pending(r.id);
+    const edited = await rec.update(r.id, { name: "Gone elsewhere" });
+    box.refuse = { status: 410, error: "deleted" };
+    await up.edited(edited);
+    await up.pending(r.id);
+    expect((await stored(r.id)).upload.gone).toBe(true);
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(0);
+    expect(await db.waypoints.where("recordingId").equals(r.id).count()).toBe(0);
+  });
+
+  it("takes a saved hike missing from the account's complete list as deleted elsewhere", async () => {
+    const { db, rec, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    await rec.finish();
+    await up.pending(r.id);
+    await up.missing(r.id);
+    expect((await stored(r.id)).upload.gone).toBe(true);
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(0);
+  });
+
+  it("stops for good when the API refuses a write as invalid, instead of sending it again forever", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 5);
+    box.refuse = { status: 400, error: "invalid_request" };
+    await rec.finish();
+    await up.pending(r.id);
+    const before = box.enqueued.length;
+    box.refuse = undefined;
+    await up.resume();
+    await up.replay(await stored(r.id));
+    await up.pending(r.id);
+    expect(box.enqueued).toHaveLength(before);
+    expect((await stored(r.id)).upload).toMatchObject({ refused: true, saved: false });
+    expect(await up.pending(r.id)).toBe(0);
+  });
+
   it("stops when the create gets a 404 (that id is someone else's), instead of asking again on every fix", async () => {
     const { rec, box, walk, up, stored } = setup();
     box.refusals = [{ status: 404, error: "not_found" }];

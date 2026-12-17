@@ -52,11 +52,18 @@ describe("outbox", () => {
     const { box } = make([]);
     await box.enqueue({ method: "POST", path: "/v1/activities", body: {} });
     await box.enqueue({ method: "POST", path: "/v1/activities/a/points", body: {} });
-    await box.enqueue({ method: "PATCH", path: "/v1/activities/a", body: {} });
+    await box.enqueue({ method: "PATCH", path: "/v1/activities/a", body: { endedAt: 1, name: "" } });
     await box.enqueue({ method: "DELETE", path: "/v1/activities/b" });
     await box.enqueue({ method: "POST", path: "/v1/trails/x/reviews", body: {} });
     await dropRecordingWrites(box);
     expect((await box.entries()).map((e) => `${e.method} ${e.path}`)).toEqual(["POST /v1/trails/x/reviews"]);
+  });
+
+  it("keeps an edit of a hike that's only in the account (no copy on the phone to send it again)", async () => {
+    const { box } = make([]);
+    await box.enqueue({ method: "PATCH", path: "/v1/activities/c", body: { name: "Renamed", activity: "hiking", note: "" } });
+    await dropRecordingWrites(box);
+    expect((await box.entries()).map((e) => `${e.method} ${e.path}`)).toEqual(["PATCH /v1/activities/c"]);
   });
 
   it("keeps a write and asks for sign-in on 401", async () => {

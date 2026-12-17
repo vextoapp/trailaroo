@@ -1,7 +1,8 @@
 import type { ApiActivity, ApiActivityDetail } from "@trailaroo/core/api";
+import { MY_ACTIVITIES_MAX } from "@trailaroo/core/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Recording } from "./db";
-import { inLogbook, localHike, logbookAccount, mergeLogbook, needsLocalRow, serverHike } from "./hike";
+import { goneFromAccount, inLogbook, localHike, logbookAccount, mergeLogbook, needsLocalRow, serverHike } from "./hike";
 
 vi.mock("../lighthouse", () => ({ identifyMember: async () => {} }));
 
@@ -16,6 +17,21 @@ const rec = (id: string, o: Partial<Recording> & { saved?: boolean } = {}): Reco
 const api = (id: string, startedAt: number, o: Partial<ApiActivity> = {}): ApiActivity => ({
   id, activity: "walking", trail: null, startedAt, endedAt: startedAt + 60_000, durationS: 60, movingS: 50, distanceM: 1000, estimatedM: 200,
   gainM: 10, lossM: 12, climbSource: "terrain", name: "From the account", note: null, pauses: [], autoPauses: [], gaps: [], waypoints: [], pointCount: 2, ...o,
+});
+
+describe("hikes deleted in the account from another device", () => {
+  it("are this account's hikes that were saved before the list was asked for and aren't in it", () => {
+    const local = [rec("kept", { owner: "me", saved: true }), rec("gone", { owner: "me", saved: true }), rec("just-saved", { owner: "me", saved: true }), rec("unsaved", { owner: "me" }), rec("theirs", { owner: "them", saved: true })];
+    const savedBefore = new Set(["kept", "gone", "theirs"]);
+    expect(goneFromAccount(local, savedBefore, [api("kept", 1)], "me")).toEqual(["gone"]);
+  });
+
+  it("are none when the list may be cut short, or the account isn't known", () => {
+    const local = [rec("gone", { owner: "me", saved: true })];
+    const full = Array.from({ length: MY_ACTIVITIES_MAX }, (_, i) => api(`a${i}`, i));
+    expect(goneFromAccount(local, new Set(["gone"]), full, "me")).toEqual([]);
+    expect(goneFromAccount(local, new Set(["gone"]), [], undefined)).toEqual([]);
+  });
 });
 
 describe("which hikes the logbook shows", () => {

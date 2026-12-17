@@ -167,8 +167,13 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
 }
 export type Outbox = ReturnType<typeof createOutbox>;
 
+/**
+ * An edit of a hike that's only in the account (its name, type or note, never an end time: summary.tsx). There's no
+ * copy on the phone to queue it again, and the API's owner check refuses it under anyone else's session, so it stays.
+ */
+const isAccountHikeEdit = (e: OutboxEntry) => e.method === "PATCH" && !(typeof e.body === "object" && e.body !== null && "endedAt" in e.body);
 /** A recording's write (its create, a chunk, its finish, its delete): never sent under a session other than the one it was queued for. */
-export const isRecordingWrite = (e: OutboxEntry) => e.path.startsWith("/v1/activities");
+export const isRecordingWrite = (e: OutboxEntry) => e.path.startsWith("/v1/activities") && !isAccountHikeEdit(e);
 /**
  * Drops waiting recording writes, on sign-out or when the session ends. The phone keeps every point (and a deleted
  * hike's tombstone); the uploader queues them again once the recording's own account is signed in.

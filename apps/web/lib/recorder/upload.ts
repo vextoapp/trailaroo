@@ -25,6 +25,10 @@ const keyFor = (name: string) => uuidv5(name, KEY_SPACE);
  * created yet", so it's sent again.
  */
 const isGone = (w: Write, error: string) => error === "deleted" || (error === "not_found" && w.kind === "create");
+/** The API refused the write as invalid (400). The same request (same key) would get the same answer, so it stops. */
+const REFUSED = "invalid_request";
+/** Whether nothing more goes up for a recording (a tombstone still sends its DELETE). */
+const stopped = (r: Recording) => !r.upload.deleted && (r.upload.saved || !!r.upload.gone || !!r.upload.refused);
 /** Refusals that are about the session that sent the write, not the recording: drop it, keep everything, send again. */
 const WRONG_SESSION = ["wrong_account", "not_found"];
 
@@ -110,7 +114,7 @@ export function createUploader(d: {
   /** Queues whatever this recording needs next. `force` sends the points there are now, due or not. */
   async function step(id: string, force = false) {
     const r = await db.recordings.get(id);
-    if (!r || (!r.upload.deleted && (r.upload.saved || r.upload.gone))) return;
+    if (!r || stopped(r)) return;
     const me = await account();
     if (!me) return; // signed out: everything stays on the phone until sign-in
     if (r.owner === undefined) {
@@ -141,6 +145,7 @@ export function createUploader(d: {
       return;
     }
     if (mine.some(({ e, w }) => e.state === "failed" && isGone(w, e.error ?? ""))) return gone(r);
+    if (mine.some(({ e }) => e.state === "failed" && e.error === REFUSED)) return refused(r);
     // Expired or refused writes are replaced by sending again from the phone.
     const stale = mine.filter(({ e }) => e.state !== "queued");
     for (const { e } of stale) await drop(e.key);
@@ -183,11 +188,27 @@ export function createUploader(d: {
     if (!r.upload.finishQueued) await setUpload(r, { finishQueued: true });
   }
 
-  /** Deleted on the server, or its id is another account's: stop, and drop what's still waiting for it. */
+  const dropAll = async (id: string) => {
+    for (const e of await outbox.entries()) if (writeOf(e, id)) await drop(e.key);
+    waiting.delete(id);
+  };
+  const removePoints = (id: string) =>
+    db.transaction("rw", db.points, db.waypoints, async () => {
+      await db.points.where("recordingId").equals(id).delete();
+      await db.waypoints.where("recordingId").equals(id).delete();
+    });
+
+  /** Deleted on the server (from another device, say), or its id is another account's: stop, and the phone's copy goes too. */
   async function gone(r: Recording) {
     await setUpload(r, { gone: true });
-    for (const e of await outbox.entries()) if (writeOf(e, r.id)) await drop(e.key);
-    waiting.delete(r.id);
+    await dropAll(r.id);
+    await removePoints(r.id);
+  }
+
+  /** The API refused one of its writes as invalid: stop for good. The phone keeps it, and the summary says so. */
+  async function refused(r: Recording) {
+    await setUpload(r, { refused: true });
+    await dropAll(r.id);
   }
 
   /** The account's copy is gone: so is the tombstone. */
@@ -215,6 +236,7 @@ export function createUploader(d: {
       return drop(key);
     }
     if (isGone(w, error)) return gone(r);
+    if (error === REFUSED) return refused(r);
     // Sent while another account's session was in the browser (or before the create landed): the phone still has it all.
     if (WRONG_SESSION.includes(error)) await drop(key);
     // Either way the next chunk starts from the last sent point again, so nothing is skipped.
@@ -248,7 +270,7 @@ export function createUploader(d: {
     started: (r: Recording) => serial(() => step(r.id)),
     /** Cheap on every point: only looks further when a chunk could be due. */
     point(r: Recording): Promise<void> {
-      if (r.upload.saved || r.upload.gone) return Promise.resolve();
+      if (stopped(r)) return Promise.resolve();
       const w = waiting.get(r.id);
       const covered = w?.to ?? r.upload.sentSeq;
       if (covered - r.upload.sentSeq >= MAX_CHUNK_POINTS || !due(r, covered)) return Promise.resolve();
@@ -259,7 +281,7 @@ export function createUploader(d: {
     edited: (r: Recording) =>
       serial(async () => {
         const fresh = await db.recordings.get(r.id);
-        if (fresh?.state !== "finished" || fresh.upload.gone) return;
+        if (fresh?.state !== "finished" || fresh.upload.gone || fresh.upload.refused) return;
         await setUpload(fresh, { saved: false, finishQueued: false, edits: (fresh.upload.edits ?? 0) + 1 });
         await step(r.id);
       }),
@@ -271,12 +293,8 @@ export function createUploader(d: {
     removed: (id: string, activity?: { activity: Recording["activity"]; startedAt: number }) =>
       serial(async () => {
         const r = await db.recordings.get(id);
-        for (const e of await outbox.entries()) if (writeOf(e, id)) await drop(e.key);
-        waiting.delete(id);
-        await db.transaction("rw", db.points, db.waypoints, async () => {
-          await db.points.where("recordingId").equals(id).delete();
-          await db.waypoints.where("recordingId").equals(id).delete();
-        });
+        await dropAll(id);
+        await removePoints(id);
         if (r && r.owner === undefined) return db.recordings.delete(id);
         if (r) await setUpload(r, { gone: true, deleted: true });
         else {
@@ -285,6 +303,12 @@ export function createUploader(d: {
           await db.recordings.put(tombstone(id, owner, activity));
         }
         await step(id);
+      }),
+    /** A saved hike the account's complete list doesn't have: it was deleted elsewhere, so it goes from the phone too. */
+    missing: (id: string) =>
+      serial(async () => {
+        const r = await db.recordings.get(id);
+        if (r?.upload.saved && !r.upload.gone && !r.upload.deleted) await gone(r);
       }),
     /** Queued outbox writes for this recording (its create, a chunk, its finish). */
     pending: async (id: string): Promise<number> => {
@@ -295,7 +319,7 @@ export function createUploader(d: {
     replay: (r: Recording) => serial(() => step(r.id, true)),
     /** After sign-in, coming back online or opening the app: carries on with every recording not yet saved. */
     async resume(): Promise<void> {
-      const open = await db.recordings.filter((r) => r.upload.deleted === true || (!r.upload.saved && !r.upload.gone)).primaryKeys();
+      const open = await db.recordings.filter((r) => !stopped(r)).primaryKeys();
       for (const id of open) await serial(() => step(id, true));
       await outbox.flush(); // writes held back by a 401 go now
     },

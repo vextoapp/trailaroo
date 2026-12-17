@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { type ApiActivity, type ApiActivityDetail, activityCreateSchema, activityPatchSchema, activityPointsSchema, apiActivityDetailSchema, apiActivitySchema, apiErrorSchema } from "@trailaroo/core/api";
+import { type ApiActivity, type ApiActivityDetail, activityCreateSchema, activityPatchSchema, activityPointsSchema, apiActivityDetailSchema, apiActivitySchema, apiErrorSchema, MY_ACTIVITIES_MAX } from "@trailaroo/core/api";
 import type { Activity } from "@trailaroo/core/recording";
 import { activities, activityColumns, activityPoints, and, count, type Db, desc, eq, isNotNull, isNull, lt, or, sql, trails } from "@trailaroo/db";
 import type { MiddlewareHandler } from "hono";
@@ -12,7 +12,6 @@ import { activityToFit } from "./fit";
 import { activityFile, trackOf } from "./gpx";
 import type { Terrain } from "./terrain";
 
-const MAX_LIST = 500;
 const BATCH = 500;
 const id = z.object({ id: z.uuid() });
 const ok = z.object({ ok: z.literal(true) });
@@ -243,7 +242,7 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
     const rows = await select()
       .where(and(eq(activities.userId, meId(c)), isNull(activities.deletedAt), isNotNull(activities.endedAt)))
       .orderBy(desc(activities.startedAt))
-      .limit(MAX_LIST);
+      .limit(MY_ACTIVITIES_MAX);
     return c.json(rows.map(toApi), 200);
   });
 

@@ -246,6 +246,9 @@ export const activityPatchSchema = z
   })
   .partial();
 
+/** The most hikes GET /v1/me/activities lists. A list this long may be cut short. */
+export const MY_ACTIVITIES_MAX = 500;
+
 /** One of your own recorded hikes, without its points. Private: only its owner ever gets this. */
 export const apiActivitySchema = z.object({
   id: z.uuid(),
