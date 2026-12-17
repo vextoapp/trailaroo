@@ -28,6 +28,8 @@ export const envSchema = z
     /** Hard monthly cap on AI spend, in US dollars. */
     AI_MONTHLY_CAP_USD: z.coerce.number().nonnegative().default(5),
     /** Comma-separated emails that get the staff role when they first sign in. */
+    /** Our zoom-12 terrain extract (https://tiles.trailaroo.com/<region>/terrain-z12.pmtiles). Unset: a recording's climb uses the phone's GPS heights. */
+    TERRAIN_URL: z.url().optional(),
     STAFF_EMAILS: z.string().default(""),
   })
   .superRefine((env, ctx) => {

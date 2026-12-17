@@ -1,5 +1,5 @@
 name: Map tiles
-# Rebuilds the basemap and terrain extracts and uploads them to R2 (served at tiles.trailaroo.com).
+# Rebuilds the basemap and terrain extracts (terrain-z12 is the API's, for the climb of a recording) and uploads them to R2 (served at tiles.trailaroo.com).
 # Monthly and on demand. Free for public repos; R2 storage stays inside the free tier (about 0.7 GB).
 on:
   workflow_dispatch:
@@ -41,7 +41,7 @@ jobs:
         run: |
           region=$(pnpm --silent exec tsx -e 'import { ACTIVE_REGION } from "./packages/core/src/regions"; console.log(ACTIVE_REGION.id)')
           echo "REGION=$region" >> "$GITHUB_ENV"
-          for f in basemap terrain; do
+          for f in basemap terrain terrain-z12; do
             aws s3 cp ".data/tiles/$f.pmtiles" "s3://$BUCKET/$region/$f.pmtiles" --endpoint-url "$ENDPOINT" \
               --content-type application/vnd.pmtiles --cache-control "public, max-age=86400"
           done

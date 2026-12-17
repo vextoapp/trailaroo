@@ -6,7 +6,8 @@ import type { AppEnv } from "../auth/session";
 import { requireUser } from "../auth/session";
 import { idempotent } from "../writes/idempotency";
 import { rateLimit } from "../writes/rate-limit";
-import { finishActivity, pointPages, type Terrain } from "./finish";
+import { finishActivity, pointPages } from "./finish";
+import type { Terrain } from "./terrain";
 
 const MAX_LIST = 500;
 const BATCH = 500;

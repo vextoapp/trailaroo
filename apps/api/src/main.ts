@@ -2,6 +2,7 @@ import { serve } from "@hono/node-server";
 import { trailFile, trailPhotos } from "@trailaroo/core/trails";
 import { importTrails, openDatabase } from "@trailaroo/db";
 import { z } from "zod";
+import { pmtilesTerrain } from "./activities/terrain";
 import { chooseAi } from "./ai";
 import { createApp } from "./app";
 import { createAuth } from "./auth/auth";
@@ -34,7 +35,9 @@ const screener = ai?.screener;
 console.log(ai ? `AI checks: ${ai.provider}` : "no AI settings: automatic checks off; new members' posts and all photos wait for a moderator");
 const store = chooseStore(process.env);
 console.log(`photos: ${store.where}`);
-const app = createApp({ store, db: database.db, auth, sendEmail, providers, emailsPerNetwork: env.EMAIL_LIMIT_PER_NETWORK, emailsPerAddress: env.EMAIL_LIMIT_PER_ADDRESS, screener, aiCapUsd: env.AI_MONTHLY_CAP_USD });
+const terrain = env.TERRAIN_URL ? pmtilesTerrain(env.TERRAIN_URL) : undefined;
+console.log(`climb: ${terrain ? "our terrain extract" : "phone GPS heights (TERRAIN_URL is not set)"}`);
+const app = createApp({ store, terrain, db: database.db, auth, sendEmail, providers, emailsPerNetwork: env.EMAIL_LIMIT_PER_NETWORK, emailsPerAddress: env.EMAIL_LIMIT_PER_ADDRESS, screener, aiCapUsd: env.AI_MONTHLY_CAP_USD });
 const server = serve({ fetch: app.fetch, port }, () => console.log(`api listening on http://localhost:${port}`));
 const stop = () => {
   server.close(() => void database.close().then(() => process.exit(0)));

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trailFile, trailPhotos } from "@trailaroo/core/trails";
 import { type Database, importTrails, openDatabase } from "@trailaroo/db";
+import type { Terrain } from "../src/activities/terrain";
 import { createApp } from "../src/app";
 import { createAuth } from "../src/auth/auth";
 import type { SignInEmail } from "../src/auth/email";
@@ -11,7 +12,7 @@ import type { Screener } from "../src/moderation/ai";
 import { localStore } from "../src/photos/storage";
 
 /** An API on a fresh in-memory database with every trail imported; emails are collected instead of sent. */
-export async function testApi(env: Record<string, string> = {}, screener?: Screener) {
+export async function testApi(env: Record<string, string> = {}, screener?: Screener, terrain?: Terrain) {
   const database: Database = await openDatabase("pglite://memory");
   await database.migrate();
   await importTrails(database.db, trailFile, trailPhotos);
@@ -22,7 +23,7 @@ export async function testApi(env: Record<string, string> = {}, screener?: Scree
   const parsed = envSchema.parse({ NODE_ENV: "test", BETTER_AUTH_URL: "http://localhost:3000", ...env });
   const auth = createAuth({ db: database.db, env: parsed, sendEmail });
   const store = localStore(mkdtempSync(join(tmpdir(), "trailaroo-photos-")));
-  const app = createApp({ db: database.db, auth, sendEmail, store, screener });
+  const app = createApp({ db: database.db, auth, sendEmail, store, screener, terrain });
   return { app, auth, database, emails, store };
 }
 

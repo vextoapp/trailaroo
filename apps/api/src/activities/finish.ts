@@ -1,10 +1,52 @@
+import { climb as climbOf, sampleLine } from "@trailaroo/core/elevation";
+import type { Position } from "@trailaroo/core/geo";
 import { countsForDistance, type Gap, type Point, pieces, type Span, trackStats } from "@trailaroo/core/recording";
 import { gapSchema, spanSchema } from "@trailaroo/core/recording-schemas";
 import { activities, activityPoints, and, asc, type Db, eq, gt, isNull, sql } from "@trailaroo/db";
 import { z } from "zod";
+import type { Terrain } from "./terrain";
 
-/** Climb from a terrain model (arrives with Task 9); null means it has no answer, so the GPS heights are used. */
-export type Terrain = { climb(pieces: Point[][]): Promise<{ gainM: number; lossM: number } | null> };
+/** How far apart the ground heights are read along a track, and how long all of them may take for one finish. */
+const STEP_M = 25;
+export const TERRAIN_TIMEOUT_MS = 10_000;
+
+/**
+ * Climb from ground heights along each piece of the track. Null when any place has no terrain data, the terrain read
+ * fails, or it takes longer than `timeoutMs` (the caller holds a row lock, so a slow network read must not hang it).
+ */
+async function terrainClimb(lines: Point[][], terrain: Terrain, timeoutMs: number): Promise<{ gainM: number; lossM: number } | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let expired = false;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      expired = true;
+      resolve(null);
+    }, timeoutMs);
+  });
+  const sample = async () => {
+    let gainM = 0, lossM = 0, any = false;
+    for (const piece of lines) {
+      const elevs: number[] = [];
+      for (const s of sampleLine(piece.map((p): Position => [p.lon, p.lat]), STEP_M)) {
+        if (expired) return null; // stop reading once the finish has given up
+        const e = await terrain.elevationAt(s.at);
+        if (e === null) return null;
+        elevs.push(e);
+      }
+      if (!elevs.length) continue;
+      const c = climbOf(elevs);
+      gainM += c.gainM;
+      lossM += c.lossM;
+      any = true;
+    }
+    return any ? { gainM, lossM } : null;
+  };
+  try {
+    return await Promise.race([sample().catch(() => null), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const PAGE = 5000;
 
@@ -26,7 +68,7 @@ export async function* pointPages(db: Db, id: string): AsyncGenerator<Point[]> {
 }
 
 /** Works out a finished recording's stats and track from its saved points. Safe to run again. */
-export async function finishActivity(db: Db, id: string, terrain?: Terrain): Promise<void> {
+export async function finishActivity(db: Db, id: string, terrain?: Terrain, terrainTimeoutMs = TERRAIN_TIMEOUT_MS): Promise<void> {
   const [row] = await db.select().from(activities).where(and(eq(activities.id, id), isNull(activities.deletedAt)));
   if (!row?.startedAt || !row.endedAt) return;
   const points: Point[] = [];
@@ -46,7 +88,7 @@ export async function finishActivity(db: Db, id: string, terrain?: Terrain): Pro
 
   let climb: { gainM: number; lossM: number } | null = null;
   let climbSource: "terrain" | "gps" | null = null;
-  const fromTerrain = terrain ? await terrain.climb(pieces(points, breaks)) : null;
+  const fromTerrain = terrain ? await terrainClimb(pieces(points, breaks), terrain, terrainTimeoutMs) : null;
   if (fromTerrain) {
     climb = fromTerrain;
     climbSource = "terrain";

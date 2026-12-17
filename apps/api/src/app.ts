@@ -5,6 +5,7 @@ import { compress } from "hono/compress";
 import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
 import { activityRoutes } from "./activities/routes";
+import type { Terrain } from "./activities/terrain";
 import type { Auth } from "./auth/auth";
 import type { SendEmail } from "./auth/email";
 import { authRoutes } from "./auth/routes";
@@ -33,6 +34,8 @@ export type Deps = {
   aiCapUsd?: number;
   /** Where photos go: R2 in production, a local folder in dev and tests. */
   store?: PhotoStore;
+  /** Ground heights for the climb of a finished recording; absent means the phone's GPS heights are used. */
+  terrain?: Terrain;
 };
 
 /** Public reads are cached for 5 minutes by browsers, the CDN and the web app's revalidation. */
@@ -68,7 +71,7 @@ const trailRoute = createRoute({
   },
 });
 
-export function createApp({ db, auth, sendEmail, providers = { google: false }, emailsPerNetwork, emailsPerAddress, screener, aiCapUsd = 5, store = localStore() }: Deps) {
+export function createApp({ db, auth, sendEmail, providers = { google: false }, emailsPerNetwork, emailsPerAddress, screener, aiCapUsd = 5, store = localStore(), terrain }: Deps) {
   const app = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (!result.success) return c.json({ error: "invalid_request" }, 400);
@@ -85,7 +88,7 @@ export function createApp({ db, auth, sendEmail, providers = { google: false }, 
   app.route("/", authRoutes(auth, sendEmail, providers, emailsPerNetwork, emailsPerAddress));
   app.route("/", reviewRoutes({ db, store, screener, capUsd: aiCapUsd }));
   app.route("/", listRoutes({ db }));
-  app.route("/", activityRoutes({ db, terrain: undefined }));
+  app.route("/", activityRoutes({ db, terrain }));
   app.route("/", editRoutes({ db, store, screener, capUsd: aiCapUsd }));
   app.route("/", conditionRoutes({ db, screener, capUsd: aiCapUsd }));
   app.route("/", moderationRoutes({ db, store }));
