@@ -1,0 +1,296 @@
+"use client";
+import type { ApiActivityDetail } from "@trailaroo/core/api";
+import { distanceM, formatClimb, formatDistance, resampleProfile } from "@trailaroo/core/client";
+import { rt } from "@trailaroo/core/record-i18n";
+import { ACTIVITIES, type Activity, type Point, pieces, presetFor, type RecordFamily, splits } from "@trailaroo/core/recording";
+import { liveQuery } from "dexie";
+import dynamic from "next/dynamic";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { ElevationProfile } from "@/components/elevation-profile";
+import { Sheet } from "@/components/explore/sheet";
+import { Icon } from "@/components/icon";
+import { outbox } from "@/lib/outbox";
+import type { Recording } from "@/lib/recorder/db";
+import { dayText, durationText, paceText, speedText, timeText } from "@/lib/recorder/format";
+import { type Hike, localHike, serverHike } from "@/lib/recorder/hike";
+import { recorder, recorderDb, uploader } from "@/lib/recorder/recorder";
+import { trackLines } from "@/lib/recorder/track-lines";
+import { piecesLeft } from "@/lib/recorder/upload";
+import { isSignedIn } from "@/lib/signed-in";
+import { SplitsTable } from "./splits-table";
+
+const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
+
+const FAMILIES: RecordFamily[] = ["foot", "technical", "bike", "vehicle", "snow", "water"];
+
+type Source = { kind: "local"; recording: Recording; points: Point[] } | { kind: "server"; activity: ApiActivityDetail };
+type UploadState = { saved: boolean; pending: number; signedIn: boolean };
+
+/** The elevation profile's heights along the recorded distance (never across a pause or a gap), when the track has heights. */
+function profileOf(hike: Hike) {
+  const samples: { distM: number; elevM: number }[] = [];
+  let run = 0;
+  for (const piece of pieces(hike.points, [...hike.pauses, ...hike.gaps])) {
+    piece.forEach((p, i) => {
+      const prev = piece[i - 1];
+      if (prev) run += distanceM([prev.lon, prev.lat], [p.lon, p.lat]);
+      if (p.ele !== null) samples.push({ distM: run, elevM: p.ele });
+    });
+  }
+  if (samples.length < 2 || run === 0) return undefined;
+  return { profile: resampleProfile(samples), lengthM: run };
+}
+
+function SaveStatus({ s }: { s: UploadState }) {
+  if (s.saved) {
+    return <p className="status-line" data-state="live" role="status"><Icon small id="i-check" />{rt("summary.saved")}</p>;
+  }
+  if (!s.signedIn) {
+    return (
+      <div role="status">
+        <p className="status-line" data-state="pending"><Icon small id="i-alert" />{rt("summary.signedOut")}</p>
+        <p className="meta">{rt("summary.signedOut.body")} <Link href="/you" prefetch={false}>{rt("summary.signIn")}</Link></p>
+      </div>
+    );
+  }
+  const n = Math.max(1, s.pending);
+  return <p className="status-line" data-state="pending" role="status"><Icon small id="i-clock" />{n === 1 ? rt("summary.uploading.one") : rt("summary.uploading.many", { n })}</p>;
+}
+
+/**
+ * A finished hike (docs/mockups/summary.html): whether it's saved, its numbers, map, gaps, elevation and splits, its
+ * name, type and note to change, the GPX and FIT downloads, and Delete. From the phone's copy or the account's.
+ * Gap repair comes later (Task 14).
+ */
+export function Summary({ source, uploadState }: { source: Source; uploadState: UploadState }) {
+  const router = useRouter();
+  const hike = useMemo(() => (source.kind === "local" ? localHike(source.recording, source.points) : serverHike(source.activity)), [source]);
+  const { id, stats } = hike;
+  const breaks = useMemo(() => [...hike.pauses, ...hike.gaps], [hike]);
+  const lines = useMemo(() => trackLines(hike.points, breaks), [hike, breaks]);
+  const elevation = useMemo(() => profileOf(hike), [hike]);
+  const kms = useMemo(() => splits(hike.points, breaks), [hike, breaks]);
+  const preset = presetFor(hike.activity);
+
+  const [name, setName] = useState(hike.name);
+  const [activity, setActivity] = useState<Activity>(hike.activity);
+  const [note, setNote] = useState(hike.note);
+  const [edit, setEdit] = useState<"saving" | "saved" | "failed">();
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState<"busy" | "failed">();
+  const ids = { name: useId(), type: useId(), note: useId(), unsaved: useId() };
+  // Shown in place of the live screen after Finish, the old focus is gone: start a screen reader at the heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus();
+  }, []);
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setEdit("saving");
+    const change = { name: name.trim(), activity, note: note.trim() };
+    try {
+      if (source.kind === "local") await uploader().edited(await recorder().update(id, change));
+      else await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: change });
+      setEdit("saved");
+    } catch (err) {
+      console.error(err);
+      setEdit("failed");
+    }
+  };
+  const remove = async () => {
+    setDeleting("busy");
+    try {
+      await uploader().removed(id);
+      if (source.kind === "local") await recorder().discard(id);
+      router.replace("/you");
+    } catch (err) {
+      console.error(err);
+      setDeleting("failed");
+    }
+  };
+
+  const total = stats.distanceM + stats.estimatedM;
+  const pausedS = Math.max(0, stats.durationS - stats.movingS);
+  const gapS = hike.gaps.reduce((sum, g) => sum + Math.max(0, g.to - g.from), 0) / 1000;
+  const timeMeta = [pausedS >= 30 && rt("summary.stat.time.paused", { duration: durationText(pausedS) }), gapS >= 30 && rt("summary.stat.time.gaps", { duration: durationText(gapS) })].filter(Boolean).join(", ");
+  const sPerKm = total > 0 && stats.movingS > 0 ? (stats.movingS / total) * 1000 : null;
+  const climbMeta = rt(hike.climbSource === "terrain" ? "summary.climb.terrain" : "summary.climb.gps");
+
+  return (
+    <div className="summary">
+      <div className="head-row">
+        <Link className="btn btn-icon" href="/you" prefetch={false} aria-label={rt("summary.back")}><Icon id="i-back" /></Link>
+        <div>
+          <h1 tabIndex={-1} ref={heading}>{rt("summary.title")}</h1>
+          <p className="meta">{rt("summary.when", { day: dayText(hike.startedAt), from: timeText(hike.startedAt), to: timeText(hike.endedAt) })}</p>
+        </div>
+      </div>
+
+      <div className="sum">
+        <div className="wide">
+          <SaveStatus s={uploadState} />
+          <p className="privacy"><Icon small id="i-lock" /><strong>{rt("summary.private")}</strong></p>
+        </div>
+
+        <section aria-labelledby="stats-h">
+          <h2 id="stats-h" className="visually-hidden">{rt("summary.numbers")}</h2>
+          <div className="stats big-stats">
+            <div className="stat"><span className="value">{durationText(stats.durationS)}</span><span className="label">{rt("summary.stat.time")}</span>{timeMeta && <span className="meta">{timeMeta}</span>}</div>
+            <div className="stat"><span className="value">{durationText(stats.movingS)}</span><span className="label">{rt("summary.stat.moving")}</span><span className="meta">{rt("summary.stat.moving.meta")}</span></div>
+            <div className="stat"><span className="value">{formatDistance(total)}</span><span className="label">{rt("summary.stat.distance")}</span>{stats.estimatedM > 0 && <span className="meta">{rt("summary.stat.distance.estimated")}</span>}</div>
+            {preset.mainStat === "pace" ? (
+              <div className="stat"><span className="value">{paceText(sPerKm)}</span><span className="label">{rt("summary.stat.pace")}</span><span className="meta">{rt("summary.stat.speed.meta")}</span></div>
+            ) : (
+              <div className="stat"><span className="value">{speedText(sPerKm)}</span><span className="label">{rt("summary.stat.speed")}</span><span className="meta">{rt("summary.stat.speed.meta")}</span></div>
+            )}
+            <div className="stat"><span className="value">{formatClimb(stats.gainM)}</span><span className="label">{rt("summary.stat.climb")}</span><span className="meta">{climbMeta}</span></div>
+            <div className="stat"><span className="value">{formatClimb(stats.lossM)}</span><span className="label">{rt("summary.stat.descent")}</span><span className="meta">{climbMeta}</span></div>
+          </div>
+          {stats.estimatedM > 0 && (
+            <div className="split-dist">
+              <p><strong>{rt("summary.recorded", { distance: formatDistance(stats.distanceM) })}</strong> <span className="meta">{rt("summary.recorded.meta")}</span></p>
+              <p><strong>{rt("summary.estimated", { distance: formatDistance(stats.estimatedM) })}</strong> <span className="meta">{rt("summary.estimated.meta")}</span></p>
+            </div>
+          )}
+          <p className="meta">{rt(hike.climbSource === "terrain" ? "summary.climb.terrainNote" : "summary.climb.gpsNote")}</p>
+        </section>
+
+        {hike.points.length > 1 && (
+          <section aria-labelledby="map-h">
+            <h2 id="map-h" className="visually-hidden">{rt("summary.map")}</h2>
+            <div className="map live-map summary-map">
+              <RecordMap points={hike.points} pauses={hike.pauses} gaps={hike.gaps} followMe={false} fit label={rt("summary.map.label")} />
+            </div>
+          </section>
+        )}
+
+        {hike.gaps.length > 0 && (
+          <section aria-labelledby="gaps-h" className="wide">
+            <div className="section-head">
+              <h2 id="gaps-h">{rt("summary.gaps")}</h2>
+              <span className="meta">{hike.gaps.length === 1 ? rt("summary.gaps.count.one") : rt("summary.gaps.count.many", { n: hike.gaps.length })}</span>
+            </div>
+            <p className="meta">{rt("summary.gaps.body")}</p>
+            <ul className="rows">
+              {hike.gaps.map((g, i) => (
+                <li key={g.from}>
+                  <div className="gap-item">
+                    <p>
+                      <strong>{rt("summary.gap", { n: i + 1 })}</strong>{" "}
+                      <span className="meta">{rt("summary.gap.meta", { from: timeText(g.from), to: timeText(g.to), duration: durationText((g.to - g.from) / 1000), distance: formatDistance(distanceM(g.fromAt, g.toAt)) })}</span>
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {elevation && (
+          <section className="elev wide" aria-labelledby="elev-h">
+            <h2 id="elev-h" className="visually-hidden">{rt("summary.elevation")}</h2>
+            <ElevationProfile profile={elevation.profile} lengthM={elevation.lengthM} lines={lines} />
+          </section>
+        )}
+
+        {kms.length > 0 && (
+          <section aria-labelledby="splits-h" className="wide">
+            <h2 id="splits-h">{rt("summary.splits")}</h2>
+            <SplitsTable splits={kms} />
+          </section>
+        )}
+
+        <section aria-labelledby="edit-h">
+          <h2 id="edit-h">{rt("summary.details")}</h2>
+          <form className="sheet-body" style={{ padding: 0 }} onSubmit={(e) => void save(e)}>
+            <label className="field" htmlFor={ids.name}>
+              <span>{rt("summary.name")}</span>
+              <input id={ids.name} type="text" maxLength={80} value={name} placeholder={hike.trailName ?? rt(`record.activity.${activity}`)} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label className="field" htmlFor={ids.type}>
+              <span>{rt("summary.type")}</span>
+              <select id={ids.type} value={activity} onChange={(e) => setActivity(e.target.value as Activity)}>
+                {FAMILIES.map((f) => (
+                  <optgroup key={f} label={rt(`record.family.${f}`)}>
+                    {ACTIVITIES.filter((a) => presetFor(a).family === f).map((a) => <option key={a} value={a}>{rt(`record.activity.${a}`)}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label className="field" htmlFor={ids.note}>
+              <span>{rt("summary.note")} <span className="meta">{rt("summary.optional")}</span></span>
+              <textarea id={ids.note} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <div className="actions">
+              <button type="submit" className="btn btn-primary" disabled={edit === "saving"}>{rt("summary.saveChanges")}</button>
+              <p className="status-line" data-state={edit === "failed" ? "removed" : "live"} role="status">
+                {edit === "saved" && rt("summary.changesSaved")}
+                {edit === "failed" && rt("summary.changesFailed")}
+              </p>
+            </div>
+          </form>
+        </section>
+
+        <section aria-labelledby="out-h">
+          <h2 id="out-h">{rt("summary.copy")}</h2>
+          <div className="downloads">
+            {uploadState.saved ? (
+              <>
+                <a className="btn" href={`/v1/activities/${id}/gpx`} download><Icon small id="i-download" />{rt("summary.gpx")}</a>
+                <a className="btn" href={`/v1/activities/${id}/fit`} download><Icon small id="i-download" />{rt("summary.fit")}</a>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn" disabled aria-describedby={ids.unsaved}><Icon small id="i-download" />{rt("summary.gpx")}</button>
+                <button type="button" className="btn" disabled aria-describedby={ids.unsaved}><Icon small id="i-download" />{rt("summary.fit")}</button>
+              </>
+            )}
+          </div>
+          {!uploadState.saved && <p className="meta" id={ids.unsaved}>{rt("summary.copy.unsaved")}</p>}
+          <p className="meta">{rt("summary.copy.body")}</p>
+          <div className="actions" style={{ marginTop: "var(--space-4)" }}>
+            <button type="button" className="btn btn-danger" onClick={() => { setDeleting(undefined); setConfirming(true); }}><Icon small id="i-close" />{rt("summary.delete")}</button>
+          </div>
+        </section>
+      </div>
+
+      <Sheet
+        open={confirming}
+        busy={deleting === "busy"}
+        onClose={() => setConfirming(false)}
+        title={rt("summary.delete.title")}
+        foot={
+          <>
+            <button type="button" className="btn" disabled={deleting === "busy"} onClick={() => setConfirming(false)}>{rt("summary.delete.keep")}</button>
+            <button type="button" className="btn btn-danger" disabled={deleting === "busy"} onClick={() => void remove()}>{rt("summary.delete.confirm")}</button>
+          </>
+        }
+      >
+        <p>{rt("summary.delete.body")}</p>
+        <p className="meta">{rt("summary.delete.note")}</p>
+        {deleting === "failed" && <p className="notice" data-severity="danger" role="alert">{rt("summary.delete.failed")}</p>}
+      </Sheet>
+    </div>
+  );
+}
+
+/**
+ * The summary of a hike on this phone. It follows the phone's copy as it changes (the upload going up, an edit), so
+ * "Uploading N pieces" counts down to "Saved to your account" by itself. N is the requests still to send (piecesLeft).
+ */
+export function LocalSummary({ id }: { id: string }) {
+  const [recording, setRecording] = useState<Recording | null>();
+  const [points, setPoints] = useState<Point[]>();
+  useEffect(() => {
+    const db = recorderDb();
+    const sub = liveQuery(() => db.recordings.get(id)).subscribe({ next: (r) => setRecording(r ?? null), error: console.error });
+    recorder().points(id).then(setPoints, console.error);
+    return () => sub.unsubscribe();
+  }, [id]);
+  const source = useMemo(() => (recording && points ? ({ kind: "local", recording, points } as const) : undefined), [recording, points]);
+  if (!source || !recording) return <p className="meta" role="status">{rt("summary.loading")}</p>;
+  return <Summary source={source} uploadState={{ saved: recording.upload.saved, pending: piecesLeft(recording), signedIn: isSignedIn() }} />;
+}

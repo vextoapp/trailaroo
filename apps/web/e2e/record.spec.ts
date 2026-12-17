@@ -120,10 +120,16 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
 
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Finish" }).click();
-  await expect(page.getByRole("heading", { name: "Recording finished" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
+  // The summary: about 300 m (the jump across the time away isn't counted), and the one gap listed.
+  const shown = Number.parseFloat(await page.locator(".big-stats .stat", { hasText: "Distance" }).locator(".value").innerText());
+  expect(shown).toBeGreaterThan(285);
+  expect(shown).toBeLessThan(315);
+  await expect(page.getByRole("heading", { name: "Gaps" })).toBeVisible();
+  await expect(page.getByText("Gap 1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Gap 2", { exact: true })).toHaveCount(0);
 
-  // The summary screen is Task 12; until then the same facts come from the phone's database.
-  // The summary assertions (distance within 5% of 300 m, one gap listed) move to Task 12's spec.
+  // The same facts, from the phone's database.
   const db = await phoneDb(page);
   expect(db.recordings).toHaveLength(1);
   expect(db.recordings[0]?.state).toBe("finished");
@@ -205,7 +211,7 @@ test("the record screen passes axe in every state", async ({ page, context }) =>
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(await serious(page)).toEqual([]);
   await page.getByRole("dialog").getByRole("button", { name: "Finish" }).click();
-  // The summary screen is Task 12: its axe check joins this one there. This is the post-finish state that exists today.
-  await expect(page.getByRole("heading", { name: "Recording finished" })).toBeVisible();
+  // The summary after Finish (record-upload.spec.ts checks it signed in and out too).
+  await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
   expect(await serious(page)).toEqual([]);
 });

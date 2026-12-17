@@ -183,6 +183,12 @@ describe("splits and pace", () => {
     const out = splits([pt(0, T0, 0, { ele: 600 }), pt(1, T0 + 2_500_000, 2500, { ele: 850 })], []);
     expect(out.map((s) => s.gainM)).toEqual([100, 100, 50]);
   });
+  it("gives each split its descent and distance, the last one partial", () => {
+    const out = splits([pt(0, T0, 0, { ele: 850 }), pt(1, T0 + 2_500_000, 2500, { ele: 600 })], []);
+    expect(out.map((s) => s.lossM)).toEqual([100, 100, 50]);
+    expect(out.map((s) => Math.round(s.distM))).toEqual([1000, 1000, 500]);
+    expect(out.map((s) => s.gainM)).toEqual([0, 0, 0]);
+  });
   it("leaves a pair across a pause out of the pace", () => {
     const ps = [pt(0, T0, 0), pt(1, T0 + 22_000, 30), pt(2, T0 + 52_000, 60)];
     expect(recentPaceSPerKm(ps, T0 + 60_000)).toBeCloseTo((52 / 60) * 1000, 0);

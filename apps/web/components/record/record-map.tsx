@@ -1,5 +1,5 @@
 "use client";
-import { ACTIVE_REGION, type Position } from "@trailaroo/core/client";
+import { ACTIVE_REGION, bbox, type Position } from "@trailaroo/core/client";
 import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import type { Fix, Gap, Point, Span } from "@trailaroo/core/recording";
@@ -35,7 +35,8 @@ const FOLLOW_ZOOM = 15;
 const SMALL_STEP_PX = 40;
 const lonLat = (p?: Point): Position | undefined => (p ? [p.lon, p.lat] : undefined);
 
-type Props = { trail?: FollowTrail; points: Point[]; pauses: Span[]; gaps: Gap[]; here?: Fix; followMe: boolean; onUserMove?: () => void };
+/** `fit` frames the whole track when the map opens (a finished hike); `label` names the map for screen readers. */
+type Props = { trail?: FollowTrail; points: Point[]; pauses: Span[]; gaps: Gap[]; here?: Fix; followMe: boolean; onUserMove?: () => void; fit?: boolean; label?: string };
 
 /** The recorded track: the costly part, rebuilt at most every 2 s. */
 const trackSources = (p: Props) => ({
@@ -94,11 +95,13 @@ export default function RecordMap(props: Props) {
     const first = latest.current;
     const start = first.here ? ([first.here.lon, first.here.lat] as Position) : (lonLat(first.points.at(-1)) ?? first.trail?.start);
     const [w, s, e, n] = ACTIVE_REGION.bbox;
+    const whole = first.fit && first.points.length > 1 ? bbox([first.points.map((p): Position => [p.lon, p.lat])]) : undefined;
     const map = new maplibregl.Map({
       container: node,
       style: buildStyle(first),
       center: start ?? [(w + e) / 2, (s + n) / 2],
       zoom: start ? FOLLOW_ZOOM : 9,
+      ...(whole && { bounds: whole, fitBoundsOptions: { padding: 40, maxZoom: FOLLOW_ZOOM + 1 } }),
       maxBounds: REGION_LIMIT,
       minZoom: 8,
       maxZoom: 17,
@@ -171,7 +174,7 @@ export default function RecordMap(props: Props) {
 
   return (
     <>
-      <section ref={el} className="map-canvas" aria-label={rt("record.map.label")} tabIndex={-1} />
+      <section ref={el} className="map-canvas" aria-label={props.label ?? rt("record.map.label")} tabIndex={-1} />
       {!ready && <p className="map-status" role="status">{rt(offline ? "map.offline" : "map.loading")}</p>}
     </>
   );

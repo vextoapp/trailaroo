@@ -7,13 +7,14 @@ const gradeOf = (pct: number | undefined) => (pct === undefined ? "" : t("profil
 export const SCRUB_EVENT = "trail:scrub";
 
 type Grade = { fromM: number; toM: number; gradePct: number };
+const NO_GRADES: Grade[] = [];
 
 /**
  * The elevation profile, its area coloured by steepness band (grades come from the server). Drag (or
  * use the arrow keys) along it and a dot follows the route on the map (TrailMap listens for
- * SCRUB_EVENT). The table below is the text version.
+ * SCRUB_EVENT). The table below is the text version. Without `grades` (a recorded hike) it's one colour, with no grade column.
  */
-export function ElevationProfile({ profile, lengthM, lines, grades, maxGradePct }: { profile: number[]; lengthM: number; lines: Position[][]; grades: Grade[]; maxGradePct: number }) {
+export function ElevationProfile({ profile, lengthM, lines, grades = NO_GRADES, maxGradePct }: { profile: number[]; lengthM: number; lines: Position[][]; grades?: Grade[]; maxGradePct?: number }) {
   const [at, setAt] = useState(0);
   const lo = Math.min(...profile), hi = Math.max(...profile), span = Math.max(hi - lo, 20);
   const { line, bands } = useMemo(() => {
@@ -58,20 +59,20 @@ export function ElevationProfile({ profile, lengthM, lines, grades, maxGradePct 
       />
       <div className="elev-axis num">
         <span aria-hidden="true">{formatClimb(lo)}–{formatClimb(hi)}</span>
-        <span>{t("profile.maxGrade", { grade: maxGradePct })}</span>
+        {maxGradePct !== undefined && <span>{t("profile.maxGrade", { grade: maxGradePct })}</span>}
         <span aria-hidden="true">{formatDistance(lengthM)}</span>
       </div>
       <span className="scrub-readout num" aria-hidden="true">{at > 0 ? readout : t("profile.hint")}</span>
       <details className="text-version">
         <summary>{t("profile.table")}</summary>
         <table>
-          <thead><tr><th scope="col">{t("profile.distance")}</th><th scope="col">{t("profile.height")}</th><th scope="col">{t("profile.grade")}</th></tr></thead>
+          <thead><tr><th scope="col">{t("profile.distance")}</th><th scope="col">{t("profile.height")}</th>{grades.length > 0 && <th scope="col">{t("profile.grade")}</th>}</tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r}>
                 <td className="num">{formatDistance(r * lengthM)}</td>
                 <td className="num">{formatClimb(heightAt(r))}</td>
-                <td className="num">{gradeOf(gradeAt(r * lengthM))}</td>
+                {grades.length > 0 && <td className="num">{gradeOf(gradeAt(r * lengthM))}</td>}
               </tr>
             ))}
           </tbody>

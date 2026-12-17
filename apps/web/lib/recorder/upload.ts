@@ -250,6 +250,23 @@ export function createUploader(d: {
         await setUpload(fresh, { saved: false, finishQueued: false, edits: (fresh.upload.edits ?? 0) + 1 });
         await step(r.id);
       }),
+    /**
+     * Before the phone's copy is deleted: nothing more goes up for it, and the account's copy is deleted. The DELETE
+     * waits in the outbox like any write, through a sign-out too. Nothing is queued for a hike that never reached an account.
+     */
+    removed: (id: string) =>
+      serial(async () => {
+        const r = await db.recordings.get(id);
+        if (r) await setUpload(r, { gone: true });
+        for (const e of await outbox.entries()) if (writeOf(e, id)) await drop(e.key);
+        waiting.delete(id);
+        if (r && r.owner === undefined) return;
+        try {
+          await outbox.enqueue({ method: "DELETE", path: activityPath(id), key: keyFor(`${id}:delete`) });
+        } catch (e) {
+          if ((e as { name?: string } | null)?.name !== "ConstraintError") throw e; // already queued
+        }
+      }),
     /** Queued outbox writes for this recording (its create, a chunk, its finish). */
     pending: async (id: string): Promise<number> => {
       await settled();
@@ -266,6 +283,13 @@ export function createUploader(d: {
   };
 }
 export type Uploader = ReturnType<typeof createUploader>;
+
+/**
+ * How many requests are still to go up before a finished recording is saved: its create, the points not yet sent (in
+ * requests of up to 600), and the finish. What the summary's "Uploading N pieces" counts.
+ */
+export const piecesLeft = (r: Recording): number =>
+  r.upload.saved ? 0 : (r.upload.created ? 0 : 1) + Math.ceil(Math.max(0, r.nextSeq - r.upload.sentSeq) / MAX_CHUNK_POINTS) + 1;
 
 const meSchema = z.object({ id: z.string().check(z.minLength(1)) });
 /** After an answer that wasn't an account (offline, a server error), wait this long before asking again. */

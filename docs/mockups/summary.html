@@ -10,6 +10,7 @@
 <style>
   /* Mock-up switches: how the hike is saved, and where climb and descent came from. */
   body:not([data-save="saved"]) .save-saved, body:not([data-save="uploading"]) .save-uploading, body:not([data-save="signedout"]) .save-signedout { display: none; }
+  body[data-save="saved"] .unsaved { display: none; }
   body:not([data-ele="gps"]) .ele-gps, body[data-ele="gps"] .ele-terrain { display: none; }
 
   .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); border: 1.5px dashed var(--border); border-radius: var(--radius-m); font-size: var(--step--1); }
@@ -197,9 +198,16 @@
 
     <section aria-labelledby="out-h">
       <h2 id="out-h">Keep a copy</h2>
-      <div class="downloads">
+      <div class="downloads save-saved">
         <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download GPX</button>
         <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download FIT</button>
+      </div>
+      <div class="unsaved">
+        <div class="downloads">
+          <button type="button" class="btn" disabled aria-describedby="dl-why"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download GPX</button>
+          <button type="button" class="btn" disabled aria-describedby="dl-why"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download FIT</button>
+        </div>
+        <p class="meta" id="dl-why">Available once it's saved</p>
       </div>
       <p class="meta">GPX works in almost every app. FIT is for Garmin and similar watches.</p>
       <div class="actions" style="margin-top: var(--space-4)"><button type="button" class="btn btn-danger" data-open-sheet="del-sheet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg>Delete this hike</button></div>

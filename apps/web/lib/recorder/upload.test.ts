@@ -5,7 +5,7 @@ import type { LocationSource } from "../location";
 import type { OutboxEntry, OutboxEvent, WriteMethod } from "../outbox";
 import { openRecorderDb, type Recording } from "./db";
 import { createRecorder } from "./recorder";
-import { CHUNK_MS, CHUNK_POINTS, createUploader, forgetAccount, signedInAccount } from "./upload";
+import { CHUNK_MS, CHUNK_POINTS, createUploader, forgetAccount, piecesLeft, signedInAccount } from "./upload";
 
 vi.mock("../lighthouse", () => ({ identifyMember: async () => {} }));
 
@@ -437,6 +437,59 @@ describe("uploader", () => {
     expect(box.sent.at(-1)?.body).toMatchObject({ name: "Booroomba Rocks" });
     expect(box.sent.at(-1)?.key).not.toBe(box.sent.at(-2)?.key);
     expect((await stored(r.id)).upload.saved).toBe(true);
+  });
+
+  it("counts the pieces still to go up: the create, the points in requests of up to 600, and the finish", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    box.online = false;
+    const r = await rec.start(START);
+    await walk(r.id, 700);
+    await rec.finish();
+    await up.pending(r.id);
+    expect(piecesLeft(await stored(r.id))).toBe(4); // create, 600 + 100 points, finish
+    box.online = true;
+    await box.flush();
+    await up.pending(r.id);
+    expect(piecesLeft(await stored(r.id))).toBe(0);
+  });
+
+  it("deleting a hike stops its uploads and queues the account's delete, which sign-out keeps", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 30);
+    box.online = false;
+    await walk(r.id, 30);
+    await rec.finish();
+    await up.pending(r.id);
+    await up.removed(r.id);
+    expect((await stored(r.id)).upload.gone).toBe(true);
+    const left = await box.entries();
+    expect(kinds(left)).toEqual(["DELETE"]); // the waiting chunk and finish are gone
+    expect(left[0]?.path).toBe(`/v1/activities/${r.id}`);
+    await rec.discard(r.id);
+    await up.resume();
+    expect(kinds(await box.entries())).toEqual(["DELETE"]); // nothing is queued again
+    box.signInNeeded();
+    await up.pending(r.id);
+    expect(kinds(await box.entries())).toEqual(["DELETE"]); // a sign-out keeps it, so it goes once signed in again
+    box.online = true;
+    await box.flush();
+    expect(kinds(box.sent).at(-1)).toBe("DELETE");
+  });
+
+  it("deleting a hike that never reached the account queues nothing", async () => {
+    const { rec, box, walk, up } = setup(null);
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    await rec.finish();
+    await up.removed(r.id);
+    expect(box.enqueued).toEqual([]);
+  });
+
+  it("deletes a hike that's only in the account", async () => {
+    const { box, up } = setup();
+    await up.removed("0190a1b2-0000-7000-8000-000000000001");
+    expect(box.sent.map((e) => `${e.method} ${e.path}`)).toEqual(["DELETE /v1/activities/0190a1b2-0000-7000-8000-000000000001"]);
   });
 });
 

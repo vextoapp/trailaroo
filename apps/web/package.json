@@ -41,6 +41,7 @@
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
     "fake-indexeddb": "6.2.8",
+    "fit-file-parser": "6.2.12",
     "serwist": "9.6.0",
     "sharp": "0.35.5",
     "tailwindcss": "4.3.5",

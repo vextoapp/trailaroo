@@ -551,6 +551,7 @@ export type Recorder = ReturnType<typeof createRecorder>;
 
 let shared: Recorder | undefined;
 let sharedUploader: Uploader | undefined;
+let sharedDb: RecorderDb | undefined;
 /**
  * The app's one recorder (the first call picks its GPS source: dev builds pass a replay one). Resumes an unfinished
  * recording, marks the time the page is hidden as a gap, and uploads recordings through the app's outbox.
@@ -558,6 +559,7 @@ let sharedUploader: Uploader | undefined;
 export function recorder(source: LocationSource = browserLocation): Recorder {
   if (!shared) {
     const db = openRecorderDb();
+    sharedDb = db;
     const r = createRecorder({ db, source });
     shared = r;
     const box = outbox();
@@ -584,4 +586,10 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
 export function uploader(): Uploader {
   recorder();
   return sharedUploader as Uploader;
+}
+
+/** The phone's recordings database the app's recorder uses (the summary and the logbook read it). */
+export function recorderDb(): RecorderDb {
+  recorder();
+  return sharedDb as RecorderDb;
 }
