@@ -1,0 +1,58 @@
+// The basemap shared by every MapLibre map: our own Protomaps and Mapterhorn extracts (never a public tile server),
+// the theme's colours, and the pmtiles protocol. Client-only; loaded with a map's lazy chunk.
+import { layers, namedFlavor } from "@protomaps/basemaps";
+import { ACTIVE_REGION, t } from "@trailaroo/core/client";
+import maplibregl, { type LayerSpecification, type StyleSpecification } from "maplibre-gl";
+import { Protocol } from "pmtiles";
+import { TILES_URL } from "@/lib/tiles";
+
+// Basemap (Protomaps) and terrain (Mapterhorn) extracts for the region, on R2 behind the Cloudflare CDN
+// (infra/pipelines/tiles.ts). Label fonts and icons are served by this app (public/map).
+const BASEMAP = `${TILES_URL}/${ACTIVE_REGION.id}/basemap.pmtiles`;
+const TERRAIN = `${TILES_URL}/${ACTIVE_REGION.id}/terrain.pmtiles`;
+const [rw, rs, re, rn] = ACTIVE_REGION.bbox;
+export const REGION_LIMIT: [number, number, number, number] = [rw - 0.5, rs - 0.5, re + 0.5, rn + 0.5];
+const absolute = (url: string) => new URL(url, location.origin).href;
+
+let protocolAdded = false;
+export function ensureProtocol() {
+  if (protocolAdded) return;
+  maplibregl.addProtocol("pmtiles", new Protocol().tile);
+  protocolAdded = true;
+}
+
+export const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+export const themeNow = (): "dark" | "light" => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+
+/**
+ * The basemap and terrain sources, the non-symbol layers plus hillshade (`below`), and the label layers (`labels`).
+ * The record map puts its own layers between the two, so labels stay on top; trail-map draws labels first, with its layers over them.
+ */
+export function basemapStyle(): Pick<StyleSpecification, "version" | "glyphs" | "sprite" | "sources"> & { below: LayerSpecification[]; labels: LayerSpecification[] } {
+  const theme = themeNow();
+  // Protomaps' light and dark flavours, with land and water from the Golden hour tokens.
+  const flavor = { ...namedFlavor(theme), earth: cssVar("--map-land"), water: cssVar("--map-water") };
+  return {
+    version: 8,
+    glyphs: `${location.origin}/map/fonts/{fontstack}/{range}.pbf`, // not new URL(): it would escape the braces
+    sprite: absolute(`/map/sprites/${theme}`),
+    sources: {
+      basemap: {
+        type: "vector",
+        url: `pmtiles://${absolute(BASEMAP)}`,
+        attribution: t("credit.map", { protomaps: '<a href="https://protomaps.com">Protomaps</a>', osm: '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }),
+      },
+      terrain: {
+        type: "raster-dem",
+        url: `pmtiles://${absolute(TERRAIN)}`,
+        encoding: "terrarium",
+        attribution: '<a href="https://mapterhorn.com/attribution">Mapterhorn</a>',
+      },
+    },
+    below: [
+      ...layers("basemap", flavor).filter((l) => l.type !== "symbol"),
+      { id: "hillshade", type: "hillshade", source: "terrain", paint: { "hillshade-exaggeration": 0.35, "hillshade-shadow-color": cssVar("--map-hillshade") } },
+    ],
+    labels: layers("basemap", flavor, { lang: "en", labelsOnly: true }),
+  };
+}

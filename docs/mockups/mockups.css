@@ -43,6 +43,11 @@ p { margin: 0; }
 .nav li a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 60px; color: var(--text-muted); text-decoration: none; font-size: 0.75rem; font-weight: 600; }
 .nav li a[aria-current="page"] { color: var(--text); }
 .nav li a[aria-current="page"] .icon { color: var(--accent); }
+/* Shown on the Record item while a recording is running (body[data-recording]); the word, not just the dot, carries it. */
+.nav .rec-live { display: none; align-items: center; gap: 6px; color: var(--danger); }
+.nav .rec-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+body[data-recording] .nav .rec-live { display: inline-flex; }
+body[data-recording] .nav .nav-record .lbl { display: none; }
 .nav .nav-record .icon { width: 48px; height: 48px; padding: 10px; margin-top: -18px; border-radius: 50%; background: var(--route); color: var(--bg) !important; box-shadow: 0 0 0 4px var(--surface); }
 
 @media (min-width: 1024px) {
@@ -84,7 +89,9 @@ p { margin: 0; }
 .chips { display: flex; gap: var(--space-2); overflow-x: auto; padding: 2px 2px var(--space-1); scrollbar-width: none; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
 .chip { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); padding: 0 var(--space-4); border-radius: 999px; border: 1.5px solid var(--border); background: transparent; color: var(--text); font-size: var(--step--1); font-weight: 650; cursor: pointer; white-space: nowrap; }
-.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.chip[aria-pressed="true"], .chip[aria-checked="true"], .chip:has(> input:checked) { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+/* A chip that wraps a native radio (a label): the hidden input takes focus, the chip shows it. */
+.chip:has(> input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .chip:disabled { border: 1.5px dashed var(--border); background: transparent; color: var(--text-muted); cursor: not-allowed; }
 .chip .count { font-variant-numeric: tabular-nums; opacity: 0.85; }
 
@@ -189,7 +196,7 @@ button.row { width: 100%; border: 0; background: none; text-align: left; cursor:
 .notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--surface); border-left: 6px solid var(--severity, var(--border)); }
 .notice > .icon { color: var(--severity, var(--text-muted)); margin-top: 1px; }
 .notice .src { grid-column: 2; color: var(--text-muted); font-size: var(--step--1); }
-.notice h3 { font-size: var(--step-0); }
+.notice h2, .notice h3 { font-size: var(--step-0); }
 .notice[data-severity="danger"] { --severity: var(--danger); }
 .notice[data-severity="warning"] { --severity: var(--warn); }
 .notice[data-severity="ok"] { --severity: var(--ok); }

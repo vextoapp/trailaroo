@@ -238,6 +238,8 @@
   "card.ratingLabel": "Rated {avg} out of 5 from {count} reviews",
   "card.ratingLabelOne": "Rated {avg} out of 5 from 1 review",
   "nav.saved": "Saved",
+  "nav.record": "Record",
+  "nav.recording": "Recording",
   "save.save": "Save {name}",
   "save.saved": "Saved: {name}. Change lists",
   "save.label": "Save",

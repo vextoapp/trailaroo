@@ -1,4 +1,5 @@
 import { ACTIVE_REGION, HOME_AREA, LOCATION_KEY, type Position, t } from "@trailaroo/core/client";
+import type { Fix } from "@trailaroo/core/recording";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as z from "zod/mini";
 import { coord, readStored, writeStored } from "./device-store";
@@ -11,6 +12,8 @@ export type BBox = [west: number, south: number, east: number, north: number];
  */
 export interface LocationSource {
   current(): Promise<Position>;
+  /** Live fixes until the returned function is called. Raw (no rounding); the recorder filters them. */
+  watch(onFix: (fix: Fix) => void, onError: (e: LocationError) => void): () => void;
 }
 
 export class LocationError extends Error {
@@ -22,16 +25,50 @@ export class LocationError extends Error {
 /** About 100 m: enough to sort trails, and all that's kept. */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
+/** Browsers give null or NaN (heading when standing still) for what they don't know; a Fix only has null. */
+const finiteOrNull = (n: number | null) => (n !== null && Number.isFinite(n) ? n : null);
+
+function reasonOf(e: GeolocationPositionError): LocationError["reason"] {
+  if (e.code === e.PERMISSION_DENIED) return "denied";
+  if (e.code === e.TIMEOUT) return "timeout";
+  return "unavailable";
+}
+
 export const browserLocation: LocationSource = {
   current: () =>
     new Promise((resolve, reject) => {
       if (!("geolocation" in navigator)) return reject(new LocationError("unavailable"));
       navigator.geolocation.getCurrentPosition(
         (p) => resolve([round3(p.coords.longitude), round3(p.coords.latitude)]),
-        (e) => reject(new LocationError(e.code === e.PERMISSION_DENIED ? "denied" : e.code === e.TIMEOUT ? "timeout" : "unavailable")),
+        (e) => reject(new LocationError(reasonOf(e))),
         { enableHighAccuracy: false, timeout: 10_000, maximumAge: 60_000 },
       );
     }),
+  watch(onFix, onError) {
+    if (!("geolocation" in navigator)) {
+      onError(new LocationError("unavailable"));
+      return () => {};
+    }
+    const id = navigator.geolocation.watchPosition(
+      (p) =>
+        // t is when the browser handed the fix over, not p.timestamp, so a stale cached fix can't be filed in the past.
+        onFix({
+          t: Date.now(),
+          lon: p.coords.longitude,
+          lat: p.coords.latitude,
+          ele: finiteOrNull(p.coords.altitude),
+          accuracy: p.coords.accuracy,
+          speed: finiteOrNull(p.coords.speed),
+          heading: finiteOrNull(p.coords.heading),
+        }),
+      (e) => {
+        // GPS can be slow under trees: a timeout isn't a failure, the watch keeps waiting.
+        if (e.code !== e.TIMEOUT) onError(new LocationError(reasonOf(e)));
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 30_000 },
+    );
+    return () => navigator.geolocation.clearWatch(id);
+  },
 };
 
 export const inRegion = ([lon, lat]: Position): boolean => {

@@ -1,0 +1,45 @@
+// The recorder's database on the phone. Its own IndexedDB database ("trailaroo-rec"), not a new version of the
+// outbox's "trailaroo": two Dexie instances declaring different versions of one database block each other.
+// Load only from lazy chunks: Dexie stays out of first-load JS.
+import type { FollowTrail } from "@trailaroo/core/navigation";
+import type { Activity, Gap, Point, Span } from "@trailaroo/core/recording";
+import Dexie, { type DexieOptions, type EntityTable, type Table } from "dexie";
+
+export type RecordingState = "recording" | "paused" | "finished";
+export type Recording = {
+  id: string;
+  activity: Activity;
+  trail?: FollowTrail;
+  state: RecordingState;
+  startedAt: number;
+  endedAt?: number;
+  /** Manual pauses. While paused, the last one is open (its `to` is when it began). */
+  pauses: Span[];
+  autoPauses: Span[];
+  gaps: Gap[];
+  /** Time of the last stored point. */
+  lastFixAt?: number;
+  /** The seq the next stored point gets. */
+  nextSeq: number;
+  hiddenSince?: number;
+  batterySaver: boolean;
+  autoPauseOn: boolean;
+  offRouteOn: boolean;
+  name?: string;
+  note?: string;
+  upload: { created: boolean; sentSeq: number; finishQueued: boolean; saved: boolean }; // used from Task 10
+};
+export type StoredPoint = Point & { recordingId: string };
+export type Waypoint = { id: string; recordingId: string; t: number; lon: number; lat: number; name?: string };
+
+export type RecorderDb = Dexie & {
+  recordings: EntityTable<Recording, "id">;
+  points: Table<StoredPoint, [string, number]>;
+  waypoints: EntityTable<Waypoint, "id">;
+};
+
+export function openRecorderDb(o: { dexie?: DexieOptions; name?: string } = {}): RecorderDb {
+  const db = new Dexie(o.name ?? "trailaroo-rec", o.dexie) as RecorderDb;
+  db.version(1).stores({ recordings: "id, state", points: "[recordingId+seq], recordingId", waypoints: "id, recordingId" });
+  return db;
+}

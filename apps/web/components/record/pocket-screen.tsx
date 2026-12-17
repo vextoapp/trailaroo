@@ -1,0 +1,40 @@
+"use client";
+import { rt } from "@trailaroo/core/record-i18n";
+import { useEffect, useRef } from "react";
+import type { LiveSnapshot } from "@/lib/recorder/recorder";
+
+/** The one line to show on the black screen when the track isn't being kept (the alerts behind the modal can't be seen). */
+export function pocketAlert(s: Pick<LiveSnapshot, "gpsError" | "storageFull" | "writeFailed">): string | undefined {
+  if (s.storageFull) return rt("record.pocket.alert.storageFull");
+  if (s.writeFailed) return rt("record.pocket.alert.writeFailed");
+  if (s.gpsError === "denied") return rt("record.pocket.alert.denied");
+  if (s.gpsError) return rt("record.pocket.alert.gps");
+  return undefined;
+}
+
+/**
+ * A black screen with big numbers, to save an OLED phone's battery while it records in a pocket or on a pack strap
+ * (docs/mockups/record.html, "Pocket"). A modal <dialog>: the page behind can't be reached, Escape and the button close it.
+ */
+export function PocketScreen({ time, distance, alert, onClose }: { time: string; distance: string; alert?: string; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    // No close() on the way out: removing the dialog takes it out of the top layer, and a late "close" event would shut it again.
+  }, []);
+  return (
+    <dialog ref={ref} className="pocket" aria-label={rt("record.pocket.label")} onClose={onClose}>
+      {alert && <p className="alert" role="alert">{alert}</p>}
+      <div>
+        <p className="value">{time}</p>
+        <p className="label">{rt("record.stat.time")}</p>
+      </div>
+      <div>
+        <p className="value">{distance}</p>
+        <p className="label">{rt("record.stat.distance")}</p>
+      </div>
+      <button type="button" className="unlock" onClick={onClose}>{rt("record.pocket.unlock")}</button>
+    </dialog>
+  );
+}

@@ -23,6 +23,10 @@
     "./weather-cache": "./src/weather-cache.ts",
     "./conditions": "./src/conditions.ts",
     "./flyover": "./src/flyover.ts",
+    "./recording": "./src/recording.ts",
+    "./recording-schemas": "./src/recording-schemas.ts",
+    "./record-i18n": "./src/record-i18n.ts",
+    "./navigation": "./src/navigation.ts",
     "./data/places.json": "./data/places.json"
   },
   "scripts": {
