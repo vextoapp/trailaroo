@@ -6,10 +6,9 @@ import { presetFor, trackStats } from "@trailaroo/core/recording";
 import { liveQuery } from "dexie";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { outbox } from "@/lib/outbox";
 import type { Recording } from "@/lib/recorder/db";
 import { dayText, durationText } from "@/lib/recorder/format";
-import { deletesWaiting, inLogbook, type LocalEntry, type LogEntry, logbookAccount, mergeLogbook, needsLocalRow } from "@/lib/recorder/hike";
+import { inLogbook, type LocalEntry, type LogEntry, logbookAccount, mergeLogbook, needsLocalRow } from "@/lib/recorder/hike";
 import { recorderDb } from "@/lib/recorder/recorder";
 import { isSignedIn } from "@/lib/signed-in";
 
@@ -47,7 +46,8 @@ export function Logbook() {
       const ids = new Set(server.map((a) => a.id));
       const mine = local.filter((r) => inLogbook(r, me) && needsLocalRow(r, ids));
       const entries = await Promise.all(mine.map(entry));
-      if (live) setRows(mergeLogbook(server, entries));
+      const deleted = new Set(local.filter((r) => r.upload.deleted).map((r) => r.id));
+      if (live) setRows(mergeLogbook(server, entries, deleted));
     };
     void (async () => {
       me = await logbookAccount();
@@ -55,8 +55,7 @@ export function Logbook() {
         try {
           const res = await fetch("/v1/me/activities", { cache: "no-store" });
           if (!res.ok) throw new Error(String(res.status));
-          const gone = deletesWaiting(await outbox().entries());
-          server = listSchema.parse(await res.json()).filter((a) => !gone.has(a.id));
+          server = listSchema.parse(await res.json());
         } catch (e) {
           console.error("logbook:", e);
           if (live) setFailed(true);

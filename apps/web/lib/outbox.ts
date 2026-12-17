@@ -167,11 +167,11 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
 }
 export type Outbox = ReturnType<typeof createOutbox>;
 
-/** A recording's upload (its create, a chunk, its finish): never sent under a session other than the one it was queued for. */
-export const isRecordingWrite = (e: OutboxEntry) => e.path.startsWith("/v1/activities") && e.method !== "DELETE";
+/** A recording's write (its create, a chunk, its finish, its delete): never sent under a session other than the one it was queued for. */
+export const isRecordingWrite = (e: OutboxEntry) => e.path.startsWith("/v1/activities");
 /**
- * Drops waiting recording uploads, on sign-out or when the session ends. The phone keeps every point; the uploader
- * queues them again once the recording's own account is signed in.
+ * Drops waiting recording writes, on sign-out or when the session ends. The phone keeps every point (and a deleted
+ * hike's tombstone); the uploader queues them again once the recording's own account is signed in.
  */
 export async function dropRecordingWrites(box: { entries: () => Promise<OutboxEntry[]>; discard: (key: string) => Promise<void> }): Promise<void> {
   for (const e of await box.entries()) if (isRecordingWrite(e)) await box.discard(e.key);

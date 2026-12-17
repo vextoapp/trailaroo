@@ -63,7 +63,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   const [pocket, setPocket] = useState(false);
   const [follow, setFollow] = useState(true);
   const [note, setNote] = useState<{ text: string; n: number }>();
-  const [dismissed] = useState(() => leftSummary);
+  const [dismissed, setDismissed] = useState(() => leftSummary);
   const [keepOpenSeen] = useState(() => readStored(KEEP_OPEN_SEEN_KEY, seenSchema) === true);
   const awake = useSyncExternalStore(subscribeAwake, awakeHeld, () => false);
   const [failed, setFailed] = useState<"finish" | "command">();
@@ -295,7 +295,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
     );
   }
   // Finished: the summary is part of this screen, so finishing offline still shows it.
-  if (r.state === "finished") return <LocalSummary id={r.id} />;
+  if (r.state === "finished") return <LocalSummary id={r.id} onRecordAnother={() => setDismissed(r.id)} />;
   const statsAt = snap.statsAt;
   const numbers = liveNumbers(r, snap.stats, statsAt, snap.autoPaused, now);
 

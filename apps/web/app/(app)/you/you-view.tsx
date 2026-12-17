@@ -60,7 +60,6 @@ export function YouView() {
     // Recording uploads still waiting must not go out under the next person to sign in here; the phone keeps them.
     // Loaded now, so Dexie stays out of this page's first load.
     await import("@/lib/outbox").then((m) => m.dropRecordingWrites(m.outbox())).catch(() => {});
-    await import("@/lib/recorder/hike").then((m) => m.forgetLogbookAccount()).catch(() => {});
     await authClient.signOut();
     markSignedIn(false);
     // A fresh page drops everything kept in memory for this member: Lighthouse's identity and the saved-trail cache.

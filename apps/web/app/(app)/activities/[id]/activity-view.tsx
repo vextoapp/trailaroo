@@ -16,6 +16,7 @@ export function ActivityView({ id }: { id: string }) {
     void (async () => {
       const [r, me] = await Promise.all([recorderDb().recordings.get(id).catch(() => undefined), logbookAccount()]);
       if (r && inLogbook(r, me)) return live && setState({ kind: "local" });
+      if (r?.upload.deleted) return live && setState({ kind: "missing" }); // deleted here; the account may not know yet
       let res: Response;
       try {
         res = await fetch(`/v1/activities/${encodeURIComponent(id)}`, { cache: "no-store" });

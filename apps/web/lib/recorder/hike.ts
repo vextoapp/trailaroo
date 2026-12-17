@@ -3,9 +3,8 @@
 import type { ApiActivity, ApiActivityDetail } from "@trailaroo/core/api";
 import { type Activity, type Gap, type Point, type Span, trackStats } from "@trailaroo/core/recording";
 import * as z from "zod/mini";
-import { clearStored, readStored, writeStored } from "../device-store";
-import type { OutboxEntry } from "../outbox";
-import { isSignedIn } from "../signed-in";
+import { readStored, writeStored } from "../device-store";
+import { isSignedIn, LOGBOOK_ACCOUNT_KEY } from "../signed-in";
 import type { Recording } from "./db";
 import { signedInAccount } from "./upload";
 
@@ -88,10 +87,14 @@ export const inLogbook = (r: Recording, me: string | undefined): boolean => r.st
 /** Whether a recording needs its own row from the phone: not saved yet (its latest changes are only here), or missing from the account's list. */
 export const needsLocalRow = (r: Recording, serverIds: ReadonlySet<string>): boolean => !r.upload.saved || !serverIds.has(r.id);
 
-/** The account's hikes and the phone's, one row each (the phone's copy wins while it has changes not saved yet), newest first. */
-export function mergeLogbook(server: ApiActivity[], local: LocalEntry[]): LogEntry[] {
+/**
+ * The account's hikes and the phone's, one row each (the phone's copy wins while it has changes not saved yet), newest
+ * first. `deleted` are hikes deleted here whose DELETE hasn't reached the account yet: the account's list still has them.
+ */
+export function mergeLogbook(server: ApiActivity[], local: LocalEntry[], deleted: ReadonlySet<string> = new Set()): LogEntry[] {
   const rows = new Map<string, LogEntry>();
   for (const a of server) {
+    if (deleted.has(a.id)) continue;
     rows.set(a.id, { id: a.id, activity: a.activity, name: a.name, trailName: a.trail?.name ?? null, startedAt: a.startedAt, distanceM: (a.distanceM ?? 0) + (a.estimatedM ?? 0), movingS: a.movingS ?? 0, onPhone: false });
   }
   for (const { recording: r, distanceM, movingS } of local) {
@@ -101,21 +104,16 @@ export function mergeLogbook(server: ApiActivity[], local: LocalEntry[]): LogEnt
   return [...rows.values()].sort((a, b) => b.startedAt - a.startedAt || (a.id < b.id ? 1 : -1));
 }
 
-/** Hikes with a delete still waiting in the outbox: the account's list may not know yet, so they're left out. */
-export const deletesWaiting = (entries: OutboxEntry[]): Set<string> =>
-  new Set(entries.flatMap((e) => (e.method === "DELETE" && e.state === "queued" ? (/^\/v1\/activities\/([^/]+)$/.exec(e.path)?.slice(1) ?? []) : [])));
-
-const ACCOUNT_KEY = "ta-logbook-account";
 const accountSchema = z.string().check(z.minLength(1));
 /**
  * The signed-in account, for choosing which of the phone's hikes to show. Offline it can't be asked, so the last
- * account seen while signed in stands in (cleared on sign-out); signed out, there's none.
+ * account seen while signed in stands in (markSignedIn clears it whenever the session changes or ends, including a
+ * 401); signed out, there's none.
  */
 export async function logbookAccount(d: { signedIn?: () => boolean; ask?: () => Promise<string | undefined> } = {}): Promise<string | undefined> {
   const { signedIn = isSignedIn, ask = signedInAccount } = d;
   if (!signedIn()) return undefined;
   const id = await ask();
-  if (id) writeStored(ACCOUNT_KEY, id);
-  return id ?? (signedIn() ? readStored(ACCOUNT_KEY, accountSchema) : undefined);
+  if (id) writeStored(LOGBOOK_ACCOUNT_KEY, id);
+  return id ?? (signedIn() ? readStored(LOGBOOK_ACCOUNT_KEY, accountSchema) : undefined);
 }
-export const forgetLogbookAccount = () => clearStored(ACCOUNT_KEY);

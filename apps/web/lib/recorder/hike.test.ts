@@ -1,7 +1,7 @@
 import type { ApiActivity, ApiActivityDetail } from "@trailaroo/core/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Recording } from "./db";
-import { deletesWaiting, forgetLogbookAccount, inLogbook, localHike, logbookAccount, mergeLogbook, needsLocalRow, serverHike } from "./hike";
+import { inLogbook, localHike, logbookAccount, mergeLogbook, needsLocalRow, serverHike } from "./hike";
 
 vi.mock("../lighthouse", () => ({ identifyMember: async () => {} }));
 
@@ -48,16 +48,12 @@ describe("mergeLogbook", () => {
     expect(rows.find((r) => r.id === "both")).toMatchObject({ name: "From the account", onPhone: false, distanceM: 1200 });
     expect(rows[0]).toMatchObject({ onPhone: true, distanceM: 400, movingS: 300, name: null });
   });
+  it("leaves out hikes deleted here that the account still lists", () => {
+    expect(mergeLogbook([api("x", 1000), api("y", 2000)], [], new Set(["x"])).map((r) => r.id)).toEqual(["y"]);
+  });
   it("shows the phone's copy while its changes aren't saved", () => {
     const rows = mergeLogbook([api("x", 1000)], [{ recording: rec("x", { name: "Renamed" }), distanceM: 5, movingS: 6 }]);
     expect(rows).toEqual([expect.objectContaining({ id: "x", name: "Renamed", onPhone: true })]);
-  });
-});
-
-describe("deletesWaiting", () => {
-  it("finds hikes with a delete still queued", () => {
-    const e = (method: "DELETE" | "PATCH", path: string, state: "queued" | "failed" = "queued") => ({ key: path + method + state, method, path, createdAt: 0, attempts: 0, state });
-    expect([...deletesWaiting([e("DELETE", "/v1/activities/a"), e("PATCH", "/v1/activities/b"), e("DELETE", "/v1/activities/c", "failed"), e("DELETE", "/v1/lists/d")])]).toEqual(["a"]);
   });
 });
 
@@ -89,7 +85,7 @@ describe("logbookAccount", () => {
     expect(await logbookAccount({ signedIn: () => true, ask: async () => "me" })).toBe("me");
     expect(await logbookAccount({ signedIn: () => true, ask: async () => undefined })).toBe("me");
     expect(await logbookAccount({ signedIn: () => false, ask: async () => "me" })).toBeUndefined();
-    forgetLogbookAccount();
+    localStorage.removeItem("ta-logbook-account");
     expect(await logbookAccount({ signedIn: () => true, ask: async () => undefined })).toBeUndefined();
   });
 });

@@ -30,7 +30,7 @@ const WRONG_SESSION = ["wrong_account", "not_found"];
 
 type Box = Pick<Outbox, "enqueue" | "subscribe" | "discard" | "flush"> & { entries: () => Promise<OutboxEntry[]> };
 type UploadPatch = Partial<Pick<Recording, "upload" | "owner">>;
-type Write = { id: string; kind: "create" } | { id: string; kind: "points"; to: number } | { id: string; kind: "finish" };
+type Write = { id: string; kind: "create" } | { id: string; kind: "points"; to: number } | { id: string; kind: "finish" } | { id: string; kind: "delete" };
 
 const createPath = "/v1/activities";
 const activityPath = (id: string) => `/v1/activities/${id}`;
@@ -45,6 +45,7 @@ function writeOf(e: OutboxEntry, id: string): Write | undefined {
     return { id, kind: "points", to: last + 1 };
   }
   if (e.method === "PATCH" && e.path === activityPath(id)) return { id, kind: "finish" };
+  if (e.method === "DELETE" && e.path === activityPath(id)) return { id, kind: "delete" };
   return undefined;
 }
 
@@ -109,7 +110,7 @@ export function createUploader(d: {
   /** Queues whatever this recording needs next. `force` sends the points there are now, due or not. */
   async function step(id: string, force = false) {
     const r = await db.recordings.get(id);
-    if (!r || r.upload.saved || r.upload.gone) return;
+    if (!r || (!r.upload.deleted && (r.upload.saved || r.upload.gone))) return;
     const me = await account();
     if (!me) return; // signed out: everything stays on the phone until sign-in
     if (r.owner === undefined) {
@@ -130,6 +131,15 @@ export function createUploader(d: {
     // Left the outbox with no answer here (another tab's outbox sent it): forget it, and send again if need be.
     const inOutbox = new Set(all.map((e) => e.key));
     for (const [key, w] of writes) if (w.id === id && !inOutbox.has(key)) writes.delete(key);
+    if (r.upload.deleted) {
+      // A tombstone: only the account's DELETE is still to go, and only under its owner's session (checked above).
+      const queued = mine.find(({ e, w }) => w.kind === "delete" && e.state === "queued");
+      for (const { e } of mine) if (e !== queued?.e) await drop(e.key);
+      if (queued) writes.set(queued.e.key, queued.w);
+      // The key names the account, so an answer another session got for the same hike is never replayed for this one.
+      else await enqueue(keyFor(`${id}:delete:${me}`), { id, kind: "delete" }, { method: "DELETE", path: activityPath(id) });
+      return;
+    }
     if (mine.some(({ e, w }) => e.state === "failed" && isGone(w, e.error ?? ""))) return gone(r);
     // Expired or refused writes are replaced by sending again from the phone.
     const stale = mine.filter(({ e }) => e.state !== "queued");
@@ -180,9 +190,13 @@ export function createUploader(d: {
     waiting.delete(r.id);
   }
 
+  /** The account's copy is gone: so is the tombstone. */
+  const buried = (id: string) => db.recordings.delete(id);
+
   async function onSent(key: string, w: Write) {
     const r = await db.recordings.get(w.id);
     if (!r) return;
+    if (w.kind === "delete") return buried(w.id);
     if (w.kind === "create") await setUpload(r, { created: true });
     else if (w.kind === "points") {
       if (w.to > r.upload.sentSeq) await setUpload(r, { sentSeq: w.to });
@@ -194,6 +208,12 @@ export function createUploader(d: {
   async function onFailed(key: string, w: Write, error: string) {
     const r = await db.recordings.get(w.id);
     if (!r) return;
+    if (w.kind === "delete") {
+      // Not there (404) or already deleted (410) for its owner: done. For any other session, or any other answer, the
+      // tombstone stays and the DELETE is queued again when the owner is signed in.
+      if (["not_found", "deleted"].includes(error) && (await account()) === r.owner) return buried(r.id);
+      return drop(key);
+    }
     if (isGone(w, error)) return gone(r);
     // Sent while another account's session was in the browser (or before the create landed): the phone still has it all.
     if (WRONG_SESSION.includes(error)) {
@@ -251,21 +271,27 @@ export function createUploader(d: {
         await step(r.id);
       }),
     /**
-     * Before the phone's copy is deleted: nothing more goes up for it, and the account's copy is deleted. The DELETE
-     * waits in the outbox like any write, through a sign-out too. Nothing is queued for a hike that never reached an account.
+     * Deletes a hike: its points go from the phone at once, and nothing more goes up for it. A hike that never reached
+     * an account goes completely. Otherwise a tombstone stays (never shown) until the owner's session has sent the
+     * account's DELETE. `activity` is for a hike only in the account (not on this phone): it's theirs who is signed in.
      */
-    removed: (id: string) =>
+    removed: (id: string, activity?: { activity: Recording["activity"]; startedAt: number }) =>
       serial(async () => {
         const r = await db.recordings.get(id);
-        if (r) await setUpload(r, { gone: true });
         for (const e of await outbox.entries()) if (writeOf(e, id)) await drop(e.key);
         waiting.delete(id);
-        if (r && r.owner === undefined) return;
-        try {
-          await outbox.enqueue({ method: "DELETE", path: activityPath(id), key: keyFor(`${id}:delete`) });
-        } catch (e) {
-          if ((e as { name?: string } | null)?.name !== "ConstraintError") throw e; // already queued
+        await db.transaction("rw", db.points, db.waypoints, async () => {
+          await db.points.where("recordingId").equals(id).delete();
+          await db.waypoints.where("recordingId").equals(id).delete();
+        });
+        if (r && r.owner === undefined) return db.recordings.delete(id);
+        if (r) await setUpload(r, { gone: true, deleted: true });
+        else {
+          const owner = await account();
+          if (!owner || !activity) throw new Error("can't tell whose hike this is");
+          await db.recordings.put(tombstone(id, owner, activity));
         }
+        await step(id);
       }),
     /** Queued outbox writes for this recording (its create, a chunk, its finish). */
     pending: async (id: string): Promise<number> => {
@@ -276,13 +302,19 @@ export function createUploader(d: {
     replay: (r: Recording) => serial(() => replayId(r.id)),
     /** After sign-in, coming back online or opening the app: carries on with every recording not yet saved. */
     async resume(): Promise<void> {
-      const open = await db.recordings.filter((r) => !r.upload.saved && !r.upload.gone).primaryKeys();
+      const open = await db.recordings.filter((r) => r.upload.deleted === true || (!r.upload.saved && !r.upload.gone)).primaryKeys();
       for (const id of open) await serial(() => replayId(id));
       await outbox.flush(); // writes held back by a 401 go now
     },
   };
 }
 export type Uploader = ReturnType<typeof createUploader>;
+
+/** The row kept for a hike deleted here that's only in the account, until its DELETE has gone. */
+const tombstone = (id: string, owner: string, a: { activity: Recording["activity"]; startedAt: number }): Recording => ({
+  id, owner, activity: a.activity, state: "finished", startedAt: a.startedAt, endedAt: a.startedAt, pauses: [], autoPauses: [], gaps: [], nextSeq: 0,
+  batterySaver: false, autoPauseOn: false, offRouteOn: false, upload: { created: true, sentSeq: 0, finishQueued: true, saved: true, gone: true, deleted: true },
+});
 
 /**
  * How many requests are still to go up before a finished recording is saved: its create, the points not yet sent (in

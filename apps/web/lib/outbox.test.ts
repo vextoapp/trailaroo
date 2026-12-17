@@ -48,7 +48,7 @@ describe("outbox", () => {
     expect(api.calls.map((c) => c.key)).toEqual([a, a, a, b]);
   });
 
-  it("drops waiting recording uploads on sign-out, and keeps every other write", async () => {
+  it("drops waiting recording writes (deletes too) on sign-out, and keeps every other write", async () => {
     const { box } = make([]);
     await box.enqueue({ method: "POST", path: "/v1/activities", body: {} });
     await box.enqueue({ method: "POST", path: "/v1/activities/a/points", body: {} });
@@ -56,7 +56,7 @@ describe("outbox", () => {
     await box.enqueue({ method: "DELETE", path: "/v1/activities/b" });
     await box.enqueue({ method: "POST", path: "/v1/trails/x/reviews", body: {} });
     await dropRecordingWrites(box);
-    expect((await box.entries()).map((e) => `${e.method} ${e.path}`)).toEqual(["DELETE /v1/activities/b", "POST /v1/trails/x/reviews"]);
+    expect((await box.entries()).map((e) => `${e.method} ${e.path}`)).toEqual(["POST /v1/trails/x/reviews"]);
   });
 
   it("keeps a write and asks for sign-in on 401", async () => {

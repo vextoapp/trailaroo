@@ -79,7 +79,10 @@ async function recordWalk(context: BrowserContext, page: Page, path: Position[],
   await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
 }
 
-const saved = (page: Page) => expect(page.getByText("Saved to your account")).toBeVisible({ timeout: 30_000 });
+/** The summary's visible save line, and its one live region (it changes only when the save state does). */
+const saveLine = (page: Page) => page.locator(".save-status .status-line");
+const saveAnnounced = (page: Page) => page.locator(".save-status").getByRole("status");
+const saved = (page: Page) => expect(saveLine(page)).toHaveText("Saved to your account", { timeout: 30_000 });
 
 async function serverActivity(page: Page, id: string) {
   const res = await page.request.get(`/v1/activities/${id}`);
@@ -108,12 +111,16 @@ test("records offline, then uploads every point exactly once when back online", 
   await signInByEmail(page, newEmail("upload"));
   await recordWalk(context, page, path, () => context.setOffline(true));
   // Offline: the hike is kept on the phone, and the summary says what is still to go.
-  await expect(page.getByText(/^Uploading \d+ pieces?$/)).toBeVisible();
+  await expect(saveLine(page)).toHaveText(/^Uploading \d+ pieces?$/);
+  await expect(saveAnnounced(page)).toHaveCount(1);
+  await expect(saveAnnounced(page)).toHaveText(/^Uploading \d+ pieces?$/);
   await expect(page.getByRole("button", { name: "Download GPX" })).toBeDisabled();
   await expect(page.getByText("Available once it's saved")).toBeVisible();
 
   await context.setOffline(false);
   await saved(page);
+  await expect(saveAnnounced(page)).toHaveText("Saved to your account");
+  await expect(saveAnnounced(page)).toHaveCount(1);
   const db = await phoneDb(page);
   expect(db.recordings).toHaveLength(1);
   const server = await serverActivity(page, db.recordings[0]?.id ?? "");
@@ -125,7 +132,7 @@ test("a signed-out recording is kept on the phone and saved after signing in", a
   const path = await trailStart(page, 60);
   await startGps(context, page, path[0] as Position);
   await recordWalk(context, page, path);
-  await expect(page.getByText("Sign in to save this hike")).toBeVisible();
+  await expect(saveLine(page).first()).toHaveText("Sign in to save this hike");
   await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/you");
 
   // It's in the logbook on this phone, marked as not saved yet.
@@ -159,7 +166,7 @@ test("the logbook lists the hike, and it opens", async ({ page, context }) => {
   await expect(page).toHaveURL(`/activities/${id}`);
   await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
   await expect(page.getByLabel("Name")).toHaveValue("Foreshore stroll");
-  await expect(page.getByText("Saved to your account")).toBeVisible();
+  await saved(page);
 
   // Not on this phone any more (another phone, or cleared data): it opens from the account.
   await page.evaluate(() => new Promise((resolve) => { const r = indexedDB.deleteDatabase("trailaroo-rec"); r.onsuccess = r.onerror = r.onblocked = resolve; }));
@@ -198,7 +205,9 @@ test("deleting a hike removes it from the logbook", async ({ page, context }) =>
   await expect(page).toHaveURL("/you");
   await expect(page.getByRole("heading", { name: "Logbook" })).toBeVisible();
   await expect(page.locator('a[href^="/activities/"]')).toHaveCount(0);
-  expect((await phoneDb(page)).recordings).toHaveLength(0);
+  // The phone keeps a tombstone (no points) only until the account's delete is sent.
+  await expect.poll(async () => (await phoneDb(page)).recordings.length, { timeout: 30_000 }).toBe(0);
+  expect((await phoneDb(page)).points).toHaveLength(0);
   await expect.poll(async () => (await page.request.get(`/v1/activities/${id}`)).status(), { timeout: 30_000 }).toBe(404);
 });
 
@@ -220,3 +229,19 @@ test("the summary and logbook pass axe", async ({ page, context }) => {
   await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
   expect(await serious(page)).toEqual([]);
 });
+
+test("after Finish, Record another hike goes back to the start, and the next hike records", async ({ page, context }) => {
+  const path = await trailStart(page, 30);
+  await startGps(context, page, path[0] as Position);
+  await recordWalk(context, page, path);
+  await page.getByRole("button", { name: "Record another hike" }).click();
+  await expect(page).toHaveURL("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await walk(context, page, path.toReversed(), { speedMps: 3 });
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
+  expect((await phoneDb(page)).recordings.filter((r) => r.state === "finished")).toHaveLength(2);
+});
+

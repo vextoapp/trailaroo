@@ -43,20 +43,31 @@ function profileOf(hike: Hike) {
   return { profile: resampleProfile(samples), lengthM: run };
 }
 
+/**
+ * Whether the hike is saved. The visible line counts the pieces down; the one live region (visually hidden) changes
+ * only when the state does (uploading, saved, signed out), so a screen reader hears the start and "Saved", not every piece.
+ */
 function SaveStatus({ s }: { s: UploadState }) {
-  if (s.saved) {
-    return <p className="status-line" data-state="live" role="status"><Icon small id="i-check" />{rt("summary.saved")}</p>;
-  }
-  if (!s.signedIn) {
-    return (
-      <div role="status">
-        <p className="status-line" data-state="pending"><Icon small id="i-alert" />{rt("summary.signedOut")}</p>
-        <p className="meta">{rt("summary.signedOut.body")} <Link href="/you" prefetch={false}>{rt("summary.signIn")}</Link></p>
-      </div>
-    );
-  }
+  const state = s.saved ? "saved" : s.signedIn ? "uploading" : "signedOut";
   const n = Math.max(1, s.pending);
-  return <p className="status-line" data-state="pending" role="status"><Icon small id="i-clock" />{n === 1 ? rt("summary.uploading.one") : rt("summary.uploading.many", { n })}</p>;
+  const text = state === "saved" ? rt("summary.saved") : state === "signedOut" ? rt("summary.signedOut") : n === 1 ? rt("summary.uploading.one") : rt("summary.uploading.many", { n });
+  // Set after the first paint (so the start is announced too), then again only when the state changes.
+  const [announced, setAnnounced] = useState("");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on purpose, only a change of state is announced, not the count
+  useEffect(() => setAnnounced(text), [state]);
+  return (
+    <div className="save-status">
+      <p className="visually-hidden" role="status">{announced}</p>
+      {state === "signedOut" ? (
+        <>
+          <p className="status-line" data-state="pending"><Icon small id="i-alert" />{text}</p>
+          <p className="meta">{rt("summary.signedOut.body")} <Link href="/you" prefetch={false}>{rt("summary.signIn")}</Link></p>
+        </>
+      ) : (
+        <p className="status-line" data-state={state === "saved" ? "live" : "pending"}><Icon small id={state === "saved" ? "i-check" : "i-clock"} />{text}</p>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -64,7 +75,7 @@ function SaveStatus({ s }: { s: UploadState }) {
  * name, type and note to change, the GPX and FIT downloads, and Delete. From the phone's copy or the account's.
  * Gap repair comes later (Task 14).
  */
-export function Summary({ source, uploadState }: { source: Source; uploadState: UploadState }) {
+export function Summary({ source, uploadState, onRecordAnother }: { source: Source; uploadState: UploadState; /** On the record screen after Finish. */ onRecordAnother?: () => void }) {
   const router = useRouter();
   const hike = useMemo(() => (source.kind === "local" ? localHike(source.recording, source.points) : serverHike(source.activity)), [source]);
   const { id, stats } = hike;
@@ -103,8 +114,7 @@ export function Summary({ source, uploadState }: { source: Source; uploadState: 
   const remove = async () => {
     setDeleting("busy");
     try {
-      await uploader().removed(id);
-      if (source.kind === "local") await recorder().discard(id);
+      await uploader().removed(id, source.kind === "server" ? source.activity : undefined);
       router.replace("/you");
     } catch (err) {
       console.error(err);
@@ -128,6 +138,12 @@ export function Summary({ source, uploadState }: { source: Source; uploadState: 
           <p className="meta">{rt("summary.when", { day: dayText(hike.startedAt), from: timeText(hike.startedAt), to: timeText(hike.endedAt) })}</p>
         </div>
       </div>
+
+      {onRecordAnother && (
+        <div className="actions" style={{ marginTop: "var(--space-3)" }}>
+          <button type="button" className="btn btn-primary" onClick={onRecordAnother}><Icon small id="i-record" />{rt("summary.recordAnother")}</button>
+        </div>
+      )}
 
       <div className="sum">
         <div className="wide">
@@ -281,7 +297,7 @@ export function Summary({ source, uploadState }: { source: Source; uploadState: 
  * The summary of a hike on this phone. It follows the phone's copy as it changes (the upload going up, an edit), so
  * "Uploading N pieces" counts down to "Saved to your account" by itself. N is the requests still to send (piecesLeft).
  */
-export function LocalSummary({ id }: { id: string }) {
+export function LocalSummary({ id, onRecordAnother }: { id: string; onRecordAnother?: () => void }) {
   const [recording, setRecording] = useState<Recording | null>();
   const [points, setPoints] = useState<Point[]>();
   useEffect(() => {
@@ -292,5 +308,5 @@ export function LocalSummary({ id }: { id: string }) {
   }, [id]);
   const source = useMemo(() => (recording && points ? ({ kind: "local", recording, points } as const) : undefined), [recording, points]);
   if (!source || !recording) return <p className="meta" role="status">{rt("summary.loading")}</p>;
-  return <Summary source={source} uploadState={{ saved: recording.upload.saved, pending: piecesLeft(recording), signedIn: isSignedIn() }} />;
+  return <Summary source={source} uploadState={{ saved: recording.upload.saved, pending: piecesLeft(recording), signedIn: isSignedIn() }} onRecordAnother={onRecordAnother} />;
 }

@@ -199,5 +199,6 @@
   "logbook.onPhone": "On this phone, not saved yet",
   "logbook.note": "Newest first. Time is moving time. Hikes marked \"On this phone\" are saved the next time you are online and signed in.",
   "logbook.empty": "No hikes yet. Hikes you record show here.",
-  "logbook.loadFailed": "Couldn't load the hikes in your account, so only the ones on this phone are shown."
+  "logbook.loadFailed": "Couldn't load the hikes in your account, so only the ones on this phone are shown.",
+  "summary.recordAnother": "Record another hike"
 }

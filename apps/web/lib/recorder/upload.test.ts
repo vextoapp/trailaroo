@@ -453,8 +453,8 @@ describe("uploader", () => {
     expect(piecesLeft(await stored(r.id))).toBe(0);
   });
 
-  it("deleting a hike stops its uploads and queues the account's delete, which sign-out keeps", async () => {
-    const { rec, box, walk, up, stored } = setup();
+  it("deleting a hike stops its uploads, removes its points, and keeps a tombstone until the account's delete is sent", async () => {
+    const { db, rec, box, walk, up, stored } = setup();
     const r = await rec.start(START);
     await walk(r.id, 30);
     box.online = false;
@@ -462,34 +462,84 @@ describe("uploader", () => {
     await rec.finish();
     await up.pending(r.id);
     await up.removed(r.id);
-    expect((await stored(r.id)).upload.gone).toBe(true);
+    expect((await stored(r.id)).upload).toMatchObject({ gone: true, deleted: true });
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(0);
     const left = await box.entries();
     expect(kinds(left)).toEqual(["DELETE"]); // the waiting chunk and finish are gone
     expect(left[0]?.path).toBe(`/v1/activities/${r.id}`);
-    await rec.discard(r.id);
     await up.resume();
-    expect(kinds(await box.entries())).toEqual(["DELETE"]); // nothing is queued again
-    box.signInNeeded();
-    await up.pending(r.id);
-    expect(kinds(await box.entries())).toEqual(["DELETE"]); // a sign-out keeps it, so it goes once signed in again
+    expect(kinds(await box.entries())).toEqual(["DELETE"]); // nothing else is queued again
     box.online = true;
     await box.flush();
+    await up.pending(r.id);
     expect(kinds(box.sent).at(-1)).toBe("DELETE");
+    expect(await db.recordings.get(r.id)).toBeUndefined(); // the tombstone goes once the delete is sent
   });
 
-  it("deleting a hike that never reached the account queues nothing", async () => {
-    const { rec, box, walk, up } = setup(null);
+  it("a hike deleted offline is deleted only under its owner's session, never another account's", async () => {
+    const { db, rec, box, walk, who, up } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    await rec.finish();
+    await up.pending(r.id);
+    box.online = false;
+    await up.removed(r.id); // A deletes it offline
+    box.signInNeeded(); // A signs out: the waiting DELETE goes with the session
+    await up.pending(r.id);
+    expect(kinds(await box.entries())).toEqual([]);
+
+    who.id = "account-b"; // B signs in on this phone
+    box.online = true;
+    await up.resume();
+    await up.pending(r.id);
+    expect(box.sent.filter((e) => e.method === "DELETE")).toEqual([]);
+    expect((await db.recordings.get(r.id))?.upload.deleted).toBe(true);
+
+    who.id = "account-a"; // A signs in again
+    await up.resume();
+    await up.pending(r.id);
+    expect(box.sent.filter((e) => e.method === "DELETE").map((e) => e.path)).toEqual([`/v1/activities/${r.id}`]);
+    expect(await db.recordings.get(r.id)).toBeUndefined();
+  });
+
+  it("a delete answered 404 under another session is sent again for the owner", async () => {
+    const { db, rec, box, walk, who, up } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    await rec.finish();
+    await up.pending(r.id);
+    box.online = false;
+    await up.removed(r.id);
+    who.id = "account-b"; // the session switched before the outbox got to it
+    box.online = true;
+    box.refusals.push({ status: 404, error: "not_found" });
+    await box.flush();
+    await up.pending(r.id);
+    expect((await db.recordings.get(r.id))?.upload.deleted).toBe(true);
+    who.id = "account-a";
+    await up.resume();
+    await up.pending(r.id);
+    expect(box.sent.map((e) => e.method).at(-1)).toBe("DELETE");
+    expect(await db.recordings.get(r.id)).toBeUndefined();
+  });
+
+  it("deleting a hike that never reached an account removes it and queues nothing", async () => {
+    const { db, rec, box, walk, up } = setup(null);
     const r = await rec.start(START);
     await walk(r.id, 10);
     await rec.finish();
     await up.removed(r.id);
     expect(box.enqueued).toEqual([]);
+    expect(await db.recordings.get(r.id)).toBeUndefined();
   });
 
   it("deletes a hike that's only in the account", async () => {
-    const { box, up } = setup();
-    await up.removed("0190a1b2-0000-7000-8000-000000000001");
-    expect(box.sent.map((e) => `${e.method} ${e.path}`)).toEqual(["DELETE /v1/activities/0190a1b2-0000-7000-8000-000000000001"]);
+    const { db, box, up } = setup();
+    const id = "0190a1b2-0000-7000-8000-000000000001";
+    await up.removed(id, { activity: "walking", startedAt: 5 });
+    await up.pending(id);
+    expect(box.sent.map((e) => `${e.method} ${e.path}`)).toEqual([`DELETE /v1/activities/${id}`]);
+    expect(await db.recordings.get(id)).toBeUndefined();
   });
 });
 
@@ -524,6 +574,15 @@ describe("signedInAccount", () => {
     await walk(r.id, 300);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(box.enqueued).toEqual([]);
+  });
+
+  it("forgets the logbook's last account when the API says the session ended", async () => {
+    browserish("ta_signed_in=1");
+    const kept = new Map([["ta-logbook-account", JSON.stringify("account-a")]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "sign_in_required" }, { status: 401 })));
+    expect(await signedInAccount()).toBeUndefined();
+    expect(kept.has("ta-logbook-account")).toBe(false);
   });
 
   it("doesn't take an answer that isn't an account", async () => {
