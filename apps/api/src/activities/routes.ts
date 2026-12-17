@@ -1,13 +1,13 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { type ApiActivity, type ApiActivityDetail, activityCreateSchema, activityPatchSchema, activityPointsSchema, apiActivityDetailSchema, apiActivitySchema, apiErrorSchema } from "@trailaroo/core/api";
 import type { Activity } from "@trailaroo/core/recording";
-import { activities, activityPoints, and, count, type Db, desc, eq, isNotNull, isNull, sql, trails } from "@trailaroo/db";
+import { activities, activityColumns, activityPoints, and, count, type Db, desc, eq, isNotNull, isNull, lt, or, sql, trails } from "@trailaroo/db";
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../auth/session";
 import { requireUser } from "../auth/session";
 import { idempotent } from "../writes/idempotency";
 import { rateLimit } from "../writes/rate-limit";
-import { clearActivity, finishActivity, pointPages } from "./finish";
+import { clearActivity, finishActivity, pointPages, sameJson } from "./finish";
 import { activityToFit } from "./fit";
 import { activityFile, trackOf } from "./gpx";
 import type { Terrain } from "./terrain";
@@ -89,7 +89,7 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
   const pointCount = sql<number>`(select count(*)::int from ${activityPoints} where ${activityPoints.activityId} = ${activities.id})`;
   const select = () =>
     db
-      .select({ a: activities, trailSlug: trails.slug, trailName: sql<string | null>`${trails.data}->>'name'`, pointCount })
+      .select({ a: activityColumns, trailSlug: trails.slug, trailName: sql<string | null>`${trails.data}->>'name'`, pointCount })
       .from(activities)
       .leftJoin(trails, eq(trails.id, activities.trailId));
   type Row = Awaited<ReturnType<ReturnType<typeof select>["limit"]>>[number];
@@ -123,7 +123,11 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
 
   /** Locks the activity row until the transaction ends, so a delete can't land between a check and a write. */
   const lockOwn = async (tx: Db, activityId: string, owner: string) => {
-    const [r] = await tx.select({ userId: activities.userId, deletedAt: activities.deletedAt, startedAt: activities.startedAt, endedAt: activities.endedAt }).from(activities).where(eq(activities.id, activityId)).for("update");
+    const [r] = await tx
+      .select({ userId: activities.userId, deletedAt: activities.deletedAt, startedAt: activities.startedAt, endedAt: activities.endedAt, pauses: activities.pauses, autoPauses: activities.autoPauses, gaps: activities.gaps, durationS: activities.durationS })
+      .from(activities)
+      .where(eq(activities.id, activityId))
+      .for("update");
     return r && r.userId === owner ? r : undefined;
   };
 
@@ -167,11 +171,13 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
           .onConflictDoNothing();
       }
       // The newest point of this chunk is the last known position, unless a later chunk already set a newer one.
+      // The time is compared through the column (an ISO string): postgres-js can't send a Date inside raw sql``.
       const newest = points.reduce((a, b) => (b[1] > a[1] ? b : a));
+      const at = new Date(newest[1]);
       await tx
         .update(activities)
-        .set({ lastPointAt: new Date(newest[1]), lastPosition: sql`ST_SetSRID(ST_MakePoint(${newest[2]}, ${newest[3]}), 4326)`, updatedAt: sql`now()` })
-        .where(and(eq(activities.id, activityId), isNull(activities.deletedAt), sql`(${activities.lastPointAt} is null or ${activities.lastPointAt} < ${new Date(newest[1])})`));
+        .set({ lastPointAt: at, lastPosition: sql`ST_SetSRID(ST_MakePoint(${newest[2]}, ${newest[3]}), 4326)`, updatedAt: sql`now()` })
+        .where(and(eq(activities.id, activityId), isNull(activities.deletedAt), or(isNull(activities.lastPointAt), lt(activities.lastPointAt, at))));
       const [n] = await tx.select({ n: count() }).from(activityPoints).where(eq(activityPoints.activityId, activityId));
       return n?.n ?? 0;
     });
@@ -190,6 +196,10 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
       if (row.deletedAt) return "deleted" as const;
       const endedAt = input.endedAt !== undefined ? new Date(input.endedAt) : row.endedAt;
       if (endedAt && row.startedAt && endedAt < row.startedAt) return "invalid" as const;
+      // The phone sends its whole finish again with every edit: only a new end time, pauses or gaps (or stats never
+      // worked out) mean working them out again, which reads the terrain, so a renamed hike keeps its climb.
+      const changed = (k: "pauses" | "autoPauses" | "gaps") => input[k] !== undefined && !sameJson(input[k], row[k]);
+      const recompute = !!endedAt && (row.durationS === null || endedAt.getTime() !== row.endedAt?.getTime() || changed("pauses") || changed("autoPauses") || changed("gaps"));
       await tx
         .update(activities)
         .set({
@@ -204,12 +214,13 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
           updatedAt: sql`now()`,
         })
         .where(eq(activities.id, activityId));
-      if (endedAt) await finishActivity(tx, activityId, terrain);
-      return "ok" as const;
+      return recompute ? ("finish" as const) : ("ok" as const);
     });
     if (result === "not_found") return c.json({ error: "not_found" }, 404);
     if (result === "deleted") return c.json({ error: "deleted" }, 410);
     if (result === "invalid") return c.json({ error: "invalid_request" }, 400);
+    // After the change is committed and the row is free: the terrain read can take seconds.
+    if (result === "finish") await finishActivity(db, activityId, terrain);
     const saved = await load(activityId);
     if (!saved) return c.json({ error: "not_found" }, 404);
     return c.json(toApi(saved), 200);

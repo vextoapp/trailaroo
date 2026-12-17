@@ -3,6 +3,7 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiErrorSchema, apiProfileSchema, FORMER_MEMBER, profileInputSchema } from "@trailaroo/core/api";
 import {
   activities,
+  activityColumns,
   and,
   appeals,
   conditionReports,
@@ -173,7 +174,7 @@ export function meRoutes({ db, store }: MeDeps) {
     ]);
     // One recording at a time, its points read a page at a time (see pointPages).
     const recordings = await db
-      .select()
+      .select(activityColumns)
       .from(activities)
       .where(and(eq(activities.userId, me.id), isNull(activities.deletedAt), isNotNull(activities.endedAt)))
       .orderBy(activities.startedAt);
@@ -272,6 +273,11 @@ export async function deleteAccount({ db, store }: MeDeps, me: Pick<SessionUser,
   await db.update(lists).set({ deletedAt: now, updatedAt: now }).where(and(eq(lists.ownerId, me.id), isNull(lists.deletedAt)));
   await db.update(editSuggestions).set({ state: "rejected", decidedAt: now }).where(and(eq(editSuggestions.userId, me.id), eq(editSuggestions.state, "pending")));
 
+  // Signed out everywhere and marked deleted before the recorded hikes are cleared, so no upload still on its way
+  // can add points back to a hike that has just been cleared.
+  await db.update(user).set({ deletedAt: now, updatedAt: now }).where(eq(user.id, me.id));
+  await db.delete(session).where(eq(session.userId, me.id));
+
   // Recorded hikes: points, track, notes and marks go now, the same way a delete does.
   const hikes = await db.select({ id: activities.id }).from(activities).where(and(eq(activities.userId, me.id), isNull(activities.deletedAt)));
   for (const h of hikes) {
@@ -283,8 +289,5 @@ export async function deleteAccount({ db, store }: MeDeps, me: Pick<SessionUser,
 
   // Published descriptions they helped write keep their open licence, credited to a former member.
   await renameCredits(db, me.id, me.name, FORMER_MEMBER);
-
-  await db.update(user).set({ deletedAt: now, updatedAt: now }).where(eq(user.id, me.id));
-  await db.delete(session).where(eq(session.userId, me.id));
   for (const r of rated) await recomputeTrail(db, r.trailId);
 }

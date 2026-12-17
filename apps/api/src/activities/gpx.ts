@@ -3,11 +3,11 @@ import { SYDNEY_TZ } from "@trailaroo/core/alerts";
 import { activityToGpx } from "@trailaroo/core/exports";
 import type { Activity, Gap, Point, Span } from "@trailaroo/core/recording";
 import { gapSchema, spanSchema } from "@trailaroo/core/recording-schemas";
-import type { activities, Db } from "@trailaroo/db";
+import type { ActivityRow, Db } from "@trailaroo/db";
 import { z } from "zod";
 import { breaksOf, pointPages } from "./finish";
 
-type Row = typeof activities.$inferSelect;
+type Row = Pick<ActivityRow, "id" | "activity" | "name" | "pauses" | "gaps" | "startedAt">;
 
 /** A recording's points (read a page at a time) and its GPX. */
 export async function trackOf(db: Db, a: Row): Promise<{ points: Point[]; gpx: string; statBreaks: Span[] }> {

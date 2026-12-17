@@ -1,6 +1,7 @@
 // Recorded hikes, saved to the signed-in hiker's account as they go (SPEC > M4 > Record).
 // Geometry is EPSG:4326, distances in metres, times in seconds.
 
+import { getTableColumns } from "drizzle-orm";
 import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
 import { geometry4326 } from "./geometry";
@@ -68,3 +69,8 @@ export const activityPoints = pgTable(
   },
   (t) => [primaryKey({ columns: [t.activityId, t.seq] })],
 );
+
+const { geom: _geom, lastPosition: _lastPosition, ...plainColumns } = getTableColumns(activities);
+/** Every activities column but the two geometries (the track and last position), for reads that use neither. */
+export const activityColumns = plainColumns;
+export type ActivityRow = Omit<typeof activities.$inferSelect, "geom" | "lastPosition">;

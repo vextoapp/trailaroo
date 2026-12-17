@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { trailFile, trailPhotos } from "@trailaroo/core/trails";
-import { type Database, importTrails, openDatabase } from "@trailaroo/db";
+import { type Database, importTrails, type Logger, openDatabase } from "@trailaroo/db";
 import type { Terrain } from "../src/activities/terrain";
 import { createApp } from "../src/app";
 import { createAuth } from "../src/auth/auth";
@@ -11,9 +11,23 @@ import { envSchema } from "../src/env";
 import type { Screener } from "../src/moderation/ai";
 import { localStore } from "../src/photos/storage";
 
-/** An API on a fresh in-memory database with every trail imported; emails are collected instead of sent. */
+/**
+ * Refuses a query parameter that PGlite takes but real Postgres can't. The postgres-js driver turns off its own date
+ * serialiser (Drizzle's columns send ISO strings), so a Date inside raw sql`` makes every such request fail in
+ * production; a plain object would be sent as "[object Object]".
+ */
+const postgresParams = (queries: string[]): Logger => ({
+  logQuery(query, params) {
+    const bad = params.find((p) => p instanceof Date || (p !== null && typeof p === "object" && !Array.isArray(p) && !(p instanceof Uint8Array)));
+    if (bad !== undefined) throw new Error(`real Postgres can't take this parameter (${Object.prototype.toString.call(bad)}): ${query}`);
+    queries.push(query);
+  },
+});
+
+/** An API on a fresh in-memory database with every trail imported; emails are collected instead of sent. `queries` has every query run. */
 export async function testApi(env: Record<string, string> = {}, screener?: Screener, terrain?: Terrain) {
-  const database: Database = await openDatabase("pglite://memory");
+  const queries: string[] = [];
+  const database: Database = await openDatabase("pglite://memory", { logger: postgresParams(queries) });
   await database.migrate();
   await importTrails(database.db, trailFile, trailPhotos);
   const emails: SignInEmail[] = [];
@@ -24,7 +38,7 @@ export async function testApi(env: Record<string, string> = {}, screener?: Scree
   const auth = createAuth({ db: database.db, env: parsed, sendEmail });
   const store = localStore(mkdtempSync(join(tmpdir(), "trailaroo-photos-")));
   const app = createApp({ db: database.db, auth, sendEmail, store, screener, terrain });
-  return { app, auth, database, emails, store };
+  return { app, auth, database, emails, store, queries };
 }
 
 /** JSON request headers as the browser sends them through the web app's same-origin proxy. */

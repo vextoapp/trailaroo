@@ -12,7 +12,7 @@ export const TERRAIN_TIMEOUT_MS = 10_000;
 
 /**
  * Climb from ground heights along each piece of the track. Null when any place has no terrain data, the terrain read
- * fails, or it takes longer than `timeoutMs` (the caller holds a row lock, so a slow network read must not hang it).
+ * fails, or it takes longer than `timeoutMs` (the finish request waits for it).
  */
 async function terrainClimb(lines: Point[][], terrain: Terrain, timeoutMs: number): Promise<{ gainM: number; lossM: number } | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -82,47 +82,84 @@ export async function* pointPages(db: Db, id: string): AsyncGenerator<Point[]> {
   }
 }
 
-/** Works out a finished recording's stats and track from its saved points. Safe to run again. */
+/** The same JSON whatever order its keys are in (jsonb stores them in its own order). */
+export const sameJson = (a: unknown, b: unknown): boolean => {
+  const canon = (v: unknown) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([k], [l]) => (k < l ? -1 : 1))) : x));
+  return canon(a) === canon(b);
+};
+
+/** What a finish is worked out from. When none of it changes, the stats already stored stand. */
+const inputs = { endedAt: activities.endedAt, pauses: activities.pauses, autoPauses: activities.autoPauses, gaps: activities.gaps };
+type Inputs = { endedAt: Date | null; pauses: unknown; autoPauses: unknown; gaps: unknown };
+const sameInputs = (a: Inputs, b: Inputs) => a.endedAt?.getTime() === b.endedAt?.getTime() && sameJson(a.pauses, b.pauses) && sameJson(a.autoPauses, b.autoPauses) && sameJson(a.gaps, b.gaps);
+const pointTotal = sql<number>`(select count(*)::int from ${activityPoints} where ${activityPoints.activityId} = ${activities.id})`;
+
+/** A finish that keeps meeting newer changes gives up after this many tries; the request that made the change finishes it. */
+const FINISH_TRIES = 3;
+
+/**
+ * Works out a finished recording's stats and track from its saved points. Safe to run again. The slow part (reading
+ * the terrain) runs without holding the row; the result is written under the row lock only if the recording, its
+ * points and its pauses are still what it was worked out from, and it isn't deleted. If the terrain can't be read
+ * now, a climb measured on the terrain before is kept rather than swapped for the phone's heights.
+ */
 export async function finishActivity(db: Db, id: string, terrain?: Terrain, terrainTimeoutMs = TERRAIN_TIMEOUT_MS): Promise<void> {
-  const [row] = await db.select().from(activities).where(and(eq(activities.id, id), isNull(activities.deletedAt)));
-  if (!row?.startedAt || !row.endedAt) return;
-  const points: Point[] = [];
-  for await (const page of pointPages(db, id)) points.push(...page);
+  for (let attempt = 0; attempt < FINISH_TRIES; attempt++) {
+    const [row] = await db
+      .select({ ...inputs, startedAt: activities.startedAt, climbSource: activities.climbSource, gainM: activities.gainM, lossM: activities.lossM, n: pointTotal })
+      .from(activities)
+      .where(and(eq(activities.id, id), isNull(activities.deletedAt)));
+    if (!row?.startedAt || !row.endedAt) return;
+    const points: Point[] = [];
+    for await (const page of pointPages(db, id)) points.push(...page);
 
-  const pauses = z.array(spanSchema).parse(row.pauses);
-  const autoPauses = z.array(spanSchema).parse(row.autoPauses);
-  const gaps: Gap[] = z.array(gapSchema).parse(row.gaps);
-  const stats = trackStats(points, { startedAt: row.startedAt.getTime(), endedAt: row.endedAt.getTime(), pauses, autoPauses, gaps });
+    const pauses = z.array(spanSchema).parse(row.pauses);
+    const autoPauses = z.array(spanSchema).parse(row.autoPauses);
+    const gaps: Gap[] = z.array(gapSchema).parse(row.gaps);
+    const stats = trackStats(points, { startedAt: row.startedAt.getTime(), endedAt: row.endedAt.getTime(), pauses, autoPauses, gaps });
 
-  const breaks = breaksOf(pauses, gaps);
-  const lines = pieces(points.filter((p) => countsForDistance(p.accuracy)), breaks).filter((piece) => piece.length >= 2);
-  const geom = lines.length
-    ? sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: "MultiLineString", coordinates: lines.map((piece) => piece.map((p) => [p.lon, p.lat, p.ele ?? 0])) })}), 4326)`
-    : null;
+    const breaks = breaksOf(pauses, gaps);
+    // Fixes too inaccurate to count for distance are left out of the track and the terrain climb alike.
+    const counted = points.filter((p) => countsForDistance(p.accuracy));
+    const lines = pieces(counted, breaks).filter((piece) => piece.length >= 2);
+    const geom = lines.length
+      ? sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: "MultiLineString", coordinates: lines.map((piece) => piece.map((p) => [p.lon, p.lat, p.ele ?? 0])) })}), 4326)`
+      : null;
 
-  let climb: { gainM: number; lossM: number } | null = null;
-  let climbSource: "terrain" | "gps" | null = null;
-  const fromTerrain = terrain ? await terrainClimb(pieces(points, breaks), terrain, terrainTimeoutMs) : null;
-  if (fromTerrain) {
-    climb = fromTerrain;
-    climbSource = "terrain";
-  } else if (points.some((p) => p.ele !== null)) {
-    climb = { gainM: stats.gainM, lossM: stats.lossM };
-    climbSource = "gps";
+    let climb: { gainM: number; lossM: number } | null = null;
+    let climbSource: "terrain" | "gps" | null = null;
+    const fromTerrain = terrain ? await terrainClimb(pieces(counted, breaks), terrain, terrainTimeoutMs) : null;
+    if (fromTerrain) {
+      climb = fromTerrain;
+      climbSource = "terrain";
+    } else if (row.climbSource === "terrain" && row.gainM !== null && row.lossM !== null) {
+      climb = { gainM: row.gainM, lossM: row.lossM };
+      climbSource = "terrain";
+    } else if (points.some((p) => p.ele !== null)) {
+      climb = { gainM: stats.gainM, lossM: stats.lossM };
+      climbSource = "gps";
+    }
+
+    const written = await db.transaction(async (tx) => {
+      const [now] = await tx.select({ ...inputs, deletedAt: activities.deletedAt, n: pointTotal }).from(activities).where(eq(activities.id, id)).for("update");
+      if (!now || now.deletedAt) return true; // deleted meanwhile: nothing to write
+      if (now.n !== row.n || !sameInputs(now, row)) return false; // changed meanwhile: work it out again
+      await tx
+        .update(activities)
+        .set({
+          durationS: Math.round(stats.durationS),
+          movingS: Math.round(stats.movingS),
+          distanceM: Math.round(stats.distanceM),
+          estimatedM: Math.round(stats.estimatedM),
+          gainM: climb && Math.round(climb.gainM),
+          lossM: climb && Math.round(climb.lossM),
+          climbSource,
+          geom,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(activities.id, id));
+      return true;
+    });
+    if (written) return;
   }
-
-  await db
-    .update(activities)
-    .set({
-      durationS: Math.round(stats.durationS),
-      movingS: Math.round(stats.movingS),
-      distanceM: Math.round(stats.distanceM),
-      estimatedM: Math.round(stats.estimatedM),
-      gainM: climb && Math.round(climb.gainM),
-      lossM: climb && Math.round(climb.lossM),
-      climbSource,
-      geom,
-      updatedAt: sql`now()`,
-    })
-    .where(and(eq(activities.id, id), isNull(activities.deletedAt)));
 }

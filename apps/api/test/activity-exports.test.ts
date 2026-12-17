@@ -1,7 +1,8 @@
-import { sql } from "@trailaroo/db";
+import { type Db, eq, session, sql, user } from "@trailaroo/db";
 import FitParser from "fit-file-parser";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { deleteAccount } from "../src/me/routes";
 import { browser, signIn, testApi, userId } from "./helpers";
 
 let api: Awaited<ReturnType<typeof testApi>>;
@@ -146,6 +147,46 @@ describe("account data", () => {
     const list = Array.isArray(acts) ? acts : (acts.rows ?? []);
     expect(list).toHaveLength(3);
     for (const r of list) expect(r).toMatchObject({ no_geom: true, no_pos: true, deleted: true, name: null });
+  });
+});
+
+describe("reading recordings", () => {
+  it("never reads the track or last position where they aren't used", async () => {
+    const id = await record(alex);
+    api.queries.length = 0;
+    expect((await call(alex, "GET", "/v1/me/activities")).status).toBe(200);
+    expect((await call(alex, "GET", `/v1/activities/${id}`)).status).toBe(200);
+    expect((await call(alex, "GET", `/v1/activities/${id}/gpx`)).status).toBe(200);
+    expect((await call(alex, "GET", `/v1/activities/${id}/fit`)).status).toBe(200);
+    expect((await call(alex, "GET", "/v1/me/export")).status).toBe(200);
+    expect((await call(alex, "PATCH", `/v1/activities/${id}`, { endedAt: T0 + N * 1000 + 1000 })).status).toBe(200);
+    const reads = api.queries.filter((q) => /^select/i.test(q) && /"(geom|last_position)"/.test(q));
+    expect(reads).toEqual([]);
+  });
+});
+
+describe("deleting an account with recordings", () => {
+  it("ends every session and marks the account deleted before the recordings are cleared", async () => {
+    const lee = await signIn(api, "lee.exports@example.com", "192.0.2.93");
+    await record(lee);
+    const id = await userIdOf("lee.exports@example.com");
+    const seen: { deleted: boolean; sessions: number }[] = [];
+    const db = api.database.db;
+    // Each recording is cleared in its own transaction: look at the account as each one starts.
+    const watched = new Proxy(db, {
+      get(target, k, receiver) {
+        if (k !== "transaction") return Reflect.get(target, k, receiver);
+        return async (...args: Parameters<Db["transaction"]>) => {
+          const [u] = await target.select({ deletedAt: user.deletedAt }).from(user).where(eq(user.id, id));
+          const s = await target.select({ id: session.id }).from(session).where(eq(session.userId, id));
+          seen.push({ deleted: !!u?.deletedAt, sessions: s.length });
+          return target.transaction(...args);
+        };
+      },
+    });
+    await deleteAccount({ db: watched, store: api.store }, { id, name: "Lee" });
+    expect(seen.length).toBeGreaterThan(0);
+    for (const s of seen) expect(s).toEqual({ deleted: true, sessions: 0 });
   });
 });
 

@@ -30,9 +30,18 @@ let png: Uint8Array;
 const T0 = Date.UTC(2026, 11, 2, 22, 0, 0);
 const loadTile = (z: number, x: number, y: number) => Promise.resolve(z === 12 && x === TILE.x && y === TILE.y ? png : null);
 
+/** The API's terrain: the tile, counted, unless a test swaps in another for a while. */
+let reads = 0;
+let swapped: Terrain | undefined;
 beforeAll(async () => {
   png = await terrarium();
-  api = await testApi({}, undefined, createTerrain(loadTile));
+  const tile = createTerrain(loadTile);
+  api = await testApi({}, undefined, {
+    elevationAt: (p) => {
+      reads++;
+      return (swapped ?? tile).elevationAt(p);
+    },
+  });
   cookie = await signIn(api, "terrain.walker@example.com", "192.0.2.90");
 }, 60_000);
 afterAll(() => api.database.close());
@@ -40,10 +49,10 @@ afterAll(() => api.database.close());
 const call = (method: string, path: string, body?: object) =>
   api.app.request(path, { method, headers: browser({ cookie, "Idempotency-Key": uuidv7() }), body: body ? JSON.stringify(body) : undefined });
 /** Walks east across the tile from pixel 20 to pixel 220 (about 1.7 km at 1 m of rise per pixel), a point every 10 s. GPS heights say flat 600. */
-const walkAndFinish = async () => {
+const walk = () => Array.from({ length: 41 }, (_, i) => [i, T0 + i * 10_000, lonOfPixel(20 + 5 * i), LAT, 600, 5, 1]);
+const walkAndFinish = async (points = walk()) => {
   const id = uuidv7();
   await call("POST", "/v1/activities", { id, owner: await userId(api, cookie), activity: "hiking", trail: null, startedAt: T0 });
-  const points = Array.from({ length: 41 }, (_, i) => [i, T0 + i * 10_000, lonOfPixel(20 + 5 * i), LAT, 600, 5, 1]);
   expect((await call("POST", `/v1/activities/${id}/points`, { points })).status).toBe(200);
   expect((await call("PATCH", `/v1/activities/${id}`, { endedAt: T0 + 400_000 })).status).toBe(200);
   return id;
@@ -91,6 +100,63 @@ describe("climb from terrain", () => {
     expect(row?.lossM).toBe(0);
   });
 
+  it("leaves out points too inaccurate to count for distance", async () => {
+    // One fix 200 m out, far up the slope at pixel 250 (a GPS jump): it must not add 130 m up and down.
+    const points = walk();
+    points[10] = [10, T0 + 100_000, lonOfPixel(250), LAT, 600, 200, 1];
+    const row = await rowOf(await walkAndFinish(points));
+    expect(row?.climbSource).toBe("terrain");
+    expect(Math.abs((row?.gainM ?? 0) - 200)).toBeLessThanOrEqual(5);
+    expect(row?.lossM).toBe(0);
+  });
+
+  it("changing a finished hike's name, note or type doesn't measure it again", async () => {
+    const id = await walkAndFinish();
+    const before = reads;
+    expect((await call("PATCH", `/v1/activities/${id}`, { name: "Renamed", note: "lovely", activity: "walking" })).status).toBe(200);
+    // The phone sends its whole finish again with each edit: the same end time, pauses and gaps change nothing either.
+    expect((await call("PATCH", `/v1/activities/${id}`, { endedAt: T0 + 400_000, name: "Renamed again", pauses: [], autoPauses: [], gaps: [] })).status).toBe(200);
+    expect(reads).toBe(before);
+    expect(await rowOf(id)).toMatchObject({ climbSource: "terrain", name: "Renamed again" });
+  });
+
+  it("keeps the terrain climb when it is worked out again and the terrain can't be read", async () => {
+    const id = await walkAndFinish();
+    const gain = (await rowOf(id))?.gainM;
+    swapped = { elevationAt: () => Promise.reject(new Error("R2 is down")) };
+    try {
+      expect((await call("PATCH", `/v1/activities/${id}`, { endedAt: T0 + 390_000 })).status).toBe(200);
+    } finally {
+      swapped = undefined;
+    }
+    expect(await rowOf(id)).toMatchObject({ climbSource: "terrain", gainM: gain, durationS: 390 });
+  });
+
+  it("reads the terrain without holding the hike's row, so other requests aren't kept waiting", async () => {
+    const id = uuidv7();
+    await call("POST", "/v1/activities", { id, owner: await userId(api, cookie), activity: "hiking", trail: null, startedAt: T0 });
+    await call("POST", `/v1/activities/${id}/points`, { points: walk() });
+    let release = () => {};
+    let asked = () => {};
+    const askedNow = new Promise<void>((r) => (asked = r));
+    const tile = createTerrain(loadTile);
+    swapped = {
+      elevationAt: async (p) => {
+        asked();
+        await new Promise<void>((r) => (release = r));
+        swapped = undefined;
+        return tile.elevationAt(p);
+      },
+    };
+    const finishing = call("PATCH", `/v1/activities/${id}`, { endedAt: T0 + 400_000 });
+    await askedNow;
+    const other = await Promise.race([Promise.resolve(call("GET", `/v1/activities/${id}`)).then((r) => r.status), new Promise((r) => setTimeout(() => r("waiting"), 2000))]);
+    release();
+    expect(other).toBe(200);
+    expect((await finishing).status).toBe(200);
+    expect((await rowOf(id))?.climbSource).toBe("terrain");
+  });
+
   it("falls back to the phone's heights when a tile is missing", async () => {
     const bare = await testApi({}, undefined, createTerrain(() => Promise.resolve(null)));
     const walker = await signIn(bare, "terrain.bare@example.com", "192.0.2.91");
@@ -102,22 +168,31 @@ describe("climb from terrain", () => {
     const [row] = await bare.database.db.select().from(activities).where(eq(activities.id, id));
     expect(row?.climbSource).toBe("gps");
     await bare.database.close();
-  });
+  }, 60_000);
 
   it("falls back to the phone's heights when the terrain read fails or hangs", async () => {
-    const id = await walkAndFinish();
     const db = api.database.db;
     const broken: Terrain = { elevationAt: () => Promise.reject(new Error("R2 is down")) };
-    await finishActivity(db, id, broken);
+    swapped = broken;
+    let id: string;
+    try {
+      id = await walkAndFinish();
+    } finally {
+      swapped = undefined;
+    }
     expect((await rowOf(id))?.climbSource).toBe("gps");
 
-    await finishActivity(db, id, createTerrain(loadTile)); // and back again: finishing is safe to repeat
+    await finishActivity(db, id, createTerrain(loadTile)); // and to terrain once it can be read: finishing is safe to repeat
     expect((await rowOf(id))?.climbSource).toBe("terrain");
 
     const hung: Terrain = { elevationAt: () => new Promise(() => {}) };
+    const fresh = uuidv7();
+    await call("POST", "/v1/activities", { id: fresh, owner: await userId(api, cookie), activity: "hiking", trail: null, startedAt: T0 });
+    await call("POST", `/v1/activities/${fresh}/points`, { points: walk() });
+    await db.update(activities).set({ endedAt: new Date(T0 + 400_000) }).where(eq(activities.id, fresh));
     const started = Date.now();
-    await finishActivity(db, id, hung, 50);
+    await finishActivity(db, fresh, hung, 50);
     expect(Date.now() - started).toBeLessThan(2000);
-    expect((await rowOf(id))?.climbSource).toBe("gps");
+    expect((await rowOf(fresh))?.climbSource).toBe("gps");
   });
 });
