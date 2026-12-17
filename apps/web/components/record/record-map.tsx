@@ -31,6 +31,8 @@ const ME = "#2F80ED";
 /** Seconds the track layer may lag a new fix by: a 12-hour recording is a long line to re-tile. */
 const TRACK_EVERY_MS = 2000;
 const FOLLOW_ZOOM = 15;
+/** Following the dot, a move shorter than this (in CSS pixels) jumps instead of easing. */
+const SMALL_STEP_PX = 40;
 const lonLat = (p?: Point): Position | undefined => (p ? [p.lon, p.lat] : undefined);
 
 type Props = { trail?: FollowTrail; points: Point[]; pauses: Span[]; gaps: Gap[]; here?: Fix; followMe: boolean; onUserMove?: () => void };
@@ -159,7 +161,12 @@ export default function RecordMap(props: Props) {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready || !followMe || !here) return;
-    map.easeTo({ center: [here.lon, here.lat], zoom: Math.max(map.getZoom(), FOLLOW_ZOOM), duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600 });
+    const center: Position = [here.lon, here.lat];
+    // A fix a second moves the dot a pixel or so: step there in one frame. Animating every fix keeps the map
+    // redrawing nonstop, which drains the battery (and stalls slow CPUs that draw WebGL in software).
+    const step = map.project(center).dist(map.project(map.getCenter()));
+    if (!map.isEasing() && map.getZoom() >= FOLLOW_ZOOM && step < SMALL_STEP_PX) map.jumpTo({ center });
+    else map.easeTo({ center, zoom: Math.max(map.getZoom(), FOLLOW_ZOOM), duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600 });
   }, [followMe, here, ready]);
 
   return (
