@@ -142,6 +142,34 @@ describe("activities", () => {
     expect((Array.isArray(left) ? left : (left.rows ?? []))[0]).toMatchObject({ points: 0, name: null, note: null, waypoints: [], gone: true });
   });
 
+  it("leaves nothing behind when a delete lands at the same moment as a points upload or a finish", async () => {
+    const racer = await signIn(api, "racer.activities@example.com", "192.0.2.84");
+    // PGlite runs one query at a time, so the race is fired in both orders, many times; every ordering must end clean.
+    for (let round = 0; round < 8; round++) {
+      const id = uuidv7();
+      await start(racer, id);
+      await sendPoints(racer, id, line(5));
+      const calls = [
+        () => sendPoints(racer, id, line(5, 100, 5)),
+        () => call(racer, "PATCH", `/v1/activities/${id}`, { endedAt: T0 + 9000 }),
+        () => call(racer, "DELETE", `/v1/activities/${id}`),
+      ];
+      if (round % 2) calls.reverse();
+      await Promise.all(calls.map((f) => f()));
+      const left = (await api.database.db.execute(sql`select (select count(*)::int from activity_points where activity_id = ${id}) as points, last_position is null as no_pos, geom is null as no_geom, distance_m from activities where id = ${id}`)) as unknown as { rows?: Record<string, unknown>[] } | Record<string, unknown>[];
+      expect((Array.isArray(left) ? left : (left.rows ?? []))[0]).toMatchObject({ points: 0, no_pos: true, no_geom: true, distance_m: null });
+    }
+  }, 60_000);
+
+  it("refuses a finish time before the start", async () => {
+    const id = uuidv7();
+    await start(alex, id);
+    const res = await call(alex, "PATCH", `/v1/activities/${id}`, { endedAt: T0 - 1000 });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_request" });
+    expect(apiActivitySchema.parse(await (await call(alex, "GET", `/v1/activities/${id}`)).json()).endedAt).toBeNull();
+  });
+
   it("lists only your finished activities, newest first", async () => {
     const mine = await signIn(api, "lister.activities@example.com", "192.0.2.83");
     const ids = [uuidv7(), uuidv7(), uuidv7()];

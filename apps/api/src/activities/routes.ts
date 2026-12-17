@@ -36,7 +36,7 @@ const routes = {
     path: "/v1/activities/{id}",
     summary: "Change a recording; once it has an end time the server works out its stats and track",
     request: { params: id, body: body(activityPatchSchema) },
-    responses: { 200: json("Saved", apiActivitySchema), 404: err("Not yours"), 410: err("Deleted") },
+    responses: { 200: json("Saved", apiActivitySchema), 400: err("Ends before it starts"), 404: err("Not yours"), 410: err("Deleted") },
   }),
   remove: createRoute({
     method: "delete",
@@ -103,6 +103,12 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
     return row && row.a.userId === owner ? row : undefined;
   };
 
+  /** Locks the activity row until the transaction ends, so a delete can't land between a check and a write. */
+  const lockOwn = async (tx: Db, activityId: string, owner: string) => {
+    const [r] = await tx.select({ userId: activities.userId, deletedAt: activities.deletedAt, startedAt: activities.startedAt, endedAt: activities.endedAt }).from(activities).where(eq(activities.id, activityId)).for("update");
+    return r && r.userId === owner ? r : undefined;
+  };
+
   const writesOnly = (mw: MiddlewareHandler<AppEnv>): MiddlewareHandler<AppEnv> => async (c, next) => (c.req.method === "GET" ? next() : mw(c, next));
   app.use("/v1/me/*", requireUser);
   for (const path of ["/v1/activities", "/v1/activities/:id", "/v1/activities/:id/points"]) {
@@ -126,47 +132,62 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
 
   app.openapi(routes.points, async (c) => {
     const { id: activityId } = c.req.valid("param");
-    const row = await ownOrNull(activityId, meId(c));
-    if (!row) return c.json({ error: "not_found" }, 404);
-    if (row.a.deletedAt) return c.json({ error: "deleted" }, 410);
     const { points } = c.req.valid("json");
-    for (let i = 0; i < points.length; i += BATCH) {
-      await db
-        .insert(activityPoints)
-        .values(points.slice(i, i + BATCH).map(([seq, t, lon, lat, ele, accuracy, speed]) => ({ activityId, seq, t: new Date(t), lon, lat, ele, accuracy, speed })))
-        .onConflictDoNothing();
-    }
-    // The newest point of this chunk is the last known position, unless a later chunk already set a newer one.
-    const newest = points.reduce((a, b) => (b[1] > a[1] ? b : a));
-    await db
-      .update(activities)
-      .set({ lastPointAt: new Date(newest[1]), lastPosition: sql`ST_SetSRID(ST_MakePoint(${newest[2]}, ${newest[3]}), 4326)`, updatedAt: sql`now()` })
-      .where(and(eq(activities.id, activityId), sql`(${activities.lastPointAt} is null or ${activities.lastPointAt} < ${new Date(newest[1])})`));
-    const [n] = await db.select({ n: count() }).from(activityPoints).where(eq(activityPoints.activityId, activityId));
-    return c.json({ ok: true as const, pointCount: n?.n ?? 0 }, 200);
+    const owner = meId(c);
+    const result = await db.transaction(async (tx) => {
+      const row = await lockOwn(tx, activityId, owner);
+      if (!row) return "not_found" as const;
+      if (row.deletedAt) return "deleted" as const;
+      for (let i = 0; i < points.length; i += BATCH) {
+        await tx
+          .insert(activityPoints)
+          .values(points.slice(i, i + BATCH).map(([seq, t, lon, lat, ele, accuracy, speed]) => ({ activityId, seq, t: new Date(t), lon, lat, ele, accuracy, speed })))
+          .onConflictDoNothing();
+      }
+      // The newest point of this chunk is the last known position, unless a later chunk already set a newer one.
+      const newest = points.reduce((a, b) => (b[1] > a[1] ? b : a));
+      await tx
+        .update(activities)
+        .set({ lastPointAt: new Date(newest[1]), lastPosition: sql`ST_SetSRID(ST_MakePoint(${newest[2]}, ${newest[3]}), 4326)`, updatedAt: sql`now()` })
+        .where(and(eq(activities.id, activityId), isNull(activities.deletedAt), sql`(${activities.lastPointAt} is null or ${activities.lastPointAt} < ${new Date(newest[1])})`));
+      const [n] = await tx.select({ n: count() }).from(activityPoints).where(eq(activityPoints.activityId, activityId));
+      return n?.n ?? 0;
+    });
+    if (result === "not_found") return c.json({ error: "not_found" }, 404);
+    if (result === "deleted") return c.json({ error: "deleted" }, 410);
+    return c.json({ ok: true as const, pointCount: result }, 200);
   });
 
   app.openapi(routes.patch, async (c) => {
     const { id: activityId } = c.req.valid("param");
-    const row = await ownOrNull(activityId, meId(c));
-    if (!row) return c.json({ error: "not_found" }, 404);
-    if (row.a.deletedAt) return c.json({ error: "deleted" }, 410);
     const input = c.req.valid("json");
-    await db
-      .update(activities)
-      .set({
-        ...(input.endedAt !== undefined && { endedAt: new Date(input.endedAt) }),
-        ...(input.activity !== undefined && { activity: input.activity }),
-        ...(input.name !== undefined && { name: input.name || null }),
-        ...(input.note !== undefined && { note: input.note || null }),
-        ...(input.pauses !== undefined && { pauses: input.pauses }),
-        ...(input.autoPauses !== undefined && { autoPauses: input.autoPauses }),
-        ...(input.gaps !== undefined && { gaps: input.gaps }),
-        ...(input.waypoints !== undefined && { waypoints: input.waypoints }),
-        updatedAt: sql`now()`,
-      })
-      .where(eq(activities.id, activityId));
-    if (input.endedAt !== undefined || row.a.endedAt) await finishActivity(db, activityId, terrain);
+    const owner = meId(c);
+    const result = await db.transaction(async (tx) => {
+      const row = await lockOwn(tx, activityId, owner);
+      if (!row) return "not_found" as const;
+      if (row.deletedAt) return "deleted" as const;
+      const endedAt = input.endedAt !== undefined ? new Date(input.endedAt) : row.endedAt;
+      if (endedAt && row.startedAt && endedAt < row.startedAt) return "invalid" as const;
+      await tx
+        .update(activities)
+        .set({
+          ...(input.endedAt !== undefined && { endedAt }),
+          ...(input.activity !== undefined && { activity: input.activity }),
+          ...(input.name !== undefined && { name: input.name || null }),
+          ...(input.note !== undefined && { note: input.note || null }),
+          ...(input.pauses !== undefined && { pauses: input.pauses }),
+          ...(input.autoPauses !== undefined && { autoPauses: input.autoPauses }),
+          ...(input.gaps !== undefined && { gaps: input.gaps }),
+          ...(input.waypoints !== undefined && { waypoints: input.waypoints }),
+          updatedAt: sql`now()`,
+        })
+        .where(eq(activities.id, activityId));
+      if (endedAt) await finishActivity(tx, activityId, terrain);
+      return "ok" as const;
+    });
+    if (result === "not_found") return c.json({ error: "not_found" }, 404);
+    if (result === "deleted") return c.json({ error: "deleted" }, 410);
+    if (result === "invalid") return c.json({ error: "invalid_request" }, 400);
     const saved = await load(activityId);
     if (!saved) return c.json({ error: "not_found" }, 404);
     return c.json(toApi(saved), 200);
@@ -174,15 +195,18 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
 
   app.openapi(routes.remove, async (c) => {
     const { id: activityId } = c.req.valid("param");
-    const row = await ownOrNull(activityId, meId(c));
-    if (!row) return c.json({ error: "not_found" }, 404);
-    await db.transaction(async (tx) => {
+    const owner = meId(c);
+    const found = await db.transaction(async (tx) => {
+      const row = await lockOwn(tx, activityId, owner);
+      if (!row) return false;
       await tx.delete(activityPoints).where(eq(activityPoints.activityId, activityId));
       await tx
         .update(activities)
-        .set({ geom: null, lastPosition: null, gaps: [], waypoints: [], name: null, note: null, deletedAt: row.a.deletedAt ?? sql`now()`, updatedAt: sql`now()` })
+        .set({ geom: null, lastPosition: null, lastPointAt: null, durationS: null, movingS: null, distanceM: null, estimatedM: null, gainM: null, lossM: null, climbSource: null, pauses: [], autoPauses: [], gaps: [], waypoints: [], name: null, note: null, deletedAt: row.deletedAt ?? sql`now()`, updatedAt: sql`now()` })
         .where(eq(activities.id, activityId));
+      return true;
     });
+    if (!found) return c.json({ error: "not_found" }, 404);
     return c.json({ ok: true as const }, 200);
   });
 

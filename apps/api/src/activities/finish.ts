@@ -1,6 +1,6 @@
 import { countsForDistance, type Gap, type Point, pieces, type Span, trackStats } from "@trailaroo/core/recording";
 import { gapSchema, spanSchema } from "@trailaroo/core/recording-schemas";
-import { activities, activityPoints, and, asc, type Db, eq, gt, sql } from "@trailaroo/db";
+import { activities, activityPoints, and, asc, type Db, eq, gt, isNull, sql } from "@trailaroo/db";
 import { z } from "zod";
 
 /** Climb from a terrain model (arrives with Task 9); null means it has no answer, so the GPS heights are used. */
@@ -27,7 +27,7 @@ export async function* pointPages(db: Db, id: string): AsyncGenerator<Point[]> {
 
 /** Works out a finished recording's stats and track from its saved points. Safe to run again. */
 export async function finishActivity(db: Db, id: string, terrain?: Terrain): Promise<void> {
-  const [row] = await db.select().from(activities).where(eq(activities.id, id));
+  const [row] = await db.select().from(activities).where(and(eq(activities.id, id), isNull(activities.deletedAt)));
   if (!row?.startedAt || !row.endedAt) return;
   const points: Point[] = [];
   for await (const page of pointPages(db, id)) points.push(...page);
@@ -68,5 +68,5 @@ export async function finishActivity(db: Db, id: string, terrain?: Terrain): Pro
       geom,
       updatedAt: sql`now()`,
     })
-    .where(eq(activities.id, id));
+    .where(and(eq(activities.id, id), isNull(activities.deletedAt)));
 }
