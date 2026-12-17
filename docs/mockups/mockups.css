@@ -89,7 +89,7 @@ body[data-recording] .nav .nav-record .lbl { display: none; }
 .chips { display: flex; gap: var(--space-2); overflow-x: auto; padding: 2px 2px var(--space-1); scrollbar-width: none; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
 .chip { flex: none; display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--tap); padding: 0 var(--space-4); border-radius: 999px; border: 1.5px solid var(--border); background: transparent; color: var(--text); font-size: var(--step--1); font-weight: 650; cursor: pointer; white-space: nowrap; }
-.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
 .chip:disabled { border: 1.5px dashed var(--border); background: transparent; color: var(--text-muted); cursor: not-allowed; }
 .chip .count { font-variant-numeric: tabular-nums; opacity: 0.85; }
 
@@ -194,7 +194,7 @@ button.row { width: 100%; border: 0; background: none; text-align: left; cursor:
 .notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-3); align-items: start; padding: var(--space-3) var(--space-4); border-radius: var(--radius-m); background: var(--surface); border-left: 6px solid var(--severity, var(--border)); }
 .notice > .icon { color: var(--severity, var(--text-muted)); margin-top: 1px; }
 .notice .src { grid-column: 2; color: var(--text-muted); font-size: var(--step--1); }
-.notice h3 { font-size: var(--step-0); }
+.notice h2, .notice h3 { font-size: var(--step-0); }
 .notice[data-severity="danger"] { --severity: var(--danger); }
 .notice[data-severity="warning"] { --severity: var(--warn); }
 .notice[data-severity="ok"] { --severity: var(--ok); }

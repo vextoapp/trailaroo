@@ -54,7 +54,7 @@
   .controls .btn { min-height: var(--tap-trail); flex-direction: column; gap: 2px; font-size: 0.75rem; padding: var(--space-2) 0; white-space: normal; }
   .controls .pause { grid-column: 1 / -1; flex-direction: row; font-size: var(--step-1); min-height: 64px; }
   .notice.loud { border-left-width: 8px; }
-  .notice.loud h3 { font-size: var(--step-1); }
+  .notice.loud h2, .notice.loud h3 { font-size: var(--step-1); }
 
   .pocket { position: fixed; inset: 0; z-index: 50; background: #000000; color: #E9F0ED; display: grid; place-content: center; gap: var(--space-6); text-align: center; padding: var(--space-5); }
   .pocket .value { font-size: var(--step-5); font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -106,55 +106,55 @@
     <h1>Record</h1>
     <section aria-labelledby="act-h">
       <h2 id="act-h">Activity</h2>
-      <div class="picker" data-single>
-        <div role="group" aria-labelledby="fam-foot">
+      <div class="picker" data-single role="radiogroup" aria-labelledby="act-h">
+        <div>
           <p class="fam-name" id="fam-foot">On foot</p>
           <div class="chips wrap">
-            <button type="button" class="chip" aria-pressed="true" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Hiking</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Walking</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Running</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Trail running</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Backpacking</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Bird watching</button>
+            <button type="button" class="chip" role="radio" aria-checked="true" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Hiking</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Walking</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Running</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Trail running</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Backpacking</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span>Bird watching</button>
           </div>
         </div>
-        <div role="group" aria-labelledby="fam-technical">
+        <div>
           <p class="fam-name" id="fam-technical">Technical on foot</p>
           <div class="chips wrap">
-            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Rock climbing</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Via ferrata</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Rock climbing</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="technical"><svg aria-hidden="true"><use href="icons.svg#f-technical"/></svg></span>Via ferrata</button>
           </div>
         </div>
-        <div role="group" aria-labelledby="fam-bike">
+        <div>
           <p class="fam-name" id="fam-bike">Bike</p>
           <div class="chips wrap">
-            <button type="button" class="chip" aria-pressed="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Mountain biking</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Road biking</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Bike touring</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Horse riding</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Mountain biking</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Road biking</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Bike touring</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="3 km/h" data-offroute="on"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span>Horse riding</button>
           </div>
         </div>
-        <div role="group" aria-labelledby="fam-vehicle">
+        <div>
           <p class="fam-name" id="fam-vehicle">Vehicle</p>
           <div class="chips wrap">
-            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Off-road driving</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Scenic driving</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Off-road driving</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="vehicle"><svg aria-hidden="true"><use href="icons.svg#f-vehicle"/></svg></span>Scenic driving</button>
           </div>
         </div>
-        <div role="group" aria-labelledby="fam-snow">
+        <div>
           <p class="fam-name" id="fam-snow">Snow</p>
           <div class="chips wrap">
-            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Skiing</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Cross-country skiing</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Snowshoeing</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Skiing</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Cross-country skiing</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="1 km/h" data-offroute="on"><span class="family" data-family="snow"><svg aria-hidden="true"><use href="icons.svg#f-snow"/></svg></span>Snowshoeing</button>
           </div>
         </div>
-        <div role="group" aria-labelledby="fam-water">
+        <div>
           <p class="fam-name" id="fam-water">Water and camp</p>
           <div class="chips wrap">
-            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Paddle sports</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Fishing</button>
-            <button type="button" class="chip" aria-pressed="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Camping</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Paddle sports</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Fishing</button>
+            <button type="button" class="chip" role="radio" aria-checked="false" data-auto="" data-offroute="off"><span class="family" data-family="water"><svg aria-hidden="true"><use href="icons.svg#f-water"/></svg></span>Camping</button>
           </div>
         </div>
       </div>
@@ -195,7 +195,7 @@
     <h1>Record</h1>
     <div class="notice loud" data-severity="warning" role="alert">
       <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
-      <div><h3>Recording in another tab</h3><p>A recording is already running in another tab or window of this app. Only one recording can run at a time, so you can't start another here. Switch to that tab to pause or finish it.</p></div>
+      <div><h2>Recording in another tab</h2><p>A recording is already running in another tab or window of this app. Only one recording can run at a time, so you can't start another here. Switch to that tab to pause or finish it.</p></div>
       <div class="actions"><button type="button" class="btn">Check again</button></div>
     </div>
     <button type="button" class="btn btn-primary start" disabled aria-describedby="other-why"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start recording</button>
@@ -207,16 +207,16 @@
     <div class="banner-slot">
       <div class="notice loud" data-severity="warning" role="status" data-in="autopaused">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>
-        <div><h3>Paused: not moving</h3><p>Auto-pause stopped the clock at 1:12. It starts again as soon as you move.</p></div>
+        <div><h2>Paused: not moving</h2><p>Auto-pause stopped the clock at 1:12. It starts again as soon as you move.</p></div>
       </div>
       <div class="notice loud" data-severity="danger" role="alert" data-in="offroute">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
-        <div><h3>You're 40 m off the trail</h3><p>The trail is to your south-west, bearing 215°. The map draws a line back to it.</p></div>
+        <div><h2>You're 40 m off the trail</h2><p>The trail is to your south-west, bearing 215°. The map draws a line back to it.</p></div>
         <div class="actions"><button type="button" class="btn btn-primary">Route back to trail</button><button type="button" class="btn" data-set="state=recording">I'm going this way on purpose</button></div>
       </div>
       <div class="notice loud" data-severity="warning" role="alert" data-in="gap">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud-off"/></svg>
-        <div><h3>4 minutes weren't recorded</h3><p>The app was closed from 2:14 to 2:18 pm. How should we fill the gap?</p></div>
+        <div><h2>4 minutes weren't recorded</h2><p>The app was closed from 2:14 to 2:18 pm. How should we fill the gap?</p></div>
         <div class="actions"><button type="button" class="btn btn-primary" data-set="state=recording">Follow the trail</button><button type="button" class="btn" data-set="state=recording">Straight line</button><button type="button" class="btn btn-quiet" data-set="state=recording">Leave the gap</button></div>
         <p class="src">Filled distance is marked as estimated in your summary.</p>
       </div>
@@ -303,6 +303,7 @@
   document.querySelector(".picker").addEventListener("click", (e) => {
     const c = e.target.closest(".chip");
     if (!c) return;
+    document.querySelectorAll(".picker .chip").forEach((x) => x.setAttribute("aria-checked", String(x === c)));
     const row = document.getElementById("row-auto");
     row.hidden = !c.dataset.auto;
     if (c.dataset.auto) document.getElementById("auto-meta").textContent = `Pauses when you're slower than ${c.dataset.auto} for 30 seconds, and carries on when you move.`;
