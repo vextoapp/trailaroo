@@ -480,7 +480,7 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
     const r = createRecorder({ db: openRecorderDb(), source });
     shared = r;
     document.addEventListener("visibilitychange", () => (document.hidden ? r.pageHidden() : r.pageVisible()));
-    void r.resume();
+    r.resume().catch((e) => console.error("recorder: couldn't resume", e));
   }
   return shared;
 }

@@ -1,4 +1,4 @@
-// Runs from the app layout while a recording is open (components/recording-keeper.tsx), on any page: brings the
+// Runs from the root layout while a recording is open (components/recording-keeper.tsx, mounted in the root layout), on any page: brings the
 // recorder back after a reload, keeps the screen on, and clears the header's flag when nothing is recording.
 // Loaded lazily, so Dexie and the recorder stay out of every page's first load when nobody is recording.
 import { recorder } from "./recorder";

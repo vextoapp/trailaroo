@@ -67,6 +67,14 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   const awake = useSyncExternalStore(subscribeAwake, awakeHeld, () => false);
   const [failed, setFailed] = useState<"finish" | "command">();
   const [finishing, setFinishing] = useState(false);
+  // Finishing that takes over 10 s (a stuck write): the sheet can be closed again; the finish carries on regardless.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!finishing) return;
+    const id = setTimeout(() => setSlow(true), 10_000);
+    return () => clearTimeout(id);
+  }, [finishing]);
   const [battery, setBattery] = useState<{ level: number; hoursLeft: number | null }>();
   const [track, setTrack] = useState<Position[]>([]);
   const points = useRef<Point[]>([]);
@@ -315,17 +323,18 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       {pocket && <PocketScreen time={clock(numbers.elapsedS)} distance={formatDistance(numbers.distanceM)} onClose={() => setPocket(false)} />}
       <Sheet
         open={confirming}
-        busy={finishing}
+        busy={finishing && !slow}
         onClose={() => setConfirming(false)}
         title={rt("record.finish.title")}
         foot={
           <>
-            <button type="button" className="btn" disabled={finishing} onClick={() => setConfirming(false)}>{rt("record.finish.keep")}</button>
+            <button type="button" className="btn" disabled={finishing && !slow} onClick={() => setConfirming(false)}>{rt("record.finish.keep")}</button>
             <button type="button" className="btn btn-primary" disabled={finishing} onClick={() => void finish()}>{rt("record.finish")}</button>
           </>
         }
       >
         <p>{rt("record.finish.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
+        {finishing && slow && <p className="meta" role="status">{rt("record.finish.slow")}</p>}
         {failed === "finish" && (
           <div className="notice loud" data-severity="danger" role="alert">
             <Icon id="i-alert" />

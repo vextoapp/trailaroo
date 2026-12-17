@@ -114,5 +114,6 @@
   "record.error.open.body": "Your browser may be blocking storage (private browsing, or site data turned off). Nothing can be recorded until it's allowed.",
   "record.screenRetry": "Keep the screen on",
   "record.error.finish": "Couldn't finish the recording. It's still recording and nothing is lost. Tap Finish to try again.",
-  "record.error.command": "That didn't work. Try again."
+  "record.error.command": "That didn't work. Try again.",
+  "record.finish.slow": "Still saving. You can close this; the recording keeps going until it's saved."
 }
