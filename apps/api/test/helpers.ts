@@ -39,3 +39,11 @@ export async function signIn(api: Awaited<ReturnType<typeof testApi>>, email: st
   if (res.status !== 200) throw new Error(`code sign-in answered ${res.status}: ${await res.text()}`);
   return res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
 }
+
+/** The signed-in person's user id (what a recording's create carries as its owner). */
+export async function userId(api: Awaited<ReturnType<typeof testApi>>, cookie: string): Promise<string> {
+  const res = await api.app.request("/v1/me", { headers: browser({ cookie }) });
+  const me = (await res.json()) as { id?: string };
+  if (!me.id) throw new Error(`/v1/me answered ${res.status}`);
+  return me.id;
+}

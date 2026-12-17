@@ -4,11 +4,12 @@ import { sql } from "@trailaroo/db";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { browser, signIn, testApi } from "./helpers";
+import { browser, signIn, testApi, userId } from "./helpers";
 
 let api: Awaited<ReturnType<typeof testApi>>;
 let alex = "";
 let sam = "";
+const owners = new Map<string, string>();
 const T0 = Date.UTC(2026, 11, 1, 22, 0, 0);
 const [trail] = trailFile.trails;
 
@@ -29,8 +30,10 @@ const line = (n: number, lengthM = 1000, from = 0, jumpAt = -1, jumpS = 0) =>
     const sec = i + (jumpAt >= 0 && i >= jumpAt ? jumpS : 0);
     return [i, T0 + sec * 1000, 149 + (i * lengthM) / (n - 1) / 91_000, -35, 600 + (i % 100), 5, 1] as const;
   });
-const start = async (cookie: string, id = uuidv7(), extra: object = {}) =>
-  call(cookie, "POST", "/v1/activities", { id, activity: "hiking", trail: null, startedAt: T0, ...extra });
+const start = async (cookie: string, id = uuidv7(), extra: object = {}) => {
+  if (!owners.has(cookie)) owners.set(cookie, await userId(api, cookie));
+  return call(cookie, "POST", "/v1/activities", { id, owner: owners.get(cookie), activity: "hiking", trail: null, startedAt: T0, ...extra });
+};
 const sendPoints = (cookie: string, id: string, points: readonly (readonly unknown[])[]) => call(cookie, "POST", `/v1/activities/${id}/points`, { points });
 const geomPieces = async (id: string) => {
   const rows = (await api.database.db.execute(sql`select ST_NumGeometries(geom)::int as n from activities where id = ${id}`)) as unknown as { rows?: { n: number }[] } | { n: number }[];
@@ -55,6 +58,19 @@ describe("activities", () => {
     expect((await start(sam, id)).status).toBe(404);
     expect((await call("", "GET", `/v1/activities/${id}`)).status).toBe(401);
     expect((await call(alex, "GET", `/v1/activities/${id}`)).status).toBe(200);
+  });
+
+  it("refuses a create meant for another account, without storing the answer for that key", async () => {
+    const id = uuidv7();
+    const key = uuidv7();
+    const body = JSON.stringify({ id, owner: owners.get(alex), activity: "hiking", trail: null, startedAt: T0 });
+    const send = (cookie: string) => api.app.request("/v1/activities", { method: "POST", headers: browser({ cookie, "Idempotency-Key": key }), body });
+    const wrong = await send(sam);
+    expect(wrong.status).toBe(409);
+    expect(await wrong.json()).toEqual({ error: "wrong_account" });
+    expect(await rowOf(id)).toBeUndefined();
+    expect((await send(alex)).status).toBe(201);
+    expect((await call(sam, "GET", `/v1/activities/${id}`)).status).toBe(404);
   });
 
   it("starting twice gives the same activity, and an unknown trail is just left off", async () => {

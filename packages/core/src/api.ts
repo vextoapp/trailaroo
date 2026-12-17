@@ -230,8 +230,12 @@ export const profileInputSchema = z.object({
 const epochMs = z.number().int().min(0).max(MAX_EPOCH_MS);
 const waypointSchema = z.object({ id: z.uuid(), t: epochMs, lon: z.number().min(-180).max(180), lat: z.number().min(-90).max(90), name: z.string().max(80).optional() });
 
-/** Start a recording. The id is made on the phone, so a replay finds the same activity. */
-export const activityCreateSchema = z.object({ id: z.uuid({ version: "v7" }), activity: activitySchema, trail: z.string().regex(/^[a-z0-9-]+$/).nullable(), startedAt: epochMs });
+/**
+ * Start a recording. The id is made on the phone, so a replay finds the same activity. `owner` is the user id the
+ * phone recorded it for: a create sent under any other session is refused (409 wrong_account), so a write queued
+ * before a sign-out can never land in the next person's account.
+ */
+export const activityCreateSchema = z.object({ id: z.uuid({ version: "v7" }), owner: z.string().min(1).max(200), activity: activitySchema, trail: z.string().regex(/^[a-z0-9-]+$/).nullable(), startedAt: epochMs });
 /** A chunk of points, as [seq, t, lon, lat, ele, accuracy, speed]. Sending a point again changes nothing. */
 export const activityPointsSchema = z.object({ points: z.array(pointTupleSchema).min(1).max(600) });
 /** Finish or edit a recording. Sending `endedAt` makes the server work out the stats and the track. */

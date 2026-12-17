@@ -1,11 +1,13 @@
 import type { Fix, Point } from "@trailaroo/core/recording";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LocationSource } from "../location";
 import type { OutboxEntry, OutboxEvent, WriteMethod } from "../outbox";
 import { openRecorderDb, type Recording } from "./db";
 import { createRecorder } from "./recorder";
-import { CHUNK_MS, CHUNK_POINTS, createUploader } from "./upload";
+import { CHUNK_MS, CHUNK_POINTS, createUploader, forgetAccount, signedInAccount } from "./upload";
+
+vi.mock("../lighthouse", () => ({ identifyMember: async () => {} }));
 
 /**
  * An outbox the test drives. Online, it sends each write as soon as it's queued (oldest first) and reports it `sent`.
@@ -55,6 +57,11 @@ function fakeOutbox() {
         await Promise.resolve();
       }
     },
+    /** The API answered 401: the outbox keeps its writes and says so. */
+    signInNeeded() {
+      box.online = false;
+      emit({ type: "sign-in-needed" });
+    },
     /** Every queued write is now older than the outbox keeps them. */
     expireAll() {
       for (const e of list.filter((x) => x.state === "queued")) {
@@ -86,7 +93,7 @@ const START = { activity: "hiking", batterySaver: false, autoPauseOn: false, off
 
 let n = 0;
 /** The real recorder on fake-indexeddb, wired to the uploader the way `recorder()` wires them. */
-function setup(account: string | null = "account-a") {
+function setup(account: string | null = "account-a", ask?: () => Promise<string | undefined>) {
   const db = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `up${n++}` });
   const clock = { now: 0 };
   let onFix: ((f: Fix) => void) | undefined;
@@ -102,7 +109,7 @@ function setup(account: string | null = "account-a") {
   const rec = createRecorder({ db, source, now: () => clock.now, lock: (_, fn) => fn().then(() => true), flag: () => true });
   const box = fakeOutbox();
   const who: { id: string | undefined } = { id: account ?? undefined };
-  const up = createUploader({ db, outbox: box, account: async () => who.id, now: () => clock.now, save: (id, patch) => rec.update(id, patch) });
+  const up = createUploader({ db, outbox: box, account: ask ?? (async () => who.id), now: () => clock.now, save: (id, patch) => rec.update(id, patch) });
   rec.on((e) => void up[e.type](e.recording));
   let i = 0;
   /** `count` more fixes, `everyMs` apart, each handled by the recorder and the uploader before the next comes. */
@@ -124,7 +131,7 @@ describe("uploader", () => {
     const r = await rec.start(START);
     await walk(r.id, 250);
     expect(kinds(box.enqueued)).toEqual(["create", "points", "points"]);
-    expect(box.enqueued[0]?.body).toEqual({ id: r.id, activity: "hiking", trail: null, startedAt: 0 });
+    expect(box.enqueued[0]?.body).toEqual({ id: r.id, owner: "account-a", activity: "hiking", trail: null, startedAt: 0 });
     expect(chunks(box.enqueued)).toEqual([
       [0, 119],
       [120, 239],
@@ -327,6 +334,61 @@ describe("uploader", () => {
     expect(sentSeqs(box)).toEqual(range(130));
   });
 
+  it("keeps a recording whose create reached another account's session, and sends it again for its owner", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    box.online = false;
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    expect(box.enqueued[0]?.body).toMatchObject({ owner: "account-a" });
+    box.refusals = [
+      { status: 409, error: "wrong_account" }, // B's cookie was in the browser when the outbox sent it
+      { status: 404, error: "not_found" },
+    ];
+    box.online = true;
+    await box.flush();
+    await up.pending(r.id);
+    expect((await stored(r.id)).upload).toMatchObject({ created: false, sentSeq: 0 });
+    expect((await stored(r.id)).upload.gone).toBeUndefined();
+    expect((await box.entries()).filter((e) => e.error === "wrong_account")).toEqual([]);
+    await up.resume(); // A is signed in again
+    await up.pending(r.id);
+    expect(kinds(box.sent)).toEqual(["create", "points"]);
+    expect(sentSeqs(box)).toEqual(range(130));
+  });
+
+  it("drops a recording's waiting writes when the session ends, and sends from the phone after sign-in", async () => {
+    const { rec, box, walk, up, who } = setup();
+    box.online = false;
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    expect(await up.pending(r.id)).toBe(2);
+    who.id = undefined;
+    box.signInNeeded();
+    expect(await up.pending(r.id)).toBe(0);
+    await walk(r.id, 70);
+    who.id = "account-a";
+    box.online = true;
+    await up.resume();
+    await up.pending(r.id);
+    expect(kinds(box.sent)).toEqual(["create", "points"]);
+    expect(sentSeqs(box)).toEqual(range(200));
+  });
+
+  it("doesn't ask for the create again when only a chunk expired", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    box.online = false;
+    await walk(r.id, 120);
+    box.expireAll();
+    await up.pending(r.id);
+    box.online = true;
+    await box.flush();
+    await up.pending(r.id);
+    expect(kinds(box.sent)).toEqual(["create", "points"]);
+    expect((await stored(r.id)).upload).toMatchObject({ created: true, sentSeq: 130 });
+  });
+
   it("sends a name or note changed after the finish", async () => {
     const { rec, box, walk, up, stored } = setup();
     const r = await rec.start(START);
@@ -340,5 +402,45 @@ describe("uploader", () => {
     expect(box.sent.at(-1)?.body).toMatchObject({ name: "Booroomba Rocks" });
     expect(box.sent.at(-1)?.key).not.toBe(box.sent.at(-2)?.key);
     expect((await stored(r.id)).upload.saved).toBe(true);
+  });
+});
+
+describe("signedInAccount", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    forgetAccount();
+  });
+  const browserish = (cookie: string) => {
+    const doc = { cookie };
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("location", { protocol: "http:" });
+    vi.stubGlobal("window", { dispatchEvent: () => true });
+    return doc;
+  };
+
+  it("asks the API once per sign-in", async () => {
+    browserish("ta_signed_in=1");
+    const fetch = vi.fn(async () => Response.json({ id: "account-a", name: "Alex" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await signedInAccount()).toBe("account-a");
+    expect(await signedInAccount()).toBe("account-a");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks at most once while the session has expired, however many fixes come in", async () => {
+    browserish("ta_signed_in=1");
+    const fetch = vi.fn(async () => Response.json({ error: "sign_in_required" }, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    const { rec, box, walk } = setup(null, signedInAccount);
+    const r = await rec.start(START);
+    await walk(r.id, 300);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(box.enqueued).toEqual([]);
+  });
+
+  it("doesn't take an answer that isn't an account", async () => {
+    browserish("ta_signed_in=1");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: 42 })));
+    expect(await signedInAccount()).toBeUndefined();
   });
 });

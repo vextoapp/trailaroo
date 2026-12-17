@@ -23,7 +23,7 @@ const routes = {
     path: "/v1/activities",
     summary: "Start saving a recording (sending the same id again returns it)",
     request: { body: body(activityCreateSchema) },
-    responses: { 201: json("Started", apiActivitySchema), 200: json("Already started", apiActivitySchema), 401: err("Not signed in"), 404: err("Not yours"), 410: err("Deleted") },
+    responses: { 201: json("Started", apiActivitySchema), 200: json("Already started", apiActivitySchema), 401: err("Not signed in"), 404: err("Not yours"), 409: err("Recorded for another account"), 410: err("Deleted") },
   }),
   points: createRoute({
     method: "post",
@@ -119,6 +119,8 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
   app.openapi(routes.create, async (c) => {
     const owner = meId(c);
     const input = c.req.valid("json");
+    // Never stored by the idempotency layer (a 409), so the same request still works later for its owner.
+    if (input.owner !== owner) return c.json({ error: "wrong_account" }, 409);
     const [t] = input.trail ? await db.select({ id: trails.id }).from(trails).where(eq(trails.slug, input.trail)) : [];
     const made = await db
       .insert(activities)

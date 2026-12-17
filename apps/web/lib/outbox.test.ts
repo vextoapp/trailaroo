@@ -1,6 +1,6 @@
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
-import { backoffMs, createOutbox, MAX_AGE_MS, MAX_SERVER_ERRORS, type OutboxEvent } from "./outbox";
+import { backoffMs, createOutbox, dropRecordingWrites, MAX_AGE_MS, MAX_SERVER_ERRORS, type OutboxEvent } from "./outbox";
 
 type Call = { path: string; key: string | null };
 /** A fake API: answers each request with the next status in `script` (or throws for "offline"), then stays offline. */
@@ -46,6 +46,17 @@ describe("outbox", () => {
     await box.flush(); // back online
     expect((await box.entries()).map((e) => e.key)).toEqual([]);
     expect(api.calls.map((c) => c.key)).toEqual([a, a, a, b]);
+  });
+
+  it("drops waiting recording uploads on sign-out, and keeps every other write", async () => {
+    const { box } = make([]);
+    await box.enqueue({ method: "POST", path: "/v1/activities", body: {} });
+    await box.enqueue({ method: "POST", path: "/v1/activities/a/points", body: {} });
+    await box.enqueue({ method: "PATCH", path: "/v1/activities/a", body: {} });
+    await box.enqueue({ method: "DELETE", path: "/v1/activities/b" });
+    await box.enqueue({ method: "POST", path: "/v1/trails/x/reviews", body: {} });
+    await dropRecordingWrites(box);
+    expect((await box.entries()).map((e) => `${e.method} ${e.path}`)).toEqual(["DELETE /v1/activities/b", "POST /v1/trails/x/reviews"]);
   });
 
   it("keeps a write and asks for sign-in on 401", async () => {

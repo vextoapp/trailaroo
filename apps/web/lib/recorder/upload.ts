@@ -2,8 +2,9 @@
 // truth: points are read from trailaroo-rec for each request, `upload.sentSeq` moves only when the outbox says a
 // chunk was sent, and a recording only goes to the account it belongs to. Load only from lazy chunks (Dexie).
 import { v5 as uuidv5 } from "uuid";
-import type { Outbox, OutboxEntry, OutboxEvent } from "../outbox";
-import { isSignedIn } from "../signed-in";
+import * as z from "zod/mini";
+import { dropRecordingWrites, type Outbox, type OutboxEntry, type OutboxEvent } from "../outbox";
+import { isSignedIn, markSignedIn } from "../signed-in";
 import type { RecorderDb, Recording } from "./db";
 
 /** While recording, a chunk goes up every 2 minutes or 120 points, whichever comes first. */
@@ -132,10 +133,12 @@ export function createUploader(d: {
     for (const { e } of stale) await drop(e.key);
     const queued = mine.filter(({ e }) => e.state === "queued");
     for (const { e, w } of queued) writes.set(e.key, w);
-    if (stale.length) await setUpload(r, { created: false, finishQueued: false });
+    // Only what was dropped is asked for again: a chunk that expired doesn't undo a create the server confirmed.
+    if (stale.some(({ w }) => w.kind === "create")) await setUpload(r, { created: false });
+    if (stale.some(({ w }) => w.kind === "finish")) await setUpload(r, { finishQueued: false });
 
     if (!r.upload.created && !queued.some(({ w }) => w.kind === "create")) {
-      await enqueue(keyFor(`${id}:create`), { id, kind: "create" }, { method: "POST", path: createPath, body: { id, activity: r.activity, trail: r.trail?.slug ?? null, startedAt: r.startedAt } });
+      await enqueue(keyFor(`${id}:create`), { id, kind: "create" }, { method: "POST", path: createPath, body: { id, owner: me, activity: r.activity, trail: r.trail?.slug ?? null, startedAt: r.startedAt } });
     }
 
     const pending = queued.find(({ w }) => w.kind === "points");
@@ -188,6 +191,12 @@ export function createUploader(d: {
   async function onFailed(key: string, w: Write, error: string) {
     const r = await db.recordings.get(w.id);
     if (!r) return;
+    // Sent while another account's session was in the browser: the server refused it, the phone still has it all.
+    if (error === "wrong_account") {
+      await drop(key);
+      if (waiting.get(w.id)?.key === key) waiting.delete(w.id);
+      return;
+    }
     // A refusal while another account is signed in is about that account, not this recording.
     if (isGone(w, r, error) && r.owner === (await account())) return gone(r);
     // Any other refusal: the next chunk starts from the last sent point again, so nothing is skipped.
@@ -198,6 +207,15 @@ export function createUploader(d: {
   const replayId = (id: string) => step(id, true);
 
   outbox.subscribe((e: OutboxEvent) => {
+    if (e.type === "sign-in-needed") {
+      // The session ended: nothing waits to go out under whoever signs in next. `resume` queues it again from the phone.
+      void serial(async () => {
+        await dropRecordingWrites(outbox);
+        writes.clear();
+        waiting.clear();
+      });
+      return;
+    }
     if (e.type !== "sent" && e.type !== "failed" && e.type !== "expired") return;
     const w = writes.get(e.key);
     if (!w) return;
@@ -247,27 +265,33 @@ export function createUploader(d: {
 }
 export type Uploader = ReturnType<typeof createUploader>;
 
+const meSchema = z.object({ id: z.string().check(z.minLength(1)) });
+/** After an answer that wasn't an account (offline, a server error), wait this long before asking again. */
+const ASK_AGAIN_MS = 60_000;
 let known: Promise<string | undefined> | undefined;
+let askAgainAt = 0;
 /**
  * The signed-in account's id, asked of the API once per sign-in (the session cookie is HttpOnly). Undefined when
- * signed out, or when it can't be asked now (offline): then nothing is queued until it can.
+ * signed out, or when it can't be told now (offline): then nothing is queued until it can. A 401 means the session
+ * ended, so the hint is cleared and nothing is asked again until the next sign-in.
  */
 export function signedInAccount(): Promise<string | undefined> {
   if (!isSignedIn()) {
     known = undefined;
     return Promise.resolve(undefined);
   }
-  if (!known) {
+  if (!known || (askAgainAt && Date.now() >= askAgainAt)) {
+    askAgainAt = 0;
     const asked = fetch("/v1/me", { cache: "no-store" })
       .then(async (res) => {
-        const me: unknown = res.ok ? await res.json() : undefined;
-        const id = (me as { id?: unknown } | undefined)?.id;
-        return typeof id === "string" ? id : undefined;
+        if (res.status === 401) markSignedIn(false);
+        const me = meSchema.safeParse(res.ok ? await res.json() : undefined);
+        return me.success ? me.data.id : undefined;
       })
       .catch(() => undefined);
     known = asked;
     void asked.then((id) => {
-      if (id === undefined && known === asked) known = undefined; // ask again next time
+      if (id === undefined && known === asked) askAgainAt = Date.now() + ASK_AGAIN_MS;
     });
   }
   return known;
@@ -275,4 +299,5 @@ export function signedInAccount(): Promise<string | undefined> {
 /** Forget the account (signed in or out, or the API said the session ended). */
 export const forgetAccount = () => {
   known = undefined;
+  askAgainAt = 0;
 };

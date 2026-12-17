@@ -4,7 +4,7 @@ import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { finishActivity } from "../src/activities/finish";
 import { createTerrain, type Terrain } from "../src/activities/terrain";
-import { browser, signIn, testApi } from "./helpers";
+import { browser, signIn, testApi, userId } from "./helpers";
 
 // Zoom-12 tile 3744/2477 covers Canberra's south (about 149.06 to 149.15 E). Its pixels rise 1 m per pixel west to east.
 const TILE = { x: 3744, y: 2477 };
@@ -42,7 +42,7 @@ const call = (method: string, path: string, body?: object) =>
 /** Walks east across the tile from pixel 20 to pixel 220 (about 1.7 km at 1 m of rise per pixel), a point every 10 s. GPS heights say flat 600. */
 const walkAndFinish = async () => {
   const id = uuidv7();
-  await call("POST", "/v1/activities", { id, activity: "hiking", trail: null, startedAt: T0 });
+  await call("POST", "/v1/activities", { id, owner: await userId(api, cookie), activity: "hiking", trail: null, startedAt: T0 });
   const points = Array.from({ length: 41 }, (_, i) => [i, T0 + i * 10_000, lonOfPixel(20 + 5 * i), LAT, 600, 5, 1]);
   expect((await call("POST", `/v1/activities/${id}/points`, { points })).status).toBe(200);
   expect((await call("PATCH", `/v1/activities/${id}`, { endedAt: T0 + 400_000 })).status).toBe(200);
@@ -96,7 +96,7 @@ describe("climb from terrain", () => {
     const walker = await signIn(bare, "terrain.bare@example.com", "192.0.2.91");
     const id = uuidv7();
     const send = (method: string, path: string, body: object) => bare.app.request(path, { method, headers: browser({ cookie: walker, "Idempotency-Key": uuidv7() }), body: JSON.stringify(body) });
-    await send("POST", "/v1/activities", { id, activity: "hiking", trail: null, startedAt: T0 });
+    await send("POST", "/v1/activities", { id, owner: await userId(bare, walker), activity: "hiking", trail: null, startedAt: T0 });
     await send("POST", `/v1/activities/${id}/points`, { points: Array.from({ length: 41 }, (_, i) => [i, T0 + i * 10_000, lonOfPixel(20 + 5 * i), LAT, 600 + i, 5, 1]) });
     expect((await send("PATCH", `/v1/activities/${id}`, { endedAt: T0 + 400_000 })).status).toBe(200);
     const [row] = await bare.database.db.select().from(activities).where(eq(activities.id, id));
