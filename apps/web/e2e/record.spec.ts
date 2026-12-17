@@ -98,7 +98,8 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
     return setGeolocation(g);
   };
 
-  await walk(context, page, first, { speedMps: 1.4 });
+  // A brisk 3 m/s keeps the fix count (and CI time) down; hiking still keeps every fix at that speed.
+  await walk(context, page, first, { speedMps: 3 });
   // Stats refresh at most every 5 s of page time: let one go by.
   await page.clock.runFor(6000);
   await expect.poll(() => metres(page)).toBeGreaterThanOrEqual(190);
@@ -111,7 +112,7 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
   // The recorder carries on by itself.
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start recording" })).toHaveCount(0);
-  await walk(context, page, second, { speedMps: 1.4 });
+  await walk(context, page, second, { speedMps: 3 });
   await page.clock.runFor(6000);
   // The app's own distance: both stretches, not the 100 m moved while away.
   expect(await metres(page)).toBeGreaterThan(285);
@@ -128,7 +129,7 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
   expect(db.recordings[0]?.state).toBe("finished");
   expect(db.recordings[0]?.gaps).toHaveLength(1);
   // Nothing from before leaving was lost: every earlier point is still there, with the same seq and time.
-  expect(before.length).toBeGreaterThan(100);
+  expect(before.length).toBeGreaterThan(60);
   const have = new Set(db.points.map((p) => `${p.seq}@${p.t}`));
   for (const p of before) expect(have.has(`${p.seq}@${p.t}`)).toBe(true);
   // No point twice, no hole: seq runs 0..n-1.
