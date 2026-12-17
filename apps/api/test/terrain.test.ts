@@ -157,6 +157,15 @@ describe("climb from terrain", () => {
     expect((await rowOf(id))?.climbSource).toBe("terrain");
   });
 
+  it("doesn't read the terrain for a track too long to sample, so one finish can't tie up the API", async () => {
+    // 600 points back and forth across the tile: about 4,800 km, which would be some 190,000 terrain reads.
+    const points = Array.from({ length: 600 }, (_, i) => [i, T0 + i * 1000, lonOfPixel(i % 2 ? 250 : 5), LAT, 600 + (i % 2), 5, 1]);
+    const before = reads;
+    const row = await rowOf(await walkAndFinish(points));
+    expect(reads).toBe(before);
+    expect(row?.climbSource).toBe("gps");
+  });
+
   it("falls back to the phone's heights when a tile is missing", async () => {
     const bare = await testApi({}, undefined, createTerrain(() => Promise.resolve(null)));
     const walker = await signIn(bare, "terrain.bare@example.com", "192.0.2.91");

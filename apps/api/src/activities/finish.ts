@@ -1,5 +1,5 @@
 import { climb as climbOf, sampleLine } from "@trailaroo/core/elevation";
-import type { Position } from "@trailaroo/core/geo";
+import { lineLengthM, type Position } from "@trailaroo/core/geo";
 import { countsForDistance, type Gap, type Point, pieces, type Span, trackStats } from "@trailaroo/core/recording";
 import { gapSchema, spanSchema } from "@trailaroo/core/recording-schemas";
 import { activities, activityPoints, and, asc, type Db, eq, gt, isNull, sql } from "@trailaroo/db";
@@ -9,6 +9,11 @@ import type { Terrain } from "./terrain";
 /** How far apart the ground heights are read along a track, and how long all of them may take for one finish. */
 const STEP_M = 25;
 export const TERRAIN_TIMEOUT_MS = 10_000;
+/**
+ * The most ground heights one finish reads: 500 km at 25 m, far more than a 12-hour hike or ride. A longer track
+ * (which only a made-up upload can have) keeps the phone's climb, since sampling it would tie up the shared API.
+ */
+export const MAX_TERRAIN_SAMPLES = 20_000;
 
 /**
  * Climb from ground heights along each piece of the track. Null when any place has no terrain data, the terrain read
@@ -23,11 +28,15 @@ async function terrainClimb(lines: Point[][], terrain: Terrain, timeoutMs: numbe
       resolve(null);
     }, timeoutMs);
   });
+  const tracks = lines.map((piece) => piece.map((p): Position => [p.lon, p.lat]));
+  // Counted before any sample is made: the samples of one long line are all made at once.
+  const samples = tracks.reduce((n, t) => n + lineLengthM(t) / STEP_M + 2, 0);
+  if (samples > MAX_TERRAIN_SAMPLES) return null;
   const sample = async () => {
     let gainM = 0, lossM = 0, any = false;
-    for (const piece of lines) {
+    for (const track of tracks) {
       const elevs: number[] = [];
-      for (const s of sampleLine(piece.map((p): Position => [p.lon, p.lat]), STEP_M)) {
+      for (const s of sampleLine(track, STEP_M)) {
         if (expired) return null; // stop reading once the finish has given up
         const e = await terrain.elevationAt(s.at);
         if (e === null) return null;
