@@ -24,6 +24,15 @@ export function liveNumbers(rec: Recording, stats: TrackStats | undefined, stats
   return { elapsedS, movingS, distanceM: stats?.distanceM ?? 0 };
 }
 
+function Stat({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="stat">
+      <span className="value">{value}</span>
+      <span className="label">{label}</span>
+    </div>
+  );
+}
+
 type Props = {
   rec: Recording;
   stats?: TrackStats;
@@ -51,16 +60,16 @@ export function LiveStats({ rec, stats, statsAt, preset, points, lastFix, autoPa
     <section className="panel" aria-labelledby="live-h" data-text-version>
       <h2 id="live-h" className="visually-hidden">{rt("record.live.heading")}</h2>
       <div className="stats big" style={{ "--cols": preset.mainStat === "time" ? 2 : 3 } as CSSProperties}>
-        <div className="stat"><span className="value">{clock(elapsedS)}</span><span className="label">{rt("record.stat.time")}</span></div>
-        <div className="stat"><span className="value">{formatDistance(distanceM)}</span><span className="label">{rt("record.stat.distance")}</span></div>
-        {preset.mainStat === "pace" && <div className="stat"><span className="value">{paceText(pace ?? null)}</span><span className="label">{rt("record.stat.pace")}</span></div>}
-        {preset.mainStat === "speed" && <div className="stat"><span className="value">{speedText(pace ?? null)}</span><span className="label">{rt("record.stat.speed")}</span></div>}
+        <Stat value={clock(elapsedS)} label={rt("record.stat.time")} />
+        <Stat value={formatDistance(distanceM)} label={rt("record.stat.distance")} />
+        {preset.mainStat === "pace" && <Stat value={paceText(pace ?? null)} label={rt("record.stat.pace")} />}
+        {preset.mainStat === "speed" && <Stat value={speedText(pace ?? null)} label={rt("record.stat.speed")} />}
       </div>
       <div className="stats small">
-        <div className="stat"><span className="value">{clock(movingS)}</span><span className="label">{rt("record.stat.moving")}</span></div>
-        <div className="stat"><span className="value">{stats ? number.format(stats.gainM) : "–"}</span><span className="label">{rt("record.stat.up")}</span></div>
-        <div className="stat"><span className="value">{stats ? number.format(stats.lossM) : "–"}</span><span className="label">{rt("record.stat.down")}</span></div>
-        <div className="stat"><span className="value">{high === null ? "–" : number.format(high)}</span><span className="label">{rt("record.stat.high")}</span></div>
+        <Stat value={clock(movingS)} label={rt("record.stat.moving")} />
+        <Stat value={stats ? number.format(stats.gainM) : "–"} label={rt("record.stat.up")} />
+        <Stat value={stats ? number.format(stats.lossM) : "–"} label={rt("record.stat.down")} />
+        <Stat value={high === null ? "–" : number.format(high)} label={rt("record.stat.high")} />
       </div>
       <p className="meta">{rt("record.stat.climbNote")}</p>
       {rec.state === "paused" && (

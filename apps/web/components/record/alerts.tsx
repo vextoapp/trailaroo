@@ -6,6 +6,23 @@ import type { LiveSnapshot } from "@/lib/recorder/recorder";
 
 const time = new Intl.DateTimeFormat(DEFAULT_LOCALE, { hour: "numeric", minute: "2-digit" });
 
+type AlertProps = { severity: "danger" | "warning"; role?: "alert" | "status"; icon: string; title: string; body: string; onTryAgain?: () => void };
+
+function Alert({ severity, role = "alert", icon, title, body, onTryAgain }: AlertProps) {
+  return (
+    <div className="notice loud" data-severity={severity} role={role}>
+      <Icon id={icon} />
+      <div>
+        <h3>{title}</h3>
+        <p>{body}</p>
+      </div>
+      {onTryAgain && (
+        <div className="actions"><button type="button" className="btn btn-primary" onClick={onTryAgain}>{rt("record.tryAgain")}</button></div>
+      )}
+    </div>
+  );
+}
+
 /**
  * Everything that means the track isn't being kept, or isn't being kept right now. Never hidden: each one is an
  * alert (read out at once) until it's fixed, and says what to do.
@@ -15,52 +32,21 @@ export function RecordAlerts({ snap, onTryAgain }: { snap: LiveSnapshot; onTryAg
   const when = lastAt === undefined ? undefined : time.format(lastAt);
   return (
     <>
-      {snap.gpsError === "denied" && (
-        <div className="notice loud" data-severity="danger" role="alert">
-          <Icon id="i-alert" />
-          <div>
-            <h3>{rt("record.gps.denied.title")}</h3>
-            <p>{rt("record.gps.denied.body", { app: APP_NAME })}</p>
-          </div>
-        </div>
-      )}
+      {snap.gpsError === "denied" && <Alert severity="danger" icon="i-alert" title={rt("record.gps.denied.title")} body={rt("record.gps.denied.body", { app: APP_NAME })} />}
       {(snap.gpsError === "unavailable" || snap.gpsError === "timeout") && (
-        <div className="notice loud" data-severity="warning" role="alert">
-          <Icon id="i-cloud-off" />
-          <div>
-            <h3>{rt("record.gps.unavailable.title")}</h3>
-            <p>{when ? rt("record.gps.unavailable.body", { time: when }) : rt("record.gps.unavailable.none")}</p>
-          </div>
-        </div>
+        <Alert
+          severity="warning"
+          icon="i-cloud-off"
+          title={rt("record.gps.unavailable.title")}
+          body={when ? rt("record.gps.unavailable.body", { time: when }) : rt("record.gps.unavailable.none")}
+        />
       )}
-      {snap.storageFull && (
-        <div className="notice loud" data-severity="danger" role="alert">
-          <Icon id="i-alert" />
-          <div>
-            <h3>{rt("record.storageFull.title")}</h3>
-            <p>{rt("record.storageFull.body")}</p>
-          </div>
-          <div className="actions"><button type="button" className="btn btn-primary" onClick={onTryAgain}>{rt("record.tryAgain")}</button></div>
-        </div>
-      )}
+      {snap.storageFull && <Alert severity="danger" icon="i-alert" title={rt("record.storageFull.title")} body={rt("record.storageFull.body")} onTryAgain={onTryAgain} />}
       {snap.writeFailed && !snap.storageFull && (
-        <div className="notice loud" data-severity="danger" role="alert">
-          <Icon id="i-alert" />
-          <div>
-            <h3>{rt("record.writeFailed.title")}</h3>
-            <p>{rt("record.writeFailed.body")}</p>
-          </div>
-          <div className="actions"><button type="button" className="btn btn-primary" onClick={onTryAgain}>{rt("record.tryAgain")}</button></div>
-        </div>
+        <Alert severity="danger" icon="i-alert" title={rt("record.writeFailed.title")} body={rt("record.writeFailed.body")} onTryAgain={onTryAgain} />
       )}
       {snap.autoPaused && snap.recording?.state === "recording" && (
-        <div className="notice loud" data-severity="warning" role="status">
-          <Icon id="i-pause" />
-          <div>
-            <h3>{rt("record.autoPaused.title")}</h3>
-            <p>{rt("record.autoPaused.body")}</p>
-          </div>
-        </div>
+        <Alert severity="warning" role="status" icon="i-pause" title={rt("record.autoPaused.title")} body={rt("record.autoPaused.body")} />
       )}
     </>
   );

@@ -28,8 +28,11 @@ const round3 = (n: number) => Math.round(n * 1000) / 1000;
 /** Browsers give null or NaN (heading when standing still) for what they don't know; a Fix only has null. */
 const finiteOrNull = (n: number | null) => (n !== null && Number.isFinite(n) ? n : null);
 
-const reasonOf = (e: GeolocationPositionError): LocationError["reason"] =>
-  e.code === e.PERMISSION_DENIED ? "denied" : e.code === e.TIMEOUT ? "timeout" : "unavailable";
+function reasonOf(e: GeolocationPositionError): LocationError["reason"] {
+  if (e.code === e.PERMISSION_DENIED) return "denied";
+  if (e.code === e.TIMEOUT) return "timeout";
+  return "unavailable";
+}
 
 export const browserLocation: LocationSource = {
   current: () =>
