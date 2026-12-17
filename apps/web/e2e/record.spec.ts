@@ -119,15 +119,17 @@ test("records a walk, keeps every point after a reload, and shows the gap", asyn
   // No point twice, no hole: seq runs 0..n-1.
   const seqs = db.points.map((p) => p.seq).sort((x, y) => x - y);
   expect(seqs).toEqual(seqs.map((_, i) => i));
-  // Every fix sent was kept. The foot preset drops only a duplicate time or a glitch jump; the allowance of 3 covers a
-  // repeat of the start position and a re-emit by the browser when the watch is set up again after the reload.
-  expect(db.points.length).toBeGreaterThanOrEqual(sent - 3);
+  // Every fix sent was kept, exactly. Two more are stored than walk() sent, both a position the browser reports when a
+  // watch starts (it reads the device position straight away): the one set by startGps before the count began, when the
+  // first watch started, and the one standing at the end of the first stretch, when the watch started again after the reload.
+  expect(db.points.length).toBe(sent + 2);
   // The recorder resumed with new fixes after the old ones.
   const lastBefore = before.reduce((m, p) => Math.max(m, p.t), 0);
   const firstAfter = db.points.filter((p) => p.seq >= before.length).reduce((m, p) => Math.min(m, p.t), Number.POSITIVE_INFINITY);
+  expect(Number.isFinite(firstAfter)).toBe(true);
   expect(firstAfter).toBeGreaterThan(lastBefore);
   // Resuming after a reload always adds a gap (the time away), however short, so it needn't be over 60 s: it runs from the
-  // last point before the reload to the first point after it (about 16 s of page clock here: the 6 s run and the reload).
+  // last point before the reload to the first point after it (its length depends on how long the reload takes).
   const gap = db.recordings[0]?.gaps[0];
   expect(gap?.from).toBeGreaterThanOrEqual(lastBefore);
   expect(gap?.to).toBeLessThanOrEqual(firstAfter);
