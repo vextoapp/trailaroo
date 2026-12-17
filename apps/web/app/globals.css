@@ -242,3 +242,10 @@ html[data-seen-home] .newhere { display: none; }
 .summary table { border-collapse: collapse; width: 100%; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
 .summary th, .summary td { text-align: left; padding: 6px var(--space-2); border-bottom: 1px solid var(--divider); }
 .summary .downloads { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.summary .table-scroll { overflow-x: auto; }
+.summary .from-record { margin-top: var(--space-3); }
+.summary .details-form { padding: 0; }
+.summary .delete-actions { margin-top: var(--space-4); }
+/* The logbook (docs/mockups/profile.html): its place on the You page is kept while its code loads. */
+.logbook-slot { min-height: 6rem; }
+.log-note { margin-top: var(--space-2); }

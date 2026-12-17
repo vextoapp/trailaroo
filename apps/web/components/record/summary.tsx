@@ -1,6 +1,6 @@
 "use client";
 import type { ApiActivityDetail } from "@trailaroo/core/api";
-import { distanceM, formatClimb, formatDistance, resampleProfile } from "@trailaroo/core/client";
+import { DEFAULT_LOCALE, distanceM, formatClimb, formatDistance, resampleProfile } from "@trailaroo/core/client";
 import { rt } from "@trailaroo/core/record-i18n";
 import { ACTIVITIES, type Activity, type Point, pieces, presetFor, type RecordFamily, type Span, splits } from "@trailaroo/core/recording";
 import { liveQuery } from "dexie";
@@ -26,7 +26,8 @@ const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
 const FAMILIES: RecordFamily[] = ["foot", "technical", "bike", "vehicle", "snow", "water"];
 
 type Source = { kind: "local"; recording: Recording; points: Point[] } | { kind: "server"; activity: ApiActivityDetail };
-type UploadState = { saved: boolean; pending: number; signedIn: boolean };
+type UploadState = { saved: boolean; pending: number; signedIn: boolean; /** The API refused it as invalid: it stays on this phone. */ refused?: boolean };
+const list = new Intl.ListFormat(DEFAULT_LOCALE, { type: "unit", style: "short" });
 
 /** The elevation profile's heights along the recorded distance (never across a pause or a gap), when the track has heights. */
 function profileOf(points: Point[], breaks: Span[]) {
@@ -48,9 +49,9 @@ function profileOf(points: Point[], breaks: Span[]) {
  * only when the state does (uploading, saved, signed out), so a screen reader hears the start and "Saved", not every piece.
  */
 function SaveStatus({ s }: { s: UploadState }) {
-  const state = s.saved ? "saved" : s.signedIn ? "uploading" : "signedOut";
+  const state = s.saved ? "saved" : s.refused ? "refused" : s.signedIn ? "uploading" : "signedOut";
   const n = Math.max(1, s.pending);
-  const text = state === "saved" ? rt("summary.saved") : state === "signedOut" ? rt("summary.signedOut") : n === 1 ? rt("summary.uploading.one") : rt("summary.uploading.many", { n });
+  const text = state === "saved" ? rt("summary.saved") : state === "refused" ? rt("summary.refused") : state === "signedOut" ? rt("summary.signedOut") : n === 1 ? rt("summary.uploading.one") : rt("summary.uploading.many", { n });
   // Set after the first paint (so the start is announced too), then again only when the state changes.
   const [announced, setAnnounced] = useState("");
   // biome-ignore lint/correctness/useExhaustiveDependencies: on purpose, only a change of state is announced, not the count
@@ -63,6 +64,8 @@ function SaveStatus({ s }: { s: UploadState }) {
           <p className="status-line" data-state="pending"><Icon small id="i-alert" />{text}</p>
           <p className="meta">{rt("summary.signedOut.body")} <Link href="/you" prefetch={false}>{rt("summary.signIn")}</Link></p>
         </>
+      ) : state === "refused" ? (
+        <p className="status-line" data-state="removed"><Icon small id="i-alert" />{text}</p>
       ) : (
         <p className="status-line" data-state={state === "saved" ? "live" : "pending"}><Icon small id={state === "saved" ? "i-check" : "i-clock"} />{text}</p>
       )}
@@ -89,6 +92,8 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
   const [activity, setActivity] = useState<Activity>(hike.activity);
   const [note, setNote] = useState(hike.note);
   const [edit, setEdit] = useState<"saving" | "saved" | "failed">();
+  // A field changed again after a save: "Changes saved" (or the failure) no longer describes what's in the form.
+  const changed = () => setEdit((e) => (e === "saving" ? e : undefined));
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState<"busy" | "failed">();
   const ids = { name: useId(), type: useId(), note: useId(), unsaved: useId() };
@@ -125,9 +130,10 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
   const total = stats.distanceM + stats.estimatedM;
   const pausedS = Math.max(0, stats.durationS - stats.movingS);
   const gapS = hike.gaps.reduce((sum, g) => sum + Math.max(0, g.to - g.from), 0) / 1000;
-  const timeMeta = [pausedS >= 30 && rt("summary.stat.time.paused", { duration: durationText(pausedS) }), gapS >= 30 && rt("summary.stat.time.gaps", { duration: durationText(gapS) })].filter(Boolean).join(", ");
+  const timeMeta = list.format([pausedS >= 30 && rt("summary.stat.time.paused", { duration: durationText(pausedS) }), gapS >= 30 && rt("summary.stat.time.gaps", { duration: durationText(gapS) })].filter((m) => m !== false));
   const sPerKm = total > 0 && stats.movingS > 0 ? (stats.movingS / total) * 1000 : null;
   const climbMeta = rt(hike.climbSource === "terrain" ? "summary.climb.terrain" : "summary.climb.gps");
+  const [creditBefore, creditAfter] = rt("credit.elevation").split("{mapterhorn}");
 
   return (
     <div className="summary">
@@ -140,7 +146,7 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
       </div>
 
       {onRecordAnother && (
-        <div className="actions" style={{ marginTop: "var(--space-3)" }}>
+        <div className="actions from-record">
           <button type="button" className="btn btn-primary" onClick={onRecordAnother}><Icon small id="i-record" />{rt("summary.recordAnother")}</button>
         </div>
       )}
@@ -168,6 +174,11 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
             </div>
           )}
           <p className="meta">{rt(hike.climbSource === "terrain" ? "summary.climb.terrainNote" : "summary.climb.gpsNote")}</p>
+          {hike.climbSource === "terrain" && (
+            <p className="meta">
+              {creditBefore}<a href="https://mapterhorn.com/attribution">Mapterhorn</a>{creditAfter}
+            </p>
+          )}
         </section>
 
         {hike.points.length > 1 && (
@@ -217,14 +228,14 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
 
         <section aria-labelledby="edit-h">
           <h2 id="edit-h">{rt("summary.details")}</h2>
-          <form className="sheet-body" style={{ padding: 0 }} onSubmit={(e) => void save(e)}>
+          <form className="sheet-body details-form" onSubmit={(e) => void save(e)}>
             <label className="field" htmlFor={ids.name}>
               <span>{rt("summary.name")}</span>
-              <input id={ids.name} type="text" maxLength={80} value={name} placeholder={hike.trailName ?? rt(`record.activity.${activity}`)} onChange={(e) => setName(e.target.value)} />
+              <input id={ids.name} name="name" type="text" autoComplete="off" maxLength={80} value={name} placeholder={hike.trailName ?? rt(`record.activity.${activity}`)} onChange={(e) => { setName(e.target.value); changed(); }} />
             </label>
             <label className="field" htmlFor={ids.type}>
               <span>{rt("summary.type")}</span>
-              <select id={ids.type} value={activity} onChange={(e) => setActivity(e.target.value as Activity)}>
+              <select id={ids.type} name="activity" value={activity} onChange={(e) => { setActivity(e.target.value as Activity); changed(); }}>
                 {FAMILIES.map((f) => (
                   <optgroup key={f} label={rt(`record.family.${f}`)}>
                     {ACTIVITIES.filter((a) => presetFor(a).family === f).map((a) => <option key={a} value={a}>{rt(`record.activity.${a}`)}</option>)}
@@ -234,7 +245,7 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
             </label>
             <label className="field" htmlFor={ids.note}>
               <span>{rt("summary.note")} <span className="meta">{rt("summary.optional")}</span></span>
-              <textarea id={ids.note} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+              <textarea id={ids.note} name="note" autoComplete="off" maxLength={2000} value={note} onChange={(e) => { setNote(e.target.value); changed(); }} />
             </label>
             <div className="actions">
               <button type="submit" className="btn btn-primary" disabled={edit === "saving"}>{rt("summary.saveChanges")}</button>
@@ -263,8 +274,8 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
           </div>
           {!uploadState.saved && <p className="meta" id={ids.unsaved}>{rt("summary.copy.unsaved")}</p>}
           <p className="meta">{rt("summary.copy.body")}</p>
-          <div className="actions" style={{ marginTop: "var(--space-4)" }}>
-            <button type="button" className="btn btn-danger" onClick={() => { setDeleting(undefined); setConfirming(true); }}><Icon small id="i-close" />{rt("summary.delete")}</button>
+          <div className="actions delete-actions">
+            <button type="button" className="btn btn-danger" onClick={() => { setDeleting(undefined); setConfirming(true); }}>{rt("summary.delete")}</button>
           </div>
         </section>
       </div>
@@ -290,19 +301,52 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
 }
 
 /**
+ * The page's heading and a message in place of a hike (loading, not found, can't be read or loaded), with a way back to
+ * the logbook and, where trying again could help, Try again (docs/mockups/summary.html).
+ */
+export function HikeMessage({ text, loading, danger, onRetry }: { text: string; loading?: boolean; danger?: boolean; onRetry?: () => void }) {
+  return (
+    <>
+      <h1>{rt("summary.title")}</h1>
+      {loading ? (
+        <p className="meta" role="status">{text}</p>
+      ) : (
+        <>
+          <p className="notice" data-severity={danger ? "danger" : undefined} role="status">{text}</p>
+          <div className="actions">
+            {onRetry && <button type="button" className="btn btn-primary" onClick={onRetry}>{rt("record.tryAgain")}</button>}
+            <Link className={onRetry ? "btn btn-quiet" : "btn"} href="/you" prefetch={false}>{rt("summary.back")}</Link>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
  * The summary of a hike on this phone. It follows the phone's copy as it changes (the upload going up, an edit), so
  * "Uploading N pieces" counts down to "Saved to your account" by itself. N is the requests still to send (piecesLeft).
  */
 export function LocalSummary({ id, onRecordAnother }: { id: string; onRecordAnother?: () => void }) {
   const [recording, setRecording] = useState<Recording | null>();
   const [points, setPoints] = useState<Point[]>();
+  const [unreadable, setUnreadable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    void attempt; // Try again reads the phone's copy again
+    setUnreadable(false);
+    const failed = (e: unknown) => {
+      console.error(e);
+      setUnreadable(true);
+    };
     const db = recorderDb();
-    const sub = liveQuery(() => db.recordings.get(id)).subscribe({ next: (r) => setRecording(r ?? null), error: console.error });
-    recorder().points(id).then(setPoints, console.error);
+    const sub = liveQuery(() => db.recordings.get(id)).subscribe({ next: (r) => setRecording(r ?? null), error: failed });
+    recorder().points(id).then(setPoints, failed);
     return () => sub.unsubscribe();
-  }, [id]);
+  }, [id, attempt]);
   const source = useMemo(() => (recording && points ? ({ kind: "local", recording, points } as const) : undefined), [recording, points]);
-  if (!source || !recording) return <p className="meta" role="status">{rt("summary.loading")}</p>;
-  return <Summary source={source} uploadState={{ saved: recording.upload.saved, pending: piecesLeft(recording), signedIn: isSignedIn() }} onRecordAnother={onRecordAnother} />;
+  if (unreadable) return <HikeMessage text={rt("summary.readFailed")} danger onRetry={() => setAttempt((n) => n + 1)} />;
+  if (recording === null) return <HikeMessage text={rt("summary.notFound")} />;
+  if (!source || !recording) return <HikeMessage text={rt("summary.loading")} loading />;
+  return <Summary source={source} uploadState={{ saved: recording.upload.saved, pending: piecesLeft(recording), signedIn: isSignedIn(), refused: !!recording.upload.refused }} onRecordAnother={onRecordAnother} />;
 }

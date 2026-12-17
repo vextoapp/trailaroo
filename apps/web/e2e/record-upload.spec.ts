@@ -236,6 +236,7 @@ test("after Finish, Record another hike goes back to the start, and the next hik
   await recordWalk(context, page, path);
   await page.getByRole("button", { name: "Record another hike" }).click();
   await expect(page).toHaveURL("/record");
+  await expect(page.getByRole("heading", { name: "Record", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   await walk(context, page, path.toReversed(), { speedMps: 3 });
@@ -245,3 +246,35 @@ test("after Finish, Record another hike goes back to the start, and the next hik
   expect((await phoneDb(page)).recordings.filter((r) => r.state === "finished")).toHaveLength(2);
 });
 
+
+test("a hike the API refuses as invalid stops uploading, stays on the phone, and says so", async ({ page, context }) => {
+  const path = await trailStart(page, 60);
+  await startGps(context, page, path[0] as Position);
+  await signInByEmail(page, newEmail("refused"));
+  let refusals = 0;
+  await page.route("**/v1/activities/*/points", (route) => {
+    refusals++;
+    return route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "invalid_request" }) });
+  });
+  await recordWalk(context, page, path);
+  await expect(saveLine(page)).toHaveText("This hike couldn't be saved to your account. It's still on this phone.", { timeout: 30_000 });
+  const sent = refusals;
+  await page.clock.runFor(60_000);
+  expect(refusals).toBe(sent);
+  expect((await phoneDb(page)).points.length).toBeGreaterThan(5);
+});
+
+test("a hike that can't be loaded from the account offers Try again and the way back", async ({ page }) => {
+  const id = "0190a1b2-0000-7000-8000-00000000abcd";
+  await page.route(`**/v1/activities/${id}`, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "unavailable" }) }));
+  await page.goto(`/activities/${id}`);
+  await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
+  await expect(page.getByText("Couldn't load this hike. Try again in a moment.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to your logbook" })).toHaveAttribute("href", "/you");
+  expect(await serious(page)).toEqual([]);
+  // The account answers again: it isn't there, which is a different message, with no Try again.
+  await page.unroute(`**/v1/activities/${id}`);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("This hike isn't on this phone or in your account.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+});

@@ -9,10 +9,10 @@
 <script src="mockups.js"></script>
 <style>
   /* Mock-up switches: how the hike is saved, and where climb and descent came from. */
-  body:not([data-save="saved"]) .save-saved, body:not([data-save="uploading"]) .save-uploading, body:not([data-save="signedout"]) .save-signedout { display: none; }
+  body:not([data-save="saved"]) .save-saved, body:not([data-save="uploading"]) .save-uploading, body:not([data-save="signedout"]) .save-signedout, body:not([data-save="refused"]) .save-refused { display: none; }
   body[data-save="saved"] .unsaved { display: none; }
   body:not([data-from="record"]) .from-record, body:not([data-edit="saved"]) .edit-saved, body:not([data-edit="failed"]) .edit-failed { display: none; }
-  body:not([data-page="summary"]) .page-summary, body:not([data-page="loading"]) .page-loading, body:not([data-page="missing"]) .page-missing, body:not([data-page="offline"]) .page-offline { display: none; }
+  body:not([data-page="summary"]) .page-summary, body:not([data-page="loading"]) .page-loading, body:not([data-page="missing"]) .page-missing, body:not([data-page="offline"]) .page-offline, body:not([data-page="error"]) .page-error, body:not([data-page="unreadable"]) .page-unreadable { display: none; }
   body:not([data-ele="gps"]) .ele-gps, body[data-ele="gps"] .ele-terrain { display: none; }
 
   .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); border: 1.5px dashed var(--border); border-radius: var(--radius-m); font-size: var(--step--1); }
@@ -39,6 +39,8 @@
   details.text-version summary { cursor: pointer; font-size: var(--step--1); font-weight: 650; color: var(--accent); min-height: var(--tap); display: flex; align-items: center; }
   .axis-row { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; }
   .downloads { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .table-scroll { overflow-x: auto; }
+  .from-record { margin-top: var(--space-3); }
 </style>
 </head>
 <body data-screen="record" data-save="saved" data-ele="terrain" data-from="record" data-edit="none" data-page="summary">
@@ -52,6 +54,7 @@
       <button type="button" data-set="save=saved" aria-pressed="true">Saved</button>
       <button type="button" data-set="save=uploading" aria-pressed="false">Uploading</button>
       <button type="button" data-set="save=signedout" aria-pressed="false">Signed out</button>
+      <button type="button" data-set="save=refused" aria-pressed="false">Refused</button>
     </div>
     <div class="segmented" role="group" aria-label="Where climb comes from">
       <button type="button" data-set="ele=terrain" aria-pressed="true">Terrain map</button>
@@ -71,12 +74,16 @@
       <button type="button" data-set="page=loading" aria-pressed="false">Loading</button>
       <button type="button" data-set="page=missing" aria-pressed="false">Not found</button>
       <button type="button" data-set="page=offline" aria-pressed="false">Offline</button>
+      <button type="button" data-set="page=error" aria-pressed="false">Couldn't load</button>
+      <button type="button" data-set="page=unreadable" aria-pressed="false">Phone unreadable</button>
     </div>
   </div>
 
-  <p class="meta page-loading" role="status">Loading the hike…</p>
-  <div class="page-missing"><h1>Hike summary</h1><p class="notice">This hike isn't on this phone or in your account.</p></div>
-  <div class="page-offline"><h1>Hike summary</h1><p class="notice">This hike isn't on this phone, and it can't be loaded from your account while you're offline.</p></div>
+  <div class="page-loading"><h1>Hike summary</h1><p class="meta" role="status">Loading the hike…</p></div>
+  <div class="page-missing"><h1>Hike summary</h1><p class="notice">This hike isn't on this phone or in your account.</p><p><a href="profile.html">Back to your logbook</a></p></div>
+  <div class="page-offline"><h1>Hike summary</h1><p class="notice">This hike isn't on this phone, and it can't be loaded from your account while you're offline.</p><div class="actions"><button type="button" class="btn btn-primary">Try again</button><a class="btn btn-quiet" href="profile.html">Back to your logbook</a></div></div>
+  <div class="page-error"><h1>Hike summary</h1><p class="notice" data-severity="danger">Couldn't load this hike. Try again in a moment.</p><div class="actions"><button type="button" class="btn btn-primary">Try again</button><a class="btn btn-quiet" href="profile.html">Back to your logbook</a></div></div>
+  <div class="page-unreadable"><h1>Hike summary</h1><p class="notice" data-severity="danger">Couldn't read this hike from this phone's storage.</p><div class="actions"><button type="button" class="btn btn-primary">Try again</button><a class="btn btn-quiet" href="profile.html">Back to your logbook</a></div></div>
   <div class="page-summary">
 
   <div class="head-row">
@@ -87,7 +94,7 @@
     </div>
   </div>
 
-  <div class="actions from-record" style="margin-top: var(--space-3)"><button type="button" class="btn btn-primary"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-record"/></svg>Record another hike</button></div>
+  <div class="actions from-record"><button type="button" class="btn btn-primary"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-record"/></svg>Record another hike</button></div>
 
   <div class="sum" style="margin-top: var(--space-4)">
     <div class="wide">
@@ -97,6 +104,7 @@
         <p class="status-line" data-state="pending"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Sign in to save this hike</p>
         <p class="meta">Until then it stays on this phone, and clearing your browser's data would lose it. <a href="sign-in.html">Sign in</a></p>
       </div>
+      <p class="status-line save-refused" data-state="removed" role="status"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>This hike couldn't be saved to your account. It's still on this phone.</p>
       <p class="privacy"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-lock"/></svg><strong>Only you can see this</strong></p>
     </div>
 
@@ -115,6 +123,7 @@
         <p><strong>0.4 km</strong> estimated <span class="meta">filling 2 gaps, drawn dashed on the map</span></p>
       </div>
       <p class="meta ele-terrain">Climb and descent are measured on the terrain map along your track, the same way as trail pages, so they match.</p>
+      <p class="meta ele-terrain">Elevation © <a href="https://mapterhorn.com/attribution">Mapterhorn</a>.</p>
       <p class="meta ele-gps">The terrain map couldn't be read for this hike, so climb and descent come from your phone's GPS height and are approximate.</p>
     </section>
 
@@ -182,7 +191,7 @@
 
     <section aria-labelledby="splits-h" class="wide" data-text-version>
       <h2 id="splits-h">Splits</h2>
-      <div style="overflow-x: auto">
+      <section class="table-scroll" aria-label="Splits for each kilometre" tabindex="0">
         <table>
           <caption class="visually-hidden">Splits for each kilometre</caption>
           <thead><tr><th scope="col">Km</th><th scope="col">Time</th><th scope="col">Pace, min/km</th><th scope="col">Climb, m</th><th scope="col">Descent, m</th></tr></thead>
@@ -198,13 +207,13 @@
             <tr><th scope="row">8.2 (last 0.2)</th><td>4:00</td><td>20:00</td><td>0</td><td>0</td></tr>
           </tbody>
         </table>
-      </div>
+      </section>
     </section>
 
     <section aria-labelledby="edit-h">
       <h2 id="edit-h">Details</h2>
       <form class="sheet-body" style="padding: 0" onsubmit="return false">
-        <label class="field" for="h-name"><span>Name</span><input id="h-name" type="text" value="Gibraltar Peak"></label>
+        <label class="field" for="h-name"><span>Name</span><input id="h-name" name="name" type="text" autocomplete="off" value="Gibraltar Peak"></label>
         <label class="field" for="h-type"><span>Activity type</span>
           <select id="h-type">
             <optgroup label="On foot"><option selected>Hiking</option><option>Walking</option><option>Running</option><option>Trail running</option><option>Backpacking</option><option>Bird watching</option></optgroup>
@@ -215,7 +224,7 @@
             <optgroup label="Water and camp"><option>Paddle sports</option><option>Fishing</option><option>Camping</option></optgroup>
           </select>
         </label>
-        <label class="field" for="h-note"><span>Note <span class="meta">(optional)</span></span><textarea id="h-note">Clear morning, a bit of mud above the tors.</textarea></label>
+        <label class="field" for="h-note"><span>Note <span class="meta">(optional)</span></span><textarea id="h-note" name="note" autocomplete="off">Clear morning, a bit of mud above the tors.</textarea></label>
         <div class="actions"><button type="submit" class="btn btn-primary">Save changes</button><p class="status-line edit-saved" data-state="live" role="status">Changes saved</p><p class="status-line edit-failed" data-state="removed" role="status">Couldn't save the changes. Try again.</p></div>
       </form>
     </section>
@@ -234,7 +243,7 @@
         <p class="meta" id="dl-why">Available once it's saved</p>
       </div>
       <p class="meta">GPX works in almost every app. FIT is for Garmin and similar watches.</p>
-      <div class="actions" style="margin-top: var(--space-4)"><button type="button" class="btn btn-danger" data-open-sheet="del-sheet"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg>Delete this hike</button></div>
+      <div class="actions" style="margin-top: var(--space-4)"><button type="button" class="btn btn-danger" data-open-sheet="del-sheet">Delete this hike</button></div>
     </section>
   </div>
   </div>

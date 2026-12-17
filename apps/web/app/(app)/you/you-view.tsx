@@ -12,7 +12,8 @@ const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { s
 const EditProfileSheet = dynamic(() => import("@/components/you/edit-profile-sheet"), { ssr: false });
 const DeleteAccountSheet = dynamic(() => import("@/components/you/delete-account-sheet"), { ssr: false });
 // The logbook reads the phone's recordings: the recorder, Dexie and the record strings load only with it.
-const Logbook = dynamic(() => import("@/components/you/logbook").then((m) => m.Logbook), { ssr: false });
+// Its space is kept while it loads, so the sections below don't jump.
+const Logbook = dynamic(() => import("@/components/you/logbook").then((m) => m.Logbook), { ssr: false, loading: () => <div className="logbook-slot" /> });
 
 type Me = { id: string; name: string; handle: string; image: string | null; trustLevel: number; role: "member" | "steward" | "staff" };
 type State = { kind: "loading" } | { kind: "signed-out" } | { kind: "signed-in"; me: Me } | { kind: "offline" };

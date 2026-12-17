@@ -8,8 +8,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { Recording } from "@/lib/recorder/db";
 import { dayText, durationText } from "@/lib/recorder/format";
-import { inLogbook, type LocalEntry, type LogEntry, logbookAccount, mergeLogbook, needsLocalRow } from "@/lib/recorder/hike";
-import { recorderDb } from "@/lib/recorder/recorder";
+import { goneFromAccount, inLogbook, type LocalEntry, type LogEntry, logbookAccount, mergeLogbook, needsLocalRow } from "@/lib/recorder/hike";
+import { recorderDb, uploader } from "@/lib/recorder/recorder";
 import { isSignedIn } from "@/lib/signed-in";
 
 const listSchema = apiActivitySchema.array();
@@ -21,6 +21,7 @@ const listSchema = apiActivitySchema.array();
 export function Logbook() {
   const [rows, setRows] = useState<LogEntry[]>();
   const [failed, setFailed] = useState(false);
+  const [unreadable, setUnreadable] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -49,27 +50,39 @@ export function Logbook() {
       const deleted = new Set(local.filter((r) => r.upload.deleted).map((r) => r.id));
       if (live) setRows(mergeLogbook(server, entries, deleted));
     };
+    const unread = (e: unknown) => {
+      console.error("logbook:", e);
+      if (live) setUnreadable(true);
+    };
+    const finished = () => db.recordings.where("state").equals("finished").toArray();
     void (async () => {
-      me = await logbookAccount();
+      me = await logbookAccount().catch(() => undefined);
       if (isSignedIn()) {
+        // Hikes already saved before the list is asked for are in it, unless they were deleted elsewhere.
+        const savedBefore = new Set((await finished().catch(() => [])).filter((r) => r.upload.saved).map((r) => r.id));
         try {
           const res = await fetch("/v1/me/activities", { cache: "no-store" });
           if (!res.ok) throw new Error(String(res.status));
           server = listSchema.parse(await res.json());
+          for (const id of goneFromAccount(local ?? (await finished()), savedBefore, server, me)) void uploader().missing(id).catch(console.error);
         } catch (e) {
           console.error("logbook:", e);
           if (live) setFailed(true);
         }
       }
       asked = true;
-      await build();
+      await build().catch(unread);
     })();
-    const sub = liveQuery(() => db.recordings.where("state").equals("finished").toArray()).subscribe({
+    const sub = liveQuery(finished).subscribe({
       next: (rs) => {
         local = rs;
+        void build().catch(unread);
+      },
+      error: (e) => {
+        unread(e);
+        local = [];
         void build().catch(console.error);
       },
-      error: console.error,
     });
     return () => {
       live = false;
@@ -80,8 +93,9 @@ export function Logbook() {
   return (
     <section aria-labelledby="log-h">
       <h2 id="log-h">{rt("logbook.title")}</h2>
+      {unreadable && <p className="notice" data-severity="danger">{rt("logbook.readFailed")}</p>}
       {failed && <p className="notice">{rt("logbook.loadFailed")}</p>}
-      {!rows && <p className="meta" aria-busy="true">…</p>}
+      {!rows && !unreadable && <p className="meta" role="status">{rt("logbook.loading")}</p>}
       {rows?.length === 0 && <p className="meta">{rt("logbook.empty")}</p>}
       {rows && rows.length > 0 && (
         <>
@@ -99,13 +113,13 @@ export function Logbook() {
                       <span className="meta">{title ? rt("logbook.meta", { activity, day: dayText(e.startedAt) }) : dayText(e.startedAt)}</span>
                       {e.onPhone && <span className="tag">{rt("logbook.onPhone")}</span>}
                     </span>
-                    <span className="end num">{formatDistance(e.distanceM)}<br />{durationText(e.movingS)}</span>
+                    <span className="end num"><span>{formatDistance(e.distanceM)}</span><span>{durationText(e.movingS)}</span></span>
                   </Link>
                 </li>
               );
             })}
           </ul>
-          <p className="meta" style={{ marginTop: "var(--space-2)" }}>{rt("logbook.note")}</p>
+          <p className="meta log-note">{rt("logbook.note")}</p>
         </>
       )}
     </section>

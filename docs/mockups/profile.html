@@ -21,7 +21,8 @@
   /* Mock-up switch: the logbook's states. */
   .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); border: 1.5px dashed var(--border); border-radius: var(--radius-m); font-size: var(--step--1); }
   .demo .segmented button { min-height: 36px; padding: 0 var(--space-3); font-size: var(--step--1); }
-  body[data-log="empty"] .log-list, body:not([data-log="empty"]) .log-empty, body:not([data-log="failed"]) .log-failed { display: none; }
+  body[data-log="empty"] .log-list, body[data-log="loading"] .log-list, body[data-log="unreadable"] .log-list, body:not([data-log="empty"]) .log-empty, body:not([data-log="failed"]) .log-failed, body:not([data-log="loading"]) .log-loading, body:not([data-log="unreadable"]) .log-unreadable { display: none; }
+  .log-note { margin-top: var(--space-2); }
 </style>
 </head>
 <body data-screen="profile">
@@ -34,6 +35,8 @@
       <button type="button" data-set="log=hikes" aria-pressed="true">Hikes</button>
       <button type="button" data-set="log=empty" aria-pressed="false">No hikes yet</button>
       <button type="button" data-set="log=failed" aria-pressed="false">Account list didn't load</button>
+      <button type="button" data-set="log=loading" aria-pressed="false">Loading</button>
+      <button type="button" data-set="log=unreadable" aria-pressed="false">Phone unreadable</button>
     </div>
   </div>
   <div class="profile-head">
@@ -52,15 +55,17 @@
       <section aria-labelledby="log-h">
         <h2 id="log-h">Logbook</h2>
         <p class="notice log-failed">Couldn't load the hikes in your account, so only the ones on this phone are shown.</p>
+        <p class="notice log-unreadable" data-severity="danger">Couldn't read the hikes on this phone.</p>
+        <p class="meta log-loading" role="status">Loading your hikes…</p>
         <p class="meta log-empty">No hikes yet. Hikes you record show here.</p>
         <div class="log-list">
         <ul class="rows">
-          <li><a class="row" href="summary.html"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span><span class="grow"><strong>Walking</strong><span class="meta">Mon 24 Nov</span><span class="tag">On this phone, not saved yet</span></span><span class="end num">3.4 km<br>52 min</span></a></li>
-          <li><a class="row" href="summary.html"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span><span class="grow"><strong>Gibraltar Peak</strong><span class="meta">Hiking, Sun 23 Nov</span></span><span class="end num">8.2 km<br>2 h 36 min</span></a></li>
-          <li><a class="row" href="summary.html"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span><span class="grow"><strong>Mt Ainslie</strong><span class="meta">Trail running, Sun 16 Nov</span></span><span class="end num">6.1 km<br>41 min</span></a></li>
-          <li><a class="row" href="summary.html"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span><span class="grow"><strong>Stromlo Forest Park</strong><span class="meta">Mountain biking, Sat 8 Nov</span></span><span class="end num">12.5 km<br>1 h 18 min</span></a></li>
+          <li><a class="row" href="summary.html"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span><span class="grow"><strong>Walking</strong><span class="meta">Mon 24 Nov</span><span class="tag">On this phone, not saved yet</span></span><span class="end num"><span>3.4&nbsp;km</span><span>52&nbsp;min</span></span></a></li>
+          <li><a class="row" href="summary.html"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span><span class="grow"><strong>Gibraltar Peak</strong><span class="meta">Hiking, Sun 23 Nov</span></span><span class="end num"><span>8.2&nbsp;km</span><span>2&nbsp;h&nbsp;36&nbsp;min</span></span></a></li>
+          <li><a class="row" href="summary.html"><span class="family" data-family="foot"><svg aria-hidden="true"><use href="icons.svg#f-foot"/></svg></span><span class="grow"><strong>Mt Ainslie</strong><span class="meta">Trail running, Sun 16 Nov</span></span><span class="end num"><span>6.1&nbsp;km</span><span>41&nbsp;min</span></span></a></li>
+          <li><a class="row" href="summary.html"><span class="family" data-family="bike"><svg aria-hidden="true"><use href="icons.svg#f-bike"/></svg></span><span class="grow"><strong>Stromlo Forest Park</strong><span class="meta">Mountain biking, Sat 8 Nov</span></span><span class="end num"><span>12.5&nbsp;km</span><span>1&nbsp;h&nbsp;18&nbsp;min</span></span></a></li>
         </ul>
-        <p class="meta" style="margin-top: var(--space-2)">Newest first. Time is moving time. Hikes marked "On this phone" are saved the next time you are online and signed in.</p>
+        <p class="meta log-note">Newest first. Time is moving time. Hikes marked “On this phone, not saved yet” are saved the next time you are online and signed in.</p>
         </div>
       </section>
 
