@@ -315,6 +315,24 @@ describe("uploader", () => {
     expect(await up.pending(r.id)).toBe(0);
   });
 
+  it("takes a 404 after the create was confirmed as the wrong account, not a deleted hike", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10); // the create is confirmed for A
+    box.online = false;
+    await walk(r.id, 120);
+    box.refusals = [{ status: 404, error: "not_found" }]; // B's cookie was in the browser when the chunk went
+    box.online = true;
+    await box.flush();
+    await up.pending(r.id);
+    expect((await stored(r.id)).upload.gone).toBeUndefined();
+    expect((await box.entries()).filter((e) => e.state === "failed")).toEqual([]);
+    await up.resume(); // A is signed in
+    await up.pending(r.id);
+    expect(kinds(box.sent)).toEqual(["create", "points"]);
+    expect(sentSeqs(box)).toEqual(range(130));
+  });
+
   it("doesn't take a 404 for points sent before the create landed as deleted", async () => {
     const { rec, box, walk, up, stored } = setup();
     box.online = false;
