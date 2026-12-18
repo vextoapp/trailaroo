@@ -88,7 +88,16 @@ export function createRecorder({
   now = Date.now,
   lock = webLock,
   flag = setRecordingFlag,
-}: { db: RecorderDb; source: LocationSource; now?: () => number; lock?: Lock; flag?: (on: boolean) => boolean }) {
+  session,
+}: {
+  db: RecorderDb;
+  source: LocationSource;
+  now?: () => number;
+  lock?: Lock;
+  flag?: (on: boolean) => boolean;
+  /** The browser's session hint as a hike starts: started signed in, the hike waits for that session's account (upload.ts). */
+  session?: () => { signedIn: boolean; epoch: string };
+}) {
   let rec: Recording | undefined;
   let pts: Point[] = [];
   let lastFix: Fix | undefined;
@@ -392,6 +401,9 @@ export function createRecorder({
           offRouteOn: o.offRouteOn,
           upload: { created: false, sentSeq: 0, finishQueued: false, saved: false },
         };
+        // Written with the hike, before any account lookup: only an answer for this same session can claim it.
+        const s = session?.();
+        if (s?.signedIn) r.ownerPending = s.epoch;
         try {
           await db.recordings.add(r);
         } catch (e) {
@@ -573,7 +585,7 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
   if (!shared) {
     const db = openRecorderDb();
     sharedDb = db;
-    const r = createRecorder({ db, source });
+    const r = createRecorder({ db, source, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch() }) });
     shared = r;
     const box = outbox();
     const up = createUploader({ db, outbox: box, account: signedInAccount, lastAccount, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch(), shared: sessionShared() }), save: (id, patch) => r.update(id, patch) });

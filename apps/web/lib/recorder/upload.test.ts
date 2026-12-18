@@ -571,6 +571,27 @@ describe("uploader", () => {
       expect(box.enqueued).toEqual([]);
     });
 
+    it("records the session as the hike is created, so a lookup answered after a switch to B never gives it to B", async () => {
+      const db = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `up${n++}` });
+      const source: LocationSource = { current: async () => [149.1, -35.3], watch: () => () => {} };
+      const session = { signedIn: true, epoch: "session-a", shared: true };
+      const rec = createRecorder({ db, source, now: () => 0, lock: (_, fn) => fn().then(() => true), flag: () => true, session: () => session });
+      const box = fakeOutbox();
+      let answer: (id: string | undefined) => void = () => {};
+      const lookup = new Promise<string | undefined>((resolve) => {
+        answer = resolve;
+      });
+      const up = createUploader({ db, outbox: box, account: () => lookup, session: () => session, save: (id, patch) => rec.update(id, patch) });
+      rec.on((e) => void up[e.type](e.recording));
+      const r = await rec.start(START); // A's lookup is still on its way
+      expect((await db.recordings.get(r.id))?.ownerPending).toBe("session-a");
+      session.epoch = "session-b"; // B signs in before it answers, and the lookup answers for B
+      answer("account-b");
+      await up.pending(r.id);
+      expect((await db.recordings.get(r.id))?.owner).toBeUndefined();
+      expect(box.enqueued).toEqual([]);
+    });
+
     it("started signed out: the first account to sign in gets it", async () => {
       const { db, box, who, up, session } = make({ signedIn: false, epoch: "out" });
       const r = hike();

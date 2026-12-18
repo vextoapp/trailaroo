@@ -123,15 +123,15 @@ export function createUploader(d: {
   }
 
   /**
-   * Gives a recording with no owner yet its owner, if that can be told; false while it must wait. Its owner is who is
-   * signed in as it starts. Offline that can't be asked, so it's the account last seen in this same session. With
-   * neither, it waits for the API to name the account of the session it started in (`ownerPending`), and never goes
-   * to whoever signs in next. Recorded signed out, it goes to whoever signs in first.
+   * Gives a recording with no owner yet its owner, if that can be told; false while it must wait. Started signed in,
+   * the recorder wrote that session on it (`ownerPending`) before any lookup: only the account the API names (or last
+   * named) for that same session gets it, never whoever signs in next. Recorded signed out, the first to sign in does.
    */
   async function claim(r: Recording, me: string | undefined): Promise<boolean> {
     const s = session();
     let owner: string | undefined;
-    if (r.ownerPending !== undefined) owner = s.shared && s.epoch === r.ownerPending ? me : undefined;
+    // Started signed in: only an answer for that same session (checked now, after the lookup) can claim it.
+    if (r.ownerPending !== undefined) owner = s.shared && s.epoch === r.ownerPending ? (me ?? lastAccount()) : undefined;
     else owner = me ?? lastAccount();
     if (owner === undefined) {
       if (r.ownerPending === undefined && s.signedIn) {
