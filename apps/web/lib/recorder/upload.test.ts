@@ -32,10 +32,16 @@ function fakeOutbox() {
     created: new Set<string>(),
     /** Answers the "API" keeps for a key and gives again (a 404 for a hike that wasn't there yet). */
     kept: new Map<string, { status: number; error: string }>(),
+    /** The first points request queued finds a 404 already kept for its key (sent before the create landed, say). */
+    keptForFirstPoints: false,
     async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string; owner?: string }): Promise<string> {
       const key = req.key ?? `k${t}`;
       if (list.some((e) => e.key === key)) throw Object.assign(new Error("Key already exists"), { name: "ConstraintError" });
       const e: OutboxEntry = { key, method: req.method, path: req.path, body: req.body, owner: req.owner, createdAt: t++, attempts: 0, state: "queued" };
+      if (box.keptForFirstPoints && isPoints(e)) {
+        box.keptForFirstPoints = false;
+        box.kept.set(key, { status: 404, error: "not_found" });
+      }
       list.push(e);
       box.enqueued.push(e);
       if (box.online) void box.flush();
@@ -433,6 +439,25 @@ describe("uploader", () => {
     await up.pending(r.id);
     expect(kinds(box.sent)).toEqual(["create", "points", "PATCH"]);
     expect(sentSeqs(box)).toEqual(range(130));
+    expect((await stored(r.id)).upload.saved).toBe(true);
+  });
+
+  it("sends points again under a new key after a 404 the API kept for the old one, once the create has landed", async () => {
+    const { rec, box, walk, up, stored } = setup();
+    box.online = false;
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    await rec.finish();
+    await up.pending(r.id);
+    box.keptForFirstPoints = true; // the API already has a 404 for the key of points 0-130
+    box.online = true;
+    await box.flush();
+    await up.pending(r.id);
+    expect((await stored(r.id)).upload.sentSeq).toBe(0);
+    await up.resume(); // the same points go again, under a key the 404 isn't kept for
+    await up.pending(r.id);
+    expect(sentSeqs(box)).toEqual(range(130));
+    expect(new Set(box.enqueued.filter(isPoints).map((e) => e.key)).size).toBe(2);
     expect((await stored(r.id)).upload.saved).toBe(true);
   });
 

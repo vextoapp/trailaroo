@@ -41,7 +41,7 @@ export type Recording = {
    * the account's DELETE, so the delete can't go out under, or be lost to, another account. `refused`: the API said
    * one of its writes is invalid (400), so nothing more is sent; it stays on the phone.
    */
-  upload: { created: boolean; sentSeq: number; finishQueued: boolean; saved: boolean; gone?: boolean; deleted?: boolean; edits?: number; refused?: boolean };
+  upload: { created: boolean; sentSeq: number; finishQueued: boolean; saved: boolean; gone?: boolean; deleted?: boolean; edits?: number; refused?: boolean; retry?: number };
 };
 export type StoredPoint = Point & { recordingId: string };
 export type Waypoint = { id: string; recordingId: string; t: number; lon: number; lat: number; name?: string };

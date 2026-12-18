@@ -41,7 +41,12 @@ type Write = { id: string; kind: "create" } | { id: string; kind: "points"; to: 
 const createPath = "/v1/activities";
 const activityPath = (id: string) => `/v1/activities/${id}`;
 const pointsPath = (id: string) => `${activityPath(id)}/points`;
-const finishKey = (r: Recording) => keyFor(`${r.id}:finish:${r.endedAt}:${r.upload.edits ?? 0}`);
+/**
+ * `upload.retry` goes up after a 404 for points or the finish once the create has landed: the API keeps that answer
+ * for the key (it may be from before the create), so the same write goes again under a new key. Other failures keep it.
+ */
+const again = (r: Recording) => (r.upload.retry ? `:${r.upload.retry}` : "");
+const finishKey = (r: Recording) => keyFor(`${r.id}:finish:${r.endedAt}:${r.upload.edits ?? 0}${again(r)}`);
 
 /** Which of this recording's requests an outbox entry is, if any. */
 function writeOf(e: OutboxEntry, id: string): Write | undefined {
@@ -206,7 +211,7 @@ export function createUploader(d: {
       const from = r.upload.sentSeq;
       const to = Math.min(r.nextSeq, from + MAX_CHUNK_POINTS);
       const pts = await db.points.where("[recordingId+seq]").between([id, from], [id, to], true, false).toArray();
-      const key = keyFor(`${id}:points:${from}-${to}`);
+      const key = keyFor(`${id}:points:${from}-${to}${again(r)}`);
       await enqueue(r, key, { id, kind: "points", to }, { method: "POST", path: pointsPath(id), body: { points: pts.map((p) => [p.seq, p.t, p.lon, p.lat, p.ele, p.accuracy, p.speed]) } });
       waiting.set(id, { key, to });
       lastChunkAt.set(id, now());
@@ -284,6 +289,8 @@ export function createUploader(d: {
     if (REFUSED.includes(error)) return refused(r);
     // Sent while another account's session was in the browser (or before the create landed): the phone still has it all.
     if (WRONG_SESSION.includes(error)) await drop(key);
+    // Not stepped again now (another session's 404 would come straight back): the next step sends it, under a new key.
+    if (error === "not_found" && r.upload.created && w.kind !== "create") await setUpload(r, { retry: (r.upload.retry ?? 0) + 1 });
     // Either way the next chunk starts from the last sent point again, so nothing is skipped.
     if (waiting.get(w.id)?.key === key) waiting.delete(w.id);
   }
