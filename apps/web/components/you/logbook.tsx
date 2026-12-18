@@ -10,7 +10,7 @@ import type { Recording } from "@/lib/recorder/db";
 import { dayText, durationText } from "@/lib/recorder/format";
 import { goneFromAccount, inLogbook, type LocalEntry, type LogEntry, logbookAccount, mergeLogbook, needsLocalRow } from "@/lib/recorder/hike";
 import { recorderDb, uploader } from "@/lib/recorder/recorder";
-import { isSignedIn } from "@/lib/signed-in";
+import { isSignedIn, onSessionChange, sessionEpoch } from "@/lib/signed-in";
 
 const listSchema = apiActivitySchema.array();
 
@@ -22,14 +22,22 @@ export function Logbook() {
   const [rows, setRows] = useState<LogEntry[]>();
   const [failed, setFailed] = useState(false);
   const [unreadable, setUnreadable] = useState(false);
+  // Signed in as someone else in this tab or another: the logbook is worked out again for them.
+  const [session, setSession] = useState(0);
+  useEffect(() => onSessionChange(() => setSession((n) => n + 1)), []);
 
   useEffect(() => {
+    void session;
     let live = true;
     const db = recorderDb();
     let server: ApiActivity[] = [];
     let local: Recording[] | undefined;
     let me: string | undefined;
+    /** Whose hikes these are is known (the phone's can show); `asked`: the account's list has answered too. */
+    let known = false;
     let asked = false;
+    /** Only the latest build writes the rows: an older one finishing late would bring back what it read before. */
+    let generation = 0;
     /** Distance and moving time worked out from a recording's points, kept while the recording doesn't change. */
     const worked = new Map<string, LocalEntry>();
     const entry = async (r: Recording): Promise<LocalEntry> => {
@@ -43,12 +51,16 @@ export function Logbook() {
       return e;
     };
     const build = async () => {
-      if (!asked || !local) return;
+      if (!known || !local) return;
+      const gen = ++generation;
       const ids = new Set(server.map((a) => a.id));
       const mine = local.filter((r) => inLogbook(r, me) && needsLocalRow(r, ids));
       const entries = await Promise.all(mine.map(entry));
       const deleted = new Set(local.filter((r) => r.upload.deleted).map((r) => r.id));
-      if (live) setRows(mergeLogbook(server, entries, deleted));
+      const merged = mergeLogbook(server, entries, deleted);
+      // The phone's hikes show while the account's list loads; "no hikes yet" waits for the list.
+      if (!asked && merged.length === 0 && isSignedIn()) return;
+      if (live && gen === generation) setRows(merged);
     };
     const unread = (e: unknown) => {
       console.error("logbook:", e);
@@ -56,7 +68,10 @@ export function Logbook() {
     };
     const finished = () => db.recordings.where("state").equals("finished").toArray();
     void (async () => {
+      const asOf = sessionEpoch();
       me = await logbookAccount().catch(() => undefined);
+      known = true;
+      void build().catch(unread);
       if (isSignedIn()) {
         // Hikes already saved before the list is asked for are in it, unless they were deleted elsewhere.
         const savedBefore = new Set((await finished().catch(() => [])).filter((r) => r.upload.saved).map((r) => r.id));
@@ -64,7 +79,10 @@ export function Logbook() {
           const res = await fetch("/v1/me/activities", { cache: "no-store" });
           if (!res.ok) throw new Error(String(res.status));
           server = listSchema.parse(await res.json());
-          for (const id of goneFromAccount(local ?? (await finished()), savedBefore, server, me)) void uploader().missing(id).catch(console.error);
+          // The list and `me` must be about the same session, now and when each hike is removed: a list for whoever
+          // signed in meanwhile (in another tab) says nothing about this account's hikes.
+          const still = () => sessionEpoch() === asOf;
+          if (still()) for (const id of goneFromAccount(local ?? (await finished()), savedBefore, server, me)) void uploader().missing(id, still).catch(console.error);
         } catch (e) {
           console.error("logbook:", e);
           if (live) setFailed(true);
@@ -88,7 +106,7 @@ export function Logbook() {
       live = false;
       sub.unsubscribe();
     };
-  }, []);
+  }, [session]);
 
   return (
     <section aria-labelledby="log-h">
@@ -106,7 +124,7 @@ export function Logbook() {
               const title = e.name || e.trailName;
               return (
                 <li key={e.id}>
-                  <Link className="row" href={`/activities/${e.id}`} prefetch={false}>
+                  <Link className="row" href={`/activities?id=${encodeURIComponent(e.id)}`} prefetch={false}>
                     <span className="family" data-family={family}><svg aria-hidden="true"><use href={`/icons.svg#f-${family}`} /></svg></span>
                     <span className="grow">
                       <strong>{title ?? activity}</strong>

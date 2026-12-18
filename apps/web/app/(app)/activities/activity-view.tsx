@@ -1,23 +1,28 @@
 "use client";
 import { type ApiActivityDetail, apiActivityDetailSchema } from "@trailaroo/core/api";
 import { rt } from "@trailaroo/core/record-i18n";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { HikeMessage, LocalSummary, Summary } from "@/components/record/summary";
 import { inLogbook, logbookAccount } from "@/lib/recorder/hike";
 import { recorderDb } from "@/lib/recorder/recorder";
-import { isSignedIn } from "@/lib/signed-in";
+import { isSignedIn, onSessionChange } from "@/lib/signed-in";
 
 type State = { kind: "loading" } | { kind: "local" } | { kind: "server"; activity: ApiActivityDetail } | { kind: "missing" } | { kind: "offline" } | { kind: "failed" };
 
-/** One hike from the logbook: this phone's copy when it has one (so it opens offline), else the account's. */
-export function ActivityView({ id }: { id: string }) {
+/** One hike from the logbook (/activities?id=…): this phone's copy when it has one (so it opens offline), else the account's. */
+export function ActivityView() {
+  const id = useSearchParams().get("id") ?? "";
   const [state, setState] = useState<State>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // Signed in as someone else in this tab or another: whose hike this is is worked out again.
+  useEffect(() => onSessionChange(() => setAttempt((n) => n + 1)), []);
   useEffect(() => {
-    void attempt; // Try again asks again
+    void attempt; // Try again (or a session change) asks again
     let live = true;
     setState({ kind: "loading" });
     void (async () => {
+      if (!id) return live && setState({ kind: "missing" });
       const [r, me] = await Promise.all([recorderDb().recordings.get(id).catch(() => undefined), logbookAccount().catch(() => undefined)]);
       if (r && inLogbook(r, me)) return live && setState({ kind: "local" });
       if (r?.upload.deleted) return live && setState({ kind: "missing" }); // deleted here; the account may not know yet

@@ -149,6 +149,23 @@ test("a signed-out recording is kept on the phone and saved after signing in", a
   expect(server.pointCount).toBe(db.points.length);
 });
 
+test("a hike on this phone opens from the logbook in flight mode, though its page was never opened", async ({ page, context }) => {
+  const path = await trailStart(page, 60);
+  await startGps(context, page, path[0] as Position);
+  await recordWalk(context, page, path); // signed out: it's only on this phone
+  await page.goto("/you");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const row = page.getByRole("link", { name: /Hiking/ });
+  await expect(row).toBeVisible();
+  await context.setOffline(true);
+  await row.click();
+  await expect(page).toHaveURL(/\/activities\?id=/);
+  await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
+  await expect(page.getByLabel("Name")).toBeVisible(); // the phone's copy, not the offline page
+  await context.setOffline(false);
+});
+
 test("the logbook lists the hike, and it opens", async ({ page, context }) => {
   const id = await savedHike(context, page, "logbook");
   // Rename it on the summary: the change is kept on the phone and sent to the account.
@@ -163,14 +180,14 @@ test("the logbook lists the hike, and it opens", async ({ page, context }) => {
   await expect(row).toBeVisible();
   await expect(row).toContainText("Walking");
   await row.click();
-  await expect(page).toHaveURL(`/activities/${id}`);
+  await expect(page).toHaveURL(`/activities?id=${id}`);
   await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
   await expect(page.getByLabel("Name")).toHaveValue("Foreshore stroll");
   await saved(page);
 
   // Not on this phone any more (another phone, or cleared data): it opens from the account.
   await page.evaluate(() => new Promise((resolve) => { const r = indexedDB.deleteDatabase("trailaroo-rec"); r.onsuccess = r.onerror = r.onblocked = resolve; }));
-  await page.goto(`/activities/${id}`);
+  await page.goto(`/activities?id=${id}`);
   await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
   await expect(page.getByLabel("Name")).toHaveValue("Foreshore stroll");
   await page.goto("/you");
@@ -204,7 +221,7 @@ test("deleting a hike removes it from the logbook", async ({ page, context }) =>
   await sheet.getByRole("button", { name: "Delete the hike" }).click();
   await expect(page).toHaveURL("/you");
   await expect(page.getByRole("heading", { name: "Logbook" })).toBeVisible();
-  await expect(page.locator('a[href^="/activities/"]')).toHaveCount(0);
+  await expect(page.locator('a[href^="/activities?"]')).toHaveCount(0);
   // The phone keeps a tombstone (no points) only until the account's delete is sent.
   await expect.poll(async () => (await phoneDb(page)).recordings.length, { timeout: 30_000 }).toBe(0);
   expect((await phoneDb(page)).points).toHaveLength(0);
@@ -267,7 +284,7 @@ test("a hike the API refuses as invalid stops uploading, stays on the phone, and
 test("a hike that can't be loaded from the account offers Try again and the way back", async ({ page }) => {
   const id = "0190a1b2-0000-7000-8000-00000000abcd";
   await page.route(`**/v1/activities/${id}`, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "unavailable" }) }));
-  await page.goto(`/activities/${id}`);
+  await page.goto(`/activities?id=${id}`);
   await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
   await expect(page.getByText("Couldn't load this hike. Try again in a moment.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to your logbook" })).toHaveAttribute("href", "/you");
