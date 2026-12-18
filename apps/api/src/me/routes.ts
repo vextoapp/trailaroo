@@ -2,6 +2,8 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiErrorSchema, apiProfileSchema, FORMER_MEMBER, profileInputSchema } from "@trailaroo/core/api";
 import {
+  activities,
+  activityColumns,
   and,
   appeals,
   conditionReports,
@@ -11,6 +13,7 @@ import {
   editSuggestions,
   eq,
   inArray,
+  isNotNull,
   isNull,
   listItems,
   lists,
@@ -23,6 +26,8 @@ import {
   trails,
   user,
 } from "@trailaroo/db";
+import { clearActivity } from "../activities/finish";
+import { trackOf } from "../activities/gpx";
 import { type AppEnv, requireUser, type SessionUser } from "../auth/session";
 import { recomputeTrail } from "../community/ratings";
 import { originalKey } from "../photos/process";
@@ -167,6 +172,25 @@ export function meRoutes({ db, store }: MeDeps) {
       db.select({ targetType: reports.targetType, targetId: reports.targetId, reason: reports.reason, note: reports.note, state: reports.state, createdAt: reports.createdAt }).from(reports).where(eq(reports.reporterId, me.id)),
       db.select({ targetType: appeals.targetType, targetId: appeals.targetId, message: appeals.message, state: appeals.state, createdAt: appeals.createdAt }).from(appeals).where(eq(appeals.userId, me.id)),
     ]);
+    // One recording at a time, its points read a page at a time (see pointPages).
+    const recordings = await db
+      .select(activityColumns)
+      .from(activities)
+      .where(and(eq(activities.userId, me.id), isNull(activities.deletedAt), isNotNull(activities.endedAt)))
+      .orderBy(activities.startedAt);
+    const hikes = [];
+    for (const a of recordings) {
+      const { points, gpx } = await trackOf(db, a);
+      hikes.push({
+        id: a.id, activity: a.activity, trailId: a.trailId, name: a.name, note: a.note,
+        startedAt: a.startedAt, endedAt: a.endedAt, durationS: a.durationS, movingS: a.movingS, distanceM: a.distanceM, estimatedM: a.estimatedM, gainM: a.gainM, lossM: a.lossM, climbSource: a.climbSource,
+        pauses: a.pauses, autoPauses: a.autoPauses, gaps: a.gaps, waypoints: a.waypoints,
+        source: a.source, contributes: a.contributes, visibility: a.visibility, license: a.license, createdAt: a.createdAt,
+        pointFields: ["seq", "t", "lon", "lat", "ele", "accuracy", "speed"],
+        points: points.map((p) => [p.seq, p.t, p.lon, p.lat, p.ele, p.accuracy, p.speed]),
+        gpx,
+      });
+    }
     c.header("Cache-Control", "private, no-store");
     c.header("Content-Disposition", `attachment; filename="trailaroo-${me.handle}.json"`);
     return c.json(
@@ -181,6 +205,7 @@ export function meRoutes({ db, store }: MeDeps) {
         suggestions: sg,
         reportsMade: rp,
         appeals: ap,
+        activities: hikes,
       },
       200,
     );
@@ -248,10 +273,17 @@ export async function deleteAccount({ db, store }: MeDeps, me: Pick<SessionUser,
   await db.update(lists).set({ deletedAt: now, updatedAt: now }).where(and(eq(lists.ownerId, me.id), isNull(lists.deletedAt)));
   await db.update(editSuggestions).set({ state: "rejected", decidedAt: now }).where(and(eq(editSuggestions.userId, me.id), eq(editSuggestions.state, "pending")));
 
-  // Published descriptions they helped write keep their open licence, credited to a former member.
-  await renameCredits(db, me.id, me.name, FORMER_MEMBER);
-
-  await db.update(user).set({ deletedAt: now, updatedAt: now }).where(eq(user.id, me.id));
-  await db.delete(session).where(eq(session.userId, me.id));
+  // Marked deleted, signed out everywhere and every recorded hike cleared (points, track, notes and marks, the way a
+  // delete does) in one transaction: if any of it fails none of it happened, and the person can simply try again.
+  // The account row is locked first, so a create already past sign-in waits and then sees it deleted (activities
+  // routes); a points upload already on its way waits for its hike's lock and then finds it cleared (a 410).
+  await db.transaction(async (tx) => {
+    await tx.update(user).set({ deletedAt: now, updatedAt: now }).where(eq(user.id, me.id));
+    await tx.delete(session).where(eq(session.userId, me.id));
+    const hikes = await tx.select({ id: activities.id }).from(activities).where(and(eq(activities.userId, me.id), isNull(activities.deletedAt))).for("update");
+    for (const h of hikes) await clearActivity(tx, h.id, null);
+    // Published descriptions they helped write keep their open licence, credited to a former member.
+    await renameCredits(tx, me.id, me.name, FORMER_MEMBER);
+  });
   for (const r of rated) await recomputeTrail(db, r.trailId);
 }

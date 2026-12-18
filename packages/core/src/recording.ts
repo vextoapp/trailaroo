@@ -158,24 +158,30 @@ export function trackStats(points: Point[], o: { startedAt: number; endedAt: num
   };
 }
 
-/** One entry per `unitM` of distance (default 1 km), with the moving time and climb inside it. The last may be partial. */
-export function splits(points: Point[], pauses: Span[], unitM = 1000): { n: number; timeS: number; gainM: number }[] {
-  const out: { n: number; timeS: number; gainM: number }[] = [];
+export type Split = { n: number; distM: number; timeS: number; gainM: number; lossM: number };
+
+/** One entry per `unitM` of distance (default 1 km), with the moving time, climb and descent inside it. The last may be partial. */
+export function splits(points: Point[], pauses: Span[], unitM = 1000): Split[] {
+  const out: Split[] = [];
   const broken = brokenBetween(points, pauses);
-  // `eles` is the climb so far in this split since the last pause; `gainM` holds what came before that pause.
-  let dist = 0, timeS = 0, gainM = 0, eles: number[] = [];
+  // `eles` is the climb so far in this split since the last pause; `gainM` and `lossM` hold what came before that pause.
+  let dist = 0, timeS = 0, gainM = 0, lossM = 0, eles: number[] = [];
   const first = points[0];
   if (first?.ele != null) eles.push(first.ele);
-  const emit = () => {
-    out.push({ n: out.length + 1, timeS, gainM: gainM + climb(eles, 10).gainM });
+  const emit = (distM: number) => {
+    const c = climb(eles, 10);
+    out.push({ n: out.length + 1, distM, timeS, gainM: gainM + c.gainM, lossM: lossM + c.lossM });
     timeS = 0;
     gainM = 0;
+    lossM = 0;
     eles = eles.slice(-1);
   };
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1] as Point, b = points[i] as Point;
     if (broken[i - 1]) {
-      gainM += climb(eles, 10).gainM;
+      const c = climb(eles, 10);
+      gainM += c.gainM;
+      lossM += c.lossM;
       eles = b.ele === null ? [] : [b.ele];
       continue;
     }
@@ -191,13 +197,13 @@ export function splits(points: Point[], pauses: Span[], unitM = 1000): { n: numb
       left -= part;
       dist = 0;
       if (a.ele !== null && b.ele !== null) eles.push(a.ele + ((b.ele - a.ele) * (d - left)) / d);
-      emit();
+      emit(unitM);
     }
     dist += left;
     timeS += dt - usedS;
     if (b.ele !== null) eles.push(b.ele);
   }
-  if (dist > 1) emit();
+  if (dist > 1) emit(dist);
   return out;
 }
 

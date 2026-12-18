@@ -22,11 +22,14 @@ async function latestBasemap(): Promise<string> {
   throw new Error("No downloadable Protomaps build listed");
 }
 
-function extract(source: string, name: string, maxzoom: number) {
+function extract(source: string, name: string, maxzoom: number, o: { minzoom?: number; cdnCacheable?: boolean } = {}) {
   const out = `${OUT}/${name}.pmtiles`;
-  execFileSync("pmtiles", ["extract", source, out, `--bbox=${ACTIVE_REGION.bbox.join(",")}`, `--maxzoom=${maxzoom}`], { stdio: "inherit" });
+  const args = ["extract", source, out, `--bbox=${ACTIVE_REGION.bbox.join(",")}`, `--maxzoom=${maxzoom}`];
+  if (o.minzoom !== undefined) args.push(`--minzoom=${o.minzoom}`);
+  execFileSync("pmtiles", args, { stdio: "inherit" });
   const size = statSync(out).size;
-  if (size > MAX_BYTES) throw new Error(`${out} is ${Math.round(size / 1e6)} MB, over the 512 MB CDN cache limit`);
+  // Only the API reads terrain-z12 (server side, whole-file range reads), so it is exempt from the 512 MB CDN cache limit.
+  if (o.cdnCacheable !== false && size > MAX_BYTES) throw new Error(`${out} is ${Math.round(size / 1e6)} MB, over the 512 MB CDN cache limit`);
   console.log(`${out}: ${Math.round(size / 1e6)} MB`);
 }
 
@@ -34,6 +37,7 @@ async function main() {
   mkdirSync(OUT, { recursive: true });
   extract(await latestBasemap(), "basemap", 14);
   extract("https://download.mapterhorn.com/planet.pmtiles", "terrain", 11);
+  extract("https://download.mapterhorn.com/planet.pmtiles", "terrain-z12", 12, { minzoom: 12, cdnCacheable: false });
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

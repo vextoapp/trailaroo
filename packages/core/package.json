@@ -27,6 +27,9 @@
     "./recording-schemas": "./src/recording-schemas.ts",
     "./record-i18n": "./src/record-i18n.ts",
     "./navigation": "./src/navigation.ts",
+    "./geo": "./src/geo.ts",
+    "./elevation": "./src/elevation.ts",
+    "./terrarium": "./src/terrarium.ts",
     "./data/places.json": "./data/places.json"
   },
   "scripts": {

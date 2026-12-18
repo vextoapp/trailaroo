@@ -78,6 +78,13 @@
       "when": 1796206646533,
       "tag": "0010_review_summaries",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797481819851,
+      "tag": "0011_activities",
+      "breakpoints": true
     }
   ]
 }

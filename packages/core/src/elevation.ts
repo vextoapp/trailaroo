@@ -40,10 +40,13 @@ export function climb(elevations: number[], thresholdM = 5): { gainM: number; lo
   return { gainM: Math.round(gainM), lossM: Math.round(lossM) };
 }
 
-/** Resample elevations to `n` evenly spaced points along the total distance (for the profile chart). */
-export function resampleProfile(samples: { distM: number; elevM: number }[], n = 120): number[] {
+/**
+ * Resample elevations to `n` evenly spaced points along `totalM` (for the profile chart; by default up to the last
+ * sample). Where the track has no height (before the first sample or after the last), the nearest height is held.
+ */
+export function resampleProfile(samples: { distM: number; elevM: number }[], n = 120, totalM?: number): number[] {
   if (samples.length === 0) return [];
-  const total = samples.at(-1)?.distM ?? 0;
+  const total = totalM ?? samples.at(-1)?.distM ?? 0;
   const out: number[] = [];
   let j = 0;
   for (let i = 0; i < n; i++) {

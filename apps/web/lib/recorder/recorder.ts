@@ -20,9 +20,13 @@ import {
 } from "@trailaroo/core/recording";
 import Dexie from "dexie";
 import { v7 as uuidv7 } from "uuid";
+import { forgetAccount, lastAccount, signedInAccount } from "../account";
 import { browserLocation, type LocationError, type LocationSource } from "../location";
+import { outbox } from "../outbox";
+import { isSignedIn, SIGNED_IN_EVENT, sessionEpoch, sessionShared } from "../signed-in";
 import { openRecorderDb, type RecorderDb, type Recording, type Waypoint } from "./db";
 import { setRecordingFlag } from "./recording-flag";
+import { createUploader, type Uploader } from "./upload";
 
 export type LiveSnapshot = {
   recording: Recording | undefined;
@@ -84,7 +88,16 @@ export function createRecorder({
   now = Date.now,
   lock = webLock,
   flag = setRecordingFlag,
-}: { db: RecorderDb; source: LocationSource; now?: () => number; lock?: Lock; flag?: (on: boolean) => boolean }) {
+  session,
+}: {
+  db: RecorderDb;
+  source: LocationSource;
+  now?: () => number;
+  lock?: Lock;
+  flag?: (on: boolean) => boolean;
+  /** The browser's session hint as a hike starts: started signed in, the hike waits for that session's account (upload.ts). */
+  session?: () => { signedIn: boolean; epoch: string };
+}) {
   let rec: Recording | undefined;
   let pts: Point[] = [];
   let lastFix: Fix | undefined;
@@ -185,9 +198,21 @@ export function createRecorder({
     stopWatch = undefined;
   }
 
-  async function save(next: Recording) {
-    await db.recordings.put(next);
-    rec = next;
+  /**
+   * Writes the whole recording but keeps the stored `upload` and `owner` unless `patch` sets them: those are the
+   * uploader's, and another tab's uploader may have just written them, so a GPS fix never puts back an older copy.
+   */
+  const keepingUpload = (next: Recording, patch: Partial<Recording> = {}) =>
+    db.transaction("rw", db.recordings, async () => {
+      const cur = await db.recordings.get(next.id);
+      const merged: Recording = { ...next, ...(cur && { upload: cur.upload, owner: cur.owner, ownerPending: cur.ownerPending }), ...patch };
+      await db.recordings.put(merged);
+      return merged;
+    });
+  async function save(next: Recording, patch?: Partial<Recording>): Promise<Recording> {
+    const saved = await keepingUpload(next, patch);
+    rec = saved;
+    return saved;
   }
   /** Whether this tab holds the lock and is recording `id` (or the open recording) itself. */
   const owns = (id = rec?.id) => isOpen(rec) && rec.id === id && !elsewhere && release !== undefined;
@@ -249,11 +274,11 @@ export function createRecorder({
     else if (auto.paused) autoPauses = endLast(autoPauses, f.t);
 
     const point: Point = { seq: r.nextSeq, t: f.t, lon: f.lon, lat: f.lat, ele: f.ele, accuracy: f.accuracy, speed: f.speed };
-    const next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses };
+    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses };
     try {
-      await db.transaction("rw", db.points, db.recordings, async () => {
+      next = await db.transaction("rw", db.points, db.recordings, async () => {
         await db.points.add({ ...point, recordingId: r.id });
-        await db.recordings.put(next);
+        return keepingUpload(next);
       });
     } catch (e) {
       // Nothing moves on: the fix isn't shown, the filter doesn't count it, and the seq stays free.
@@ -287,7 +312,7 @@ export function createRecorder({
       loaded = await loadPoints(open.id);
       const base: Recording = { ...open, hiddenSince: undefined };
       gap = open.state === "recording" ? withOpenGap(base, loaded.at(-1), t) : { next: base, opened: false };
-      await db.recordings.put(gap.next);
+      gap.next = await keepingUpload(gap.next);
     } catch (e) {
       letGo(); // a later resume() tries again
       throw e;
@@ -376,6 +401,9 @@ export function createRecorder({
           offRouteOn: o.offRouteOn,
           upload: { created: false, sentSeq: 0, finishQueued: false, saved: false },
         };
+        // Written with the hike, before any account lookup: only an answer for this same session can claim it.
+        const s = session?.();
+        if (s?.signedIn) r.ownerPending = s.epoch;
         try {
           await db.recordings.add(r);
         } catch (e) {
@@ -443,14 +471,14 @@ export function createRecorder({
         }
         const next: Recording = { ...r, state: "finished", endedAt: t, pauses, autoPauses, gaps, hiddenSince: undefined };
         // Fixes that come in meanwhile wait in the queue: kept if this save fails, dropped once it's finished.
-        await save(next);
+        const done = await save(next);
         stopGps();
         letGo();
         auto = { paused: false };
         gapOpen = false;
         publish();
-        tell({ type: "finished", recording: next });
-        return next;
+        tell({ type: "finished", recording: done });
+        return done;
       });
     },
 
@@ -488,12 +516,13 @@ export function createRecorder({
       });
     },
 
-    update(id: string, patch: Partial<Pick<Recording, "name" | "note" | "activity" | "gaps">>): Promise<Recording> {
+    /** Also how the uploader saves `upload` and `owner`, so a point written next doesn't put back an older copy. */
+    update(id: string, patch: Partial<Pick<Recording, "name" | "note" | "activity" | "gaps" | "upload" | "owner" | "ownerPending">>): Promise<Recording> {
       return serial(async () => {
         if (owns(id) && rec) {
-          await save({ ...rec, ...patch });
+          const saved = await save(rec, patch);
           publish();
-          return rec;
+          return saved;
         }
         // Not this tab's to write whole (another tab may be adding points): change only these fields.
         if (!(await db.recordings.update(id, patch))) throw new Error("no such recording");
@@ -546,13 +575,46 @@ export function createRecorder({
 export type Recorder = ReturnType<typeof createRecorder>;
 
 let shared: Recorder | undefined;
-/** The app's one recorder (the first call picks its GPS source: dev builds pass a replay one). Resumes an unfinished recording, and marks the time the page is hidden as a gap. */
+let sharedUploader: Uploader | undefined;
+let sharedDb: RecorderDb | undefined;
+/**
+ * The app's one recorder (the first call picks its GPS source: dev builds pass a replay one). Resumes an unfinished
+ * recording, marks the time the page is hidden as a gap, and uploads recordings through the app's outbox.
+ */
 export function recorder(source: LocationSource = browserLocation): Recorder {
   if (!shared) {
-    const r = createRecorder({ db: openRecorderDb(), source });
+    const db = openRecorderDb();
+    sharedDb = db;
+    const r = createRecorder({ db, source, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch() }) });
     shared = r;
+    const box = outbox();
+    const up = createUploader({ db, outbox: box, account: signedInAccount, lastAccount, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch(), shared: sessionShared() }), save: (id, patch) => r.update(id, patch) });
+    sharedUploader = up;
+    r.on((e) => void up[e.type](e.recording).catch(() => {})); // logged by the uploader
+    const carryOn = () => {
+      forgetAccount();
+      void up.resume().catch((e) => console.error("upload: couldn't resume", e));
+    };
+    window.addEventListener("online", carryOn);
+    window.addEventListener(SIGNED_IN_EVENT, carryOn);
+    box.subscribe((e) => e.type === "sign-in-needed" && forgetAccount());
     document.addEventListener("visibilitychange", () => (document.hidden ? r.pageHidden() : r.pageVisible()));
-    r.resume().catch((e) => console.error("recorder: couldn't resume", e));
+    // The uploader starts once the recorder has resumed, so the two don't write the open recording at once.
+    r.resume()
+      .catch((e) => console.error("recorder: couldn't resume", e))
+      .finally(carryOn);
   }
   return shared;
+}
+
+/** The app's uploader (`edited` after a change on the summary, `pending` for what's still to send). */
+export function uploader(): Uploader {
+  recorder();
+  return sharedUploader as Uploader;
+}
+
+/** The phone's recordings database the app's recorder uses (the summary and the logbook read it). */
+export function recorderDb(): RecorderDb {
+  recorder();
+  return sharedDb as RecorderDb;
 }
