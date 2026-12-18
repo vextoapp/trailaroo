@@ -23,14 +23,19 @@ describe("hikes deleted in the account from another device", () => {
   it("are this account's hikes that were saved before the list was asked for and aren't in it", () => {
     const local = [rec("kept", { owner: "me", saved: true }), rec("gone", { owner: "me", saved: true }), rec("just-saved", { owner: "me", saved: true }), rec("unsaved", { owner: "me" }), rec("theirs", { owner: "them", saved: true })];
     const savedBefore = new Set(["kept", "gone", "theirs"]);
-    expect(goneFromAccount(local, savedBefore, [api("kept", 1)], "me")).toEqual(["gone"]);
+    expect(goneFromAccount(local, savedBefore, { account: "me", activities: [api("kept", 1)] }, "me")).toEqual(["gone"]);
+  });
+
+  it("are none when the list is another account's (the session changed before the phone heard of it)", () => {
+    const local = [rec("gone", { owner: "me", saved: true })];
+    expect(goneFromAccount(local, new Set(["gone"]), { account: "them", activities: [] }, "me")).toEqual([]);
   });
 
   it("are none when the list may be cut short, or the account isn't known", () => {
     const local = [rec("gone", { owner: "me", saved: true })];
     const full = Array.from({ length: MY_ACTIVITIES_MAX }, (_, i) => api(`a${i}`, i));
-    expect(goneFromAccount(local, new Set(["gone"]), full, "me")).toEqual([]);
-    expect(goneFromAccount(local, new Set(["gone"]), [], undefined)).toEqual([]);
+    expect(goneFromAccount(local, new Set(["gone"]), { account: "me", activities: full }, "me")).toEqual([]);
+    expect(goneFromAccount(local, new Set(["gone"]), { account: "me", activities: [] }, undefined)).toEqual([]);
   });
 });
 

@@ -1,9 +1,8 @@
-import { apiActivityDetailSchema, apiActivitySchema } from "@trailaroo/core/api";
+import { apiActivityDetailSchema, apiActivitySchema, myActivitiesSchema } from "@trailaroo/core/api";
 import { trailFile } from "@trailaroo/core/trails";
 import { sql } from "@trailaroo/db";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
 import { browser, signIn, testApi, userId } from "./helpers";
 
 let api: Awaited<ReturnType<typeof testApi>>;
@@ -220,9 +219,13 @@ describe("activities", () => {
     await call(mine, "PATCH", `/v1/activities/${ids[0]}`, { endedAt: T0 + 4000 });
     await call(mine, "PATCH", `/v1/activities/${ids[1]}`, { endedAt: T0 + 86_400_000 + 4000 });
     // ids[2] is still being recorded, so it is not listed.
-    const list = z.array(apiActivitySchema).parse(await (await call(mine, "GET", "/v1/me/activities")).json());
-    expect(list.map((a) => a.id)).toEqual([ids[1], ids[0]]);
-    expect(z.array(apiActivitySchema).parse(await (await call(sam, "GET", "/v1/me/activities")).json()).some((a) => ids.includes(a.id))).toBe(false);
+    const list = myActivitiesSchema.parse(await (await call(mine, "GET", "/v1/me/activities")).json());
+    expect(list.activities.map((a) => a.id)).toEqual([ids[1], ids[0]]);
+    // The list names whose it is, so the phone never takes another account's list as this one's.
+    expect(list.account).toBe(await userId(api, mine));
+    const theirs = myActivitiesSchema.parse(await (await call(sam, "GET", "/v1/me/activities")).json());
+    expect(theirs.account).toBe(await userId(api, sam));
+    expect(theirs.activities.some((a) => ids.includes(a.id))).toBe(false);
     expect((await call("", "GET", "/v1/me/activities")).status).toBe(401);
   });
 

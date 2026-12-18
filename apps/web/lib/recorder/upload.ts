@@ -210,8 +210,10 @@ export function createUploader(d: {
    * (undefined): a page closed part way leaves the whole hike, or the row that says what's still to do (a tombstone
    * still sends the account's DELETE), never a normal-looking hike with no points.
    */
-  const wipe = (r: Recording, change?: Partial<Recording["upload"]>) =>
+  const wipe = (r: Recording, change?: Partial<Recording["upload"]>, still: (row: Recording | undefined) => boolean = () => true) =>
     db.transaction("rw", db.recordings, db.points, db.waypoints, async () => {
+      // `still` is checked on the row as it is now, inside the transaction: nothing changes between check and removal.
+      if (!still(await db.recordings.get(r.id))) return false;
       await db.points.where("recordingId").equals(r.id).delete();
       await db.waypoints.where("recordingId").equals(r.id).delete();
       if (!change) return db.recordings.delete(r.id);
@@ -220,8 +222,8 @@ export function createUploader(d: {
     });
 
   /** Deleted in the account (from another device, say): stop, and the phone's copy goes too. */
-  async function gone(r: Recording) {
-    await wipe(r, { gone: true });
+  async function gone(r: Recording, still?: (row: Recording | undefined) => boolean) {
+    if ((await wipe(r, { gone: true }, still)) === false) return;
     await dropAll(r.id);
   }
 
@@ -326,13 +328,15 @@ export function createUploader(d: {
         await step(id);
       }),
     /**
-     * A saved hike the account's complete list doesn't have: it was deleted elsewhere, so it goes from the phone too.
-     * `still` says the list is still about the session signed in now; checked again just before anything is removed.
+     * A saved hike that `account`'s complete list doesn't have: it was deleted elsewhere, so it goes from the phone too.
+     * Only a hike of that account's goes, and only while `still` says the list is about the session signed in now:
+     * both are checked in the transaction that removes it.
      */
-    missing: (id: string, still: () => boolean = () => true) =>
+    missing: (id: string, account: string, still: () => boolean = () => true) =>
       serial(async () => {
+        const ok = (r: Recording | undefined): r is Recording => still() && r?.owner === account && !!r.upload.saved && !r.upload.gone && !r.upload.deleted;
         const r = await db.recordings.get(id);
-        if (still() && r?.upload.saved && !r.upload.gone && !r.upload.deleted) await gone(r);
+        if (ok(r)) await gone(r, ok);
       }),
     /** Queued outbox writes for this recording (its create, a chunk, its finish). */
     pending: async (id: string): Promise<number> => {

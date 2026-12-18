@@ -1,6 +1,6 @@
 // A finished hike as the summary and the logbook show it, from either the phone's copy or the account's.
 // Load only from lazy chunks.
-import { type ApiActivity, type ApiActivityDetail, MY_ACTIVITIES_MAX } from "@trailaroo/core/api";
+import { type ApiActivity, type ApiActivityDetail, MY_ACTIVITIES_MAX, type MyActivities } from "@trailaroo/core/api";
 import { type Activity, type Gap, type Point, type Span, trackStats } from "@trailaroo/core/recording";
 import { lastAccount, signedInAccount } from "../account";
 import { isSignedIn, sessionEpoch } from "../signed-in";
@@ -88,11 +88,12 @@ export const needsLocalRow = (r: Recording, serverIds: ReadonlySet<string>): boo
 /**
  * This account's hikes on the phone that were deleted from the account elsewhere: saved before the account's list was
  * asked for (`savedBefore`), yet not in it. Only when the list is complete (shorter than the most it lists) and the
- * account is known; a hike saved after the list was asked for isn't in it yet, so it never counts.
+ * account is known and is the one the list is for; a hike saved after the list was asked for isn't in it yet, so it never counts.
  */
-export function goneFromAccount(local: Recording[], savedBefore: ReadonlySet<string>, server: ApiActivity[], me: string | undefined): string[] {
-  if (!me || server.length >= MY_ACTIVITIES_MAX) return [];
-  const ids = new Set(server.map((a) => a.id));
+export function goneFromAccount(local: Recording[], savedBefore: ReadonlySet<string>, list: MyActivities, me: string | undefined): string[] {
+  // The list names its account: one for whoever signed in before the phone heard of it says nothing about `me`'s hikes.
+  if (!me || list.account !== me || list.activities.length >= MY_ACTIVITIES_MAX) return [];
+  const ids = new Set(list.activities.map((a) => a.id));
   return local.filter((r) => r.owner === me && r.upload.saved && !r.upload.gone && !r.upload.deleted && savedBefore.has(r.id) && !ids.has(r.id)).map((r) => r.id);
 }
 

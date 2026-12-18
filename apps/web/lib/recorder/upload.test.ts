@@ -350,7 +350,7 @@ describe("uploader", () => {
     await walk(r.id, 10);
     await rec.finish();
     await up.pending(r.id);
-    await up.missing(r.id);
+    await up.missing(r.id, "account-a");
     expect((await stored(r.id)).upload.gone).toBe(true);
     expect(await db.points.where("recordingId").equals(r.id).count()).toBe(0);
   });
@@ -648,8 +648,25 @@ describe("uploader", () => {
     await walk(r.id, 10);
     await rec.finish();
     await up.pending(r.id);
-    await up.missing(r.id, () => false); // another tab signed in as someone else meanwhile
+    await up.missing(r.id, "account-a", () => false); // another tab signed in as someone else meanwhile
     expect((await stored(r.id)).upload.gone).toBeUndefined();
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(10);
+  });
+
+  it("keeps a hike missing from another account's list, checked again as it's removed", async () => {
+    const { db, rec, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    await rec.finish();
+    await up.pending(r.id);
+    await up.missing(r.id, "account-b"); // B's list, though the phone still thought A was signed in
+    expect((await stored(r.id)).upload.gone).toBeUndefined();
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(10);
+    // The session changes while the removal waits its turn: the check inside the transaction keeps the hike.
+    let ok = true;
+    const waiting = up.missing(r.id, "account-a", () => ok);
+    ok = false;
+    await waiting;
     expect(await db.points.where("recordingId").equals(r.id).count()).toBe(10);
   });
 

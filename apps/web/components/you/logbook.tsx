@@ -1,5 +1,5 @@
 "use client";
-import { type ApiActivity, apiActivitySchema } from "@trailaroo/core/api";
+import { type ApiActivity, myActivitiesSchema } from "@trailaroo/core/api";
 import { formatDistance } from "@trailaroo/core/client";
 import { rt } from "@trailaroo/core/record-i18n";
 import { presetFor, trackStats } from "@trailaroo/core/recording";
@@ -11,8 +11,6 @@ import { dayText, durationText } from "@/lib/recorder/format";
 import { goneFromAccount, inLogbook, type LocalEntry, type LogEntry, logbookAccount, mergeLogbook, needsLocalRow } from "@/lib/recorder/hike";
 import { recorderDb, uploader } from "@/lib/recorder/recorder";
 import { isSignedIn, onSessionChange, sessionEpoch } from "@/lib/signed-in";
-
-const listSchema = apiActivitySchema.array();
 
 /**
  * The You page's logbook (docs/mockups/profile.html): the account's hikes and the ones on this phone not saved yet,
@@ -78,11 +76,12 @@ export function Logbook() {
         try {
           const res = await fetch("/v1/me/activities", { cache: "no-store" });
           if (!res.ok) throw new Error(String(res.status));
-          server = listSchema.parse(await res.json());
-          // The list and `me` must be about the same session, now and when each hike is removed: a list for whoever
-          // signed in meanwhile (in another tab) says nothing about this account's hikes.
+          const list = myActivitiesSchema.parse(await res.json());
+          server = list.activities;
+          // The list names its account and must be `me`'s, and the session must not change before each hike is
+          // removed: a list for whoever signed in meanwhile (in another tab) says nothing about this account's hikes.
           const still = () => sessionEpoch() === asOf;
-          if (still()) for (const id of goneFromAccount(local ?? (await finished()), savedBefore, server, me)) void uploader().missing(id, still).catch(console.error);
+          if (still()) for (const id of goneFromAccount(local ?? (await finished()), savedBefore, list, me)) void uploader().missing(id, list.account, still).catch(console.error);
         } catch (e) {
           console.error("logbook:", e);
           if (live) setFailed(true);

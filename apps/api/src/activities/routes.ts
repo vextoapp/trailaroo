@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { type ApiActivity, type ApiActivityDetail, activityCreateSchema, activityPatchSchema, activityPointsSchema, apiActivityDetailSchema, apiActivitySchema, apiErrorSchema, MY_ACTIVITIES_MAX } from "@trailaroo/core/api";
+import { type ApiActivity, type ApiActivityDetail, activityCreateSchema, activityPatchSchema, activityPointsSchema, apiActivityDetailSchema, apiActivitySchema, apiErrorSchema, MY_ACTIVITIES_MAX, myActivitiesSchema } from "@trailaroo/core/api";
 import type { Activity } from "@trailaroo/core/recording";
 import { activities, activityColumns, activityPoints, and, count, type Db, desc, eq, isNotNull, isNull, lt, or, sql, trails, user } from "@trailaroo/db";
 import type { MiddlewareHandler } from "hono";
@@ -54,7 +54,7 @@ const routes = {
     method: "get",
     path: "/v1/me/activities",
     summary: "Your finished recordings, newest first",
-    responses: { 200: json("Your recordings", z.array(apiActivitySchema)), 401: err("Not signed in") },
+    responses: { 200: json("Your recordings, and the account they're for", myActivitiesSchema), 401: err("Not signed in") },
   }),
   gpx: createRoute({
     method: "get",
@@ -266,7 +266,7 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
       .where(and(eq(activities.userId, meId(c)), isNull(activities.deletedAt), isNotNull(activities.endedAt)))
       .orderBy(desc(activities.startedAt))
       .limit(MY_ACTIVITIES_MAX);
-    return c.json(rows.map(toApi), 200);
+    return c.json({ account: meId(c), activities: rows.map(toApi) }, 200);
   });
 
   app.openapi(routes.one, async (c) => {

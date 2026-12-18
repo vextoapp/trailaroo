@@ -273,6 +273,10 @@ export const apiActivitySchema = z.object({
 });
 export type ApiActivity = z.infer<typeof apiActivitySchema>;
 
+/** GET /v1/me/activities: your finished hikes, newest first, with the account they're for (so a list fetched while the session changed can't be taken as another account's). */
+export const myActivitiesSchema = z.object({ account: z.string().min(1), activities: z.array(apiActivitySchema) });
+export type MyActivities = z.infer<typeof myActivitiesSchema>;
+
 /** The hike with its track, as [t, lon, lat, ele, accuracy]. */
 export const apiActivityDetailSchema = apiActivitySchema.extend({ points: z.array(z.tuple([z.number(), z.number(), z.number(), z.number().nullable(), z.number()])) });
 export type ApiActivityDetail = z.infer<typeof apiActivityDetailSchema>;
