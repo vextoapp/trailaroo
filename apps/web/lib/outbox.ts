@@ -4,6 +4,8 @@
 // Load only from lazy chunks: Dexie stays out of first-load JS.
 import Dexie, { type DexieOptions, type EntityTable } from "dexie";
 import { v7 as uuidv7 } from "uuid";
+import { signedInAccount } from "./account";
+import { sessionEpoch } from "./signed-in";
 
 export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 export type EntryState = "queued" | "failed" | "expired";
@@ -17,6 +19,8 @@ export type OutboxEntry = {
   state: EntryState;
   /** The API's error code for a refused write (state "failed"). */
   error?: string;
+  /** The account the write is for: it waits while anyone else (or no one) is signed in, and is never sent under them. */
+  owner?: string;
 };
 export type OutboxEvent =
   | { type: "sent"; key: string; status: number; body: unknown }
@@ -32,10 +36,13 @@ export const MAX_SERVER_ERRORS = 8;
 /** Wait before trying again after a server error or a rate limit: 5 s, doubling, up to 5 minutes. */
 export const backoffMs = (attempts: number) => Math.min(5000 * 2 ** Math.max(0, attempts - 1), 5 * 60_000);
 
-/** `autoFlush: false` lets tests decide when sending happens. */
-type Deps = { dexie?: DexieOptions; fetch?: typeof fetch; now?: () => number; name?: string; autoFlush?: boolean };
+/**
+ * `autoFlush: false` lets tests decide when sending happens. `account` is who is signed in now (for writes with an
+ * owner); `epoch` changes whenever the session does (signed-in.ts), so an answer that crossed a change isn't trusted.
+ */
+type Deps = { dexie?: DexieOptions; fetch?: typeof fetch; now?: () => number; name?: string; autoFlush?: boolean; account?: () => Promise<string | undefined>; epoch?: () => string };
 
-export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), now = Date.now, name = "trailaroo", autoFlush = true }: Deps = {}) {
+export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), now = Date.now, name = "trailaroo", autoFlush = true, account, epoch = () => "" }: Deps = {}) {
   const db = new Dexie(name, dexie) as Dexie & { outbox: EntityTable<OutboxEntry, "key"> };
   db.version(1).stores({ outbox: "key, createdAt" });
   const listeners = new Set<(e: OutboxEvent) => void>();
@@ -60,6 +67,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       emit({ type: "expired", key: entry.key });
       return "next";
     }
+    const asOf = epoch();
     let res: Response;
     try {
       res = await doFetch(entry.path, {
@@ -77,6 +85,9 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       emit({ type: "sent", key: entry.key, status: res.status, body });
       return "next";
     }
+    // The session changed while it was on its way: a refusal may be about someone else's session. It stays queued,
+    // and is sent again (answered for the session it then goes under, since keys are per account).
+    if (entry.owner !== undefined && epoch() !== asOf) return "next";
     if (res.status === 401) {
       emit({ type: "sign-in-needed" });
       return "stop";
@@ -117,6 +128,8 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
           const queued = (await db.outbox.orderBy("createdAt").toArray()).filter((e) => e.state === "queued");
           let stopped = false;
           for (const entry of queued) {
+            // A write for one account waits while anyone else is signed in; the writes behind it still go.
+            if (entry.owner !== undefined && account && (await account()) !== entry.owner) continue;
             if ((await sendOne(entry)) === "stop") {
               stopped = true;
               break;
@@ -135,7 +148,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
   return {
     /** Saves a write on this device and starts sending. Returns its key; watch `subscribe` for the result. */
     /** `key` lets a caller watch for this write's answer before it can arrive. */
-    async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string }): Promise<string> {
+    async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string; owner?: string }): Promise<string> {
       const { key = uuidv7(), ...write } = req;
       await db.outbox.add({ key, ...write, createdAt: now(), attempts: 0, state: "queued" });
       emit({ type: "changed" });
@@ -149,7 +162,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       const old = await db.outbox.get(key);
       if (!old) return undefined;
       await db.outbox.delete(key);
-      return this.enqueue({ method: old.method, path: old.path, body: old.body });
+      return this.enqueue({ method: old.method, path: old.path, body: old.body, owner: old.owner });
     },
     discard: async (key: string) => {
       await db.outbox.delete(key);
@@ -169,7 +182,7 @@ export type Outbox = ReturnType<typeof createOutbox>;
 
 /**
  * An edit of a hike that's only in the account (its name, type or note, never an end time: summary.tsx). There's no
- * copy on the phone to queue it again, and the API's owner check refuses it under anyone else's session, so it stays.
+ * copy on the phone to queue it again, so it stays, waiting for its owner (`owner`) to be signed in again.
  */
 const isAccountHikeEdit = (e: OutboxEntry) => e.method === "PATCH" && !(typeof e.body === "object" && e.body !== null && "endedAt" in e.body);
 /** A recording's write (its create, a chunk, its finish, its delete): never sent under a session other than the one it was queued for. */
@@ -186,7 +199,7 @@ let shared: Outbox | undefined;
 /** The app's one outbox. Sends again when the browser comes back online and when the app starts. */
 export function outbox(): Outbox {
   if (!shared) {
-    const box = createOutbox();
+    const box = createOutbox({ account: signedInAccount, epoch: sessionEpoch });
     shared = box;
     window.addEventListener("online", () => void box.flush());
     void box.flush();

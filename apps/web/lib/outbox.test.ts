@@ -116,6 +116,43 @@ describe("outbox", () => {
     expect(events).toContainEqual(expect.objectContaining({ type: "sent", key: b }));
   });
 
+  it("sends a write made for one account only while that account is signed in, and lets the others go meanwhile", async () => {
+    const who = { id: "account-b" as string | undefined };
+    const api = fakeApi([200, 200]);
+    const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch: api.fetch, name: `t${n++}`, autoFlush: false, account: async () => who.id });
+    const edit = await box.enqueue({ method: "PATCH", path: "/v1/activities/a", body: { name: "Mine" }, owner: "account-a" });
+    const other = await box.enqueue({ method: "POST", path: "/v1/x" });
+    await box.flush(); // B is signed in: A's edit waits, and isn't refused for being sent under B
+    expect(api.calls.map((c) => c.key)).toEqual([other]);
+    who.id = undefined; // signed out (or offline): it still waits
+    await box.flush();
+    expect(api.calls).toHaveLength(1);
+    who.id = "account-a";
+    await box.flush();
+    expect(api.calls.map((c) => c.key)).toEqual([other, edit]);
+    expect(await box.entries()).toEqual([]);
+  });
+
+  it("doesn't take a refusal as final when the session changed while the write was on its way", async () => {
+    let epoch = "1";
+    const api = fakeApi([{ status: 404, error: "not_found" }, 200]);
+    const send = api.fetch;
+    const fetch = (async (...a: Parameters<typeof globalThis.fetch>) => {
+      const res = await send(...a);
+      if (api.calls.length === 1) epoch = "2"; // another tab signed in as someone else meanwhile
+      return res;
+    }) as typeof globalThis.fetch;
+    const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch, name: `t${n++}`, autoFlush: false, account: async () => "account-a", epoch: () => epoch });
+    const events: OutboxEvent[] = [];
+    box.subscribe((e) => events.push(e));
+    const key = await box.enqueue({ method: "DELETE", path: "/v1/activities/a", owner: "account-a" });
+    await box.flush();
+    expect(events.filter((e) => e.type === "failed")).toEqual([]);
+    expect((await box.entries()).map((e) => e.state)).toEqual(["queued"]);
+    await box.flush();
+    expect(events).toContainEqual(expect.objectContaining({ type: "sent", key }));
+  });
+
   it("backs off 5 s, doubling, up to 5 minutes", () => {
     expect([1, 2, 3, 10].map(backoffMs)).toEqual([5000, 10_000, 20_000, 300_000]);
   });

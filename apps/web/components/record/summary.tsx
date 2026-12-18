@@ -11,6 +11,7 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "rea
 import { ElevationProfile } from "@/components/elevation-profile";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
+import { signedInAccount } from "@/lib/account";
 import { outbox } from "@/lib/outbox";
 import type { Recording } from "@/lib/recorder/db";
 import { dayText, durationText, paceText, speedText, timeText } from "@/lib/recorder/format";
@@ -93,7 +94,12 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
   const [note, setNote] = useState(hike.note);
   const [edit, setEdit] = useState<"saving" | "saved" | "failed">();
   // A field changed again after a save: "Changes saved" (or the failure) no longer describes what's in the form.
-  const changed = () => setEdit((e) => (e === "saving" ? e : undefined));
+  // `revision` counts changes, so a save that finishes after another change doesn't say the newer values were saved.
+  const revision = useRef(0);
+  const changed = () => {
+    revision.current++;
+    setEdit((e) => (e === "saving" ? e : undefined));
+  };
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState<"busy" | "failed">();
   const ids = { name: useId(), type: useId(), note: useId(), unsaved: useId() };
@@ -106,14 +112,21 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setEdit("saving");
+    const asOf = revision.current;
     const change = { name: name.trim(), activity, note: note.trim() };
+    const done = (result: "saved" | "failed") => setEdit(revision.current === asOf ? result : undefined);
     try {
       if (source.kind === "local") await uploader().edited(await recorder().update(id, change));
-      else await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: change });
-      setEdit("saved");
+      else {
+        // Only in the account: queued for this account, so it waits (rather than being refused) while anyone else is signed in here.
+        const owner = await signedInAccount();
+        if (!owner) throw new Error("can't tell whose hike this is");
+        await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: change, owner });
+      }
+      done("saved");
     } catch (err) {
       console.error(err);
-      setEdit("failed");
+      done("failed");
     }
   };
   const remove = async () => {
@@ -346,7 +359,8 @@ export function LocalSummary({ id, onRecordAnother }: { id: string; onRecordAnot
   }, [id, attempt]);
   const source = useMemo(() => (recording && points ? ({ kind: "local", recording, points } as const) : undefined), [recording, points]);
   if (unreadable) return <HikeMessage text={rt("summary.readFailed")} danger onRetry={() => setAttempt((n) => n + 1)} />;
-  if (recording === null) return <HikeMessage text={rt("summary.notFound")} />;
+  // Deleted in the account from elsewhere (its points have gone from the phone too), or deleted here.
+  if (recording === null || recording?.upload.gone) return <HikeMessage text={rt("summary.notFound")} />;
   if (!source || !recording) return <HikeMessage text={rt("summary.loading")} loading />;
   return <Summary source={source} uploadState={{ saved: recording.upload.saved, pending: piecesLeft(recording), signedIn: isSignedIn(), refused: !!recording.upload.refused }} onRecordAnother={onRecordAnother} />;
 }
