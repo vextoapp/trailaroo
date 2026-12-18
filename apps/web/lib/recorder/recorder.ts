@@ -23,7 +23,7 @@ import { v7 as uuidv7 } from "uuid";
 import { forgetAccount, lastAccount, signedInAccount } from "../account";
 import { browserLocation, type LocationError, type LocationSource } from "../location";
 import { outbox } from "../outbox";
-import { SIGNED_IN_EVENT } from "../signed-in";
+import { isSignedIn, SIGNED_IN_EVENT, sessionEpoch, sessionShared } from "../signed-in";
 import { openRecorderDb, type RecorderDb, type Recording, type Waypoint } from "./db";
 import { setRecordingFlag } from "./recording-flag";
 import { createUploader, type Uploader } from "./upload";
@@ -196,7 +196,7 @@ export function createRecorder({
   const keepingUpload = (next: Recording, patch: Partial<Recording> = {}) =>
     db.transaction("rw", db.recordings, async () => {
       const cur = await db.recordings.get(next.id);
-      const merged: Recording = { ...next, ...(cur && { upload: cur.upload, owner: cur.owner }), ...patch };
+      const merged: Recording = { ...next, ...(cur && { upload: cur.upload, owner: cur.owner, ownerPending: cur.ownerPending }), ...patch };
       await db.recordings.put(merged);
       return merged;
     });
@@ -505,7 +505,7 @@ export function createRecorder({
     },
 
     /** Also how the uploader saves `upload` and `owner`, so a point written next doesn't put back an older copy. */
-    update(id: string, patch: Partial<Pick<Recording, "name" | "note" | "activity" | "gaps" | "upload" | "owner">>): Promise<Recording> {
+    update(id: string, patch: Partial<Pick<Recording, "name" | "note" | "activity" | "gaps" | "upload" | "owner" | "ownerPending">>): Promise<Recording> {
       return serial(async () => {
         if (owns(id) && rec) {
           const saved = await save(rec, patch);
@@ -576,7 +576,7 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
     const r = createRecorder({ db, source });
     shared = r;
     const box = outbox();
-    const up = createUploader({ db, outbox: box, account: signedInAccount, lastAccount, save: (id, patch) => r.update(id, patch) });
+    const up = createUploader({ db, outbox: box, account: signedInAccount, lastAccount, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch(), shared: sessionShared() }), save: (id, patch) => r.update(id, patch) });
     sharedUploader = up;
     r.on((e) => void up[e.type](e.recording).catch(() => {})); // logged by the uploader
     const carryOn = () => {

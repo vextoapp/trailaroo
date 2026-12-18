@@ -78,9 +78,11 @@ export type LocalEntry = { recording: Recording; distanceM: number; movingS: num
 
 /**
  * Whether this account's logbook shows a recording on the phone: finished, not deleted, and either this account's or
- * nobody's yet (recorded signed out: it goes to whoever signs in first). Another account's hikes never show.
+ * nobody's yet (recorded signed out: it goes to whoever signs in first). Another account's hikes never show, nor one
+ * started signed in whose account isn't known yet (`ownerPending`), outside the session it was recorded in.
  */
-export const inLogbook = (r: Recording, me: string | undefined): boolean => r.state === "finished" && !r.upload.gone && (r.owner === undefined || r.owner === me);
+export const inLogbook = (r: Recording, me: string | undefined, epoch = sessionEpoch()): boolean =>
+  r.state === "finished" && !r.upload.gone && (r.owner === undefined ? r.ownerPending === undefined || r.ownerPending === epoch : r.owner === me);
 
 /** Whether a recording needs its own row from the phone: not saved yet (its latest changes are only here), or missing from the account's list. */
 export const needsLocalRow = (r: Recording, serverIds: ReadonlySet<string>): boolean => !r.upload.saved || !serverIds.has(r.id);

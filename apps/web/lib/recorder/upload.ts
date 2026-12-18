@@ -35,7 +35,7 @@ const WRONG_SESSION = ["wrong_account", "not_found"];
 
 type Box = Pick<Outbox, "enqueue" | "subscribe" | "discard" | "flush"> & { entries: () => Promise<OutboxEntry[]> };
 type Req = { method: OutboxEntry["method"]; path: string; body?: unknown };
-type UploadPatch = Partial<Pick<Recording, "upload" | "owner">>;
+type UploadPatch = Partial<Pick<Recording, "upload" | "owner" | "ownerPending">>;
 type Write = { id: string; kind: "create" } | { id: string; kind: "points"; to: number } | { id: string; kind: "finish" } | { id: string; kind: "delete" };
 
 const createPath = "/v1/activities";
@@ -62,11 +62,16 @@ export function createUploader(d: {
   account: () => Promise<string | undefined>;
   /** The account the API last named for this same session, when it can't be asked now (offline). */
   lastAccount?: () => string | undefined;
+  /**
+   * The browser's session hint: whether it says someone is signed in, the session marker (signed-in.ts), and whether
+   * that marker is shared by every tab. Tells a hike started signed in, account not known yet, from one started signed out.
+   */
+  session?: () => { signedIn: boolean; epoch: string; shared: boolean };
   /** Writes the upload fields. The app passes the recorder's `update`, so the recorder's next save keeps them. */
   save?: (id: string, patch: UploadPatch) => Promise<unknown>;
   now?: () => number;
 }) {
-  const { db, outbox, account, lastAccount = () => undefined, now = Date.now } = d;
+  const { db, outbox, account, lastAccount = () => undefined, session = () => ({ signedIn: false, epoch: "", shared: true }), now = Date.now } = d;
   const save = d.save ?? ((id: string, patch: UploadPatch) => db.recordings.update(id, patch));
   /** What each of our outbox keys is, so its answer can be acted on. */
   const writes = new Map<string, Write>();
@@ -112,6 +117,30 @@ export function createUploader(d: {
     }
   }
 
+  /**
+   * Gives a recording with no owner yet its owner, if that can be told; false while it must wait. Its owner is who is
+   * signed in as it starts. Offline that can't be asked, so it's the account last seen in this same session. With
+   * neither, it waits for the API to name the account of the session it started in (`ownerPending`), and never goes
+   * to whoever signs in next. Recorded signed out, it goes to whoever signs in first.
+   */
+  async function claim(r: Recording, me: string | undefined): Promise<boolean> {
+    const s = session();
+    let owner: string | undefined;
+    if (r.ownerPending !== undefined) owner = s.shared && s.epoch === r.ownerPending ? me : undefined;
+    else owner = me ?? lastAccount();
+    if (owner === undefined) {
+      if (r.ownerPending === undefined && s.signedIn) {
+        r.ownerPending = s.epoch;
+        await save(r.id, { ownerPending: s.epoch });
+      }
+      return r.ownerPending === undefined; // signed out: nothing to send until someone signs in (checked next)
+    }
+    r.owner = owner;
+    r.ownerPending = undefined;
+    await save(r.id, { owner, ownerPending: undefined });
+    return true;
+  }
+
   /** Whether the points since the last chunk are due: 120 of them, or 2 minutes. */
   const due = (r: Recording, covered: number) =>
     r.nextSeq - covered >= CHUNK_POINTS || (r.nextSeq > covered && now() - (lastChunkAt.get(r.id) ?? r.startedAt) >= CHUNK_MS);
@@ -121,13 +150,7 @@ export function createUploader(d: {
     const r = await db.recordings.get(id);
     if (!r || stopped(r)) return;
     const me = await account();
-    // Its owner is who is signed in as it starts. Offline that can't be asked, so it's the account last seen in this
-    // same session: whoever signs in later can't take it. Recorded signed out, it goes to whoever signs in first.
-    const owner = r.owner ?? me ?? lastAccount();
-    if (r.owner === undefined && owner !== undefined) {
-      r.owner = owner;
-      await save(id, { owner });
-    }
+    if (r.owner === undefined && !(await claim(r, me))) return;
     if (!me) return; // signed out (or offline): everything stays on the phone until it can go
     if ([...answering.values()].includes(id)) return; // an answer still to handle steps again
     const all = await outbox.entries();

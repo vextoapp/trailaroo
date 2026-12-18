@@ -30,6 +30,11 @@ export type Recording = {
   /** The account this recording belongs to: the one signed in when it started, else the first to sign in. Only it gets the upload. */
   owner?: string;
   /**
+   * Started signed in, but the account couldn't be told then (offline, nothing kept): the session it started in. It
+   * stays on the phone until the API names the account for that same session, and never goes to anyone else.
+   */
+  ownerPending?: string;
+  /**
    * Sending it to the account (upload.ts). `sentSeq`: every point below it has reached the server. `saved`: the
    * finish has. `gone`: the server says it was deleted, so nothing more is sent. `edits` counts changes after the finish.
    * `deleted`: the hiker deleted it here. The row stays as a tombstone (no points) until its owner's session has sent

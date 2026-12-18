@@ -468,6 +468,74 @@ describe("uploader", () => {
     expect((await db.recordings.get(r.id))?.owner).toBe("account-a");
   });
 
+  describe("a hike whose owner can't be told as it starts", () => {
+    const hike = (): Recording => ({
+      id: "0193b8c0-0000-7000-8000-0000000000ab", activity: "hiking", state: "finished", startedAt: 0, endedAt: 1000, pauses: [], autoPauses: [], gaps: [], nextSeq: 0,
+      batterySaver: false, autoPauseOn: false, offRouteOn: false, upload: { created: false, sentSeq: 0, finishQueued: false, saved: false },
+    });
+    const make = (session: { signedIn: boolean; epoch: string; shared?: boolean }) => {
+      const db = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `up${n++}` });
+      const box = fakeOutbox();
+      const who: { id: string | undefined } = { id: undefined }; // offline: the API can't be asked
+      const up = createUploader({ db, outbox: box, account: async () => who.id, session: () => ({ shared: true, ...session }) });
+      return { db, box, who, up, session };
+    };
+
+    it("started signed in (account not known yet): kept on the phone, and never given to whoever signs in next", async () => {
+      const { db, box, who, up, session } = make({ signedIn: true, epoch: "session-a" });
+      const r = hike();
+      await db.recordings.add(r);
+      await up.started(r);
+      const pending = await db.recordings.get(r.id);
+      expect([pending?.owner, pending?.ownerPending]).toEqual([undefined, "session-a"]);
+      session.epoch = "session-b"; // B signs in
+      who.id = "account-b";
+      await up.resume();
+      await up.pending(r.id);
+      expect(box.enqueued).toEqual([]);
+      expect((await db.recordings.get(r.id))?.owner).toBeUndefined();
+    });
+
+    it("started signed in: the account confirmed for that same session gets it", async () => {
+      const { db, box, who, up } = make({ signedIn: true, epoch: "session-a" });
+      const r = hike();
+      await db.recordings.add(r);
+      await up.started(r);
+      who.id = "account-a"; // back online, same session
+      await up.resume();
+      await up.pending(r.id);
+      const claimed = await db.recordings.get(r.id);
+      expect([claimed?.owner, claimed?.ownerPending]).toEqual(["account-a", undefined]);
+      expect(box.enqueued[0]?.body).toMatchObject({ owner: "account-a" });
+    });
+
+    it("with storage blocked, it waits even for the same session, since another tab's sign-in can't be seen", async () => {
+      const { db, box, who, up } = make({ signedIn: true, epoch: "session-a", shared: false });
+      const r = hike();
+      await db.recordings.add(r);
+      await up.started(r);
+      who.id = "account-b";
+      await up.resume();
+      await up.pending(r.id);
+      expect(box.enqueued).toEqual([]);
+    });
+
+    it("started signed out: the first account to sign in gets it", async () => {
+      const { db, box, who, up, session } = make({ signedIn: false, epoch: "out" });
+      const r = hike();
+      await db.recordings.add(r);
+      await up.started(r);
+      expect((await db.recordings.get(r.id))?.ownerPending).toBeUndefined();
+      session.signedIn = true;
+      session.epoch = "session-b";
+      who.id = "account-b";
+      await up.resume();
+      await up.pending(r.id);
+      expect((await db.recordings.get(r.id))?.owner).toBe("account-b");
+      expect(box.enqueued[0]?.body).toMatchObject({ owner: "account-b" });
+    });
+  });
+
   it("keeps a recording whose create reached another account's session, and sends it again for its owner", async () => {
     const { rec, box, walk, up, stored } = setup();
     box.online = false;
