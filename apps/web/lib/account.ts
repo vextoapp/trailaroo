@@ -16,14 +16,15 @@ let askAgainAt = 0;
 async function ask(epoch: string): Promise<string | undefined> {
   try {
     const res = await fetch("/v1/me", { cache: "no-store" });
-    // The session changed while asking: this answer may be about someone else, so ask about the session there is now.
-    if (sessionEpoch() !== epoch) return signedInAccount();
+    // The session changed while asking (or can no longer be followed): this answer may be about someone else, so ask
+    // about the session there is now (unknown, if it can't be followed).
+    if (!sessionShared() || sessionEpoch() !== epoch) return signedInAccount();
     if (res.status === 401) {
       markSignedIn(false);
       return undefined;
     }
     const me = meSchema.safeParse(res.ok ? await res.json() : undefined);
-    if (sessionEpoch() !== epoch) return signedInAccount();
+    if (!sessionShared() || sessionEpoch() !== epoch) return signedInAccount();
     if (!me.success) return undefined;
     writeStored(LOGBOOK_ACCOUNT_KEY, { epoch, id: me.data.id });
     return me.data.id;

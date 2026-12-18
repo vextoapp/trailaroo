@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetAccount, lastAccount, signedInAccount } from "./account";
-import { markSignedIn } from "./signed-in";
+import { markSignedIn, sessionShared } from "./signed-in";
 
 vi.mock("./lighthouse", () => ({ identifyMember: async () => {} }));
 
@@ -67,6 +67,53 @@ describe("signedInAccount", () => {
       expect(await signedInAccount()).toBeUndefined();
       expect(fetch).not.toHaveBeenCalled();
       expect(doc.cookie).toBe("ta_signed_in=1"); // still signed in: no 401 was ever asked for
+    });
+  });
+
+  describe("when the marker can't be written though storage reads (another tab signed in as B)", () => {
+    /** Reads work, writes fail: the signing-in tab says so on the BroadcastChannel; this test plays that tab. */
+    afterEach(() => {
+      browserish();
+      markSignedIn(true); // a write that works here trusts the marker again
+    });
+    const otherTabCouldNotWrite = async () => {
+      const tab = new BroadcastChannel("ta-session");
+      tab.postMessage("unshared");
+      tab.close();
+      await vi.waitFor(() => expect(sessionShared()).toBe(false));
+    };
+
+    it("drops A's answer that arrives after it, and takes the account as unknown", async () => {
+      browserish();
+      const { answer } = held();
+      const asking = signedInAccount();
+      await otherTabCouldNotWrite();
+      await answer(Response.json({ id: "account-a" }));
+      expect(await asking).toBeUndefined();
+      expect(lastAccount()).toBeUndefined();
+    });
+
+    it("a delayed 401 for A doesn't clear B's signed-in hint", async () => {
+      const { doc } = browserish();
+      const { answer } = held();
+      const asking = signedInAccount();
+      await otherTabCouldNotWrite();
+      await answer(Response.json({ error: "sign_in_required" }, { status: 401 }));
+      expect(await asking).toBeUndefined();
+      expect(doc.cookie).toBe("ta_signed_in=1");
+    });
+
+    it("the tab whose write failed tells the others", async () => {
+      browserish();
+      const kept = new Map<string, string>();
+      vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: () => { throw new Error("QuotaExceededError"); }, removeItem: () => {} });
+      const heard: unknown[] = [];
+      const other = new BroadcastChannel("ta-session");
+      other.onmessage = (e) => heard.push(e.data);
+      markSignedIn(true);
+      await vi.waitFor(() => expect(heard).toEqual(["unshared"]));
+      other.close();
+      expect(sessionShared()).toBe(false);
     });
   });
 
