@@ -1,17 +1,18 @@
 import type { Fix, Point } from "@trailaroo/core/recording";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LocationSource } from "../location";
 import type { OutboxEntry, OutboxEvent, WriteMethod } from "../outbox";
 import { openRecorderDb, type Recording } from "./db";
 import { createRecorder } from "./recorder";
-import { CHUNK_MS, CHUNK_POINTS, createUploader, forgetAccount, piecesLeft, signedInAccount } from "./upload";
+import { CHUNK_MS, CHUNK_POINTS, createUploader, piecesLeft } from "./upload";
 
 vi.mock("../lighthouse", () => ({ identifyMember: async () => {} }));
 
 /**
  * An outbox the test drives. Online, it sends each write as soon as it's queued (oldest first) and reports it `sent`.
- * Offline (no signal, or the API answering 401), writes wait in order. `fail` makes the next send get a refusal.
+ * Offline (no signal, or the API answering 401), writes wait in order. `refusals` make the next sends get a refusal.
+ * Like the API, points or a finish for a hike not created yet get a 404, which is kept for that key and given again.
  */
 function fakeOutbox() {
   let list: OutboxEntry[] = [];
@@ -27,10 +28,14 @@ function fakeOutbox() {
     refusals: [] as { status: number; error: string }[],
     enqueued: [] as OutboxEntry[],
     sent: [] as OutboxEntry[],
-    async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string }): Promise<string> {
+    /** Hikes the "API" has. */
+    created: new Set<string>(),
+    /** Answers the "API" keeps for a key and gives again (a 404 for a hike that wasn't there yet). */
+    kept: new Map<string, { status: number; error: string }>(),
+    async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string; owner?: string }): Promise<string> {
       const key = req.key ?? `k${t}`;
       if (list.some((e) => e.key === key)) throw Object.assign(new Error("Key already exists"), { name: "ConstraintError" });
-      const e: OutboxEntry = { key, method: req.method, path: req.path, body: req.body, createdAt: t++, attempts: 0, state: "queued" };
+      const e: OutboxEntry = { key, method: req.method, path: req.path, body: req.body, owner: req.owner, createdAt: t++, attempts: 0, state: "queued" };
       list.push(e);
       box.enqueued.push(e);
       if (box.online) void box.flush();
@@ -44,7 +49,10 @@ function fakeOutbox() {
       for (;;) {
         const e = list.find((x) => x.state === "queued");
         if (!box.online || !e) return;
-        const no = box.refusals.shift() ?? box.refuse;
+        const hike = e.path.split("/")[3];
+        const notThere = hike !== undefined && (isPoints(e) || e.method === "PATCH") && !box.created.has(hike) ? { status: 404, error: "not_found" } : undefined;
+        const no = box.refusals.shift() ?? box.refuse ?? box.kept.get(e.key) ?? notThere;
+        if (no === notThere && notThere) box.kept.set(e.key, notThere);
         if (no) {
           e.state = "failed";
           e.error = no.error;
@@ -52,6 +60,7 @@ function fakeOutbox() {
         } else {
           list = list.filter((x) => x !== e);
           box.sent.push(e);
+          if (e.path === "/v1/activities") box.created.add((e.body as { id: string }).id);
           emit({ type: "sent", key: e.key, status: 200, body: null });
         }
         await Promise.resolve();
@@ -190,7 +199,7 @@ describe("uploader", () => {
     box.online = false;
     const r = await rec.start(START);
     await walk(r.id, 130);
-    expect(kinds(box.enqueued)).toEqual(["create", "points"]);
+    expect(kinds(box.enqueued)).toEqual(["create"]); // the points wait for the create to land
     box.expireAll();
     await up.pending(r.id);
     box.online = true;
@@ -228,7 +237,7 @@ describe("uploader", () => {
     box.online = false;
     const r = await rec.start(START);
     await walk(r.id, 130);
-    expect(await up.pending(r.id)).toBe(2); // the create and one chunk
+    expect(await up.pending(r.id)).toBe(1); // the create; the points go once it has landed
     box.online = true;
     await box.flush();
     expect(await up.pending(r.id)).toBe(0);
@@ -261,7 +270,7 @@ describe("uploader", () => {
       await up.point(r);
     }
     await up.pending(id);
-    expect((await box.entries()).filter(isPoints)).toHaveLength(1);
+    expect(kinds(await box.entries())).toEqual(["create"]);
 
     box.online = true;
     await box.flush();
@@ -290,7 +299,7 @@ describe("uploader", () => {
     box.online = false;
     const r = await rec.start(START);
     await walk(r.id, 130);
-    expect(await up.pending(r.id)).toBe(2);
+    expect(await up.pending(r.id)).toBe(1);
     who.id = "account-b";
     await up.resume();
     expect(await up.pending(r.id)).toBe(0); // nothing of A's is left to go out under B
@@ -363,17 +372,31 @@ describe("uploader", () => {
     expect(await up.pending(r.id)).toBe(0);
   });
 
-  it("stops when the create gets a 404 (that id is someone else's), instead of asking again on every fix", async () => {
-    const { rec, box, walk, up, stored } = setup();
+  it("keeps a hike whose create got a 404 (an API without the route, mid-deploy), and sends it again later", async () => {
+    const { db, rec, box, walk, up, stored } = setup();
     box.refusals = [{ status: 404, error: "not_found" }];
     const r = await rec.start(START);
-    await walk(r.id, 5);
-    expect((await stored(r.id)).upload.gone).toBe(true);
-    const before = box.enqueued.length;
-    await walk(r.id, 250);
+    await walk(r.id, 130);
+    expect((await stored(r.id)).upload.gone).toBeUndefined();
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(130);
+    expect(box.enqueued.filter(isPoints)).toEqual([]); // nothing more is tried on every fix meanwhile
     await up.resume();
     await up.pending(r.id);
-    expect(box.enqueued).toHaveLength(before);
+    expect(kinds(box.sent)).toEqual(["create", "points"]);
+    expect(sentSeqs(box)).toEqual(range(130));
+  });
+
+  it("stops, keeping the hike on the phone, when its id is already another account's", async () => {
+    const { db, rec, box, walk, up, stored } = setup();
+    box.refusals = [{ status: 409, error: "taken" }];
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    await up.resume();
+    await up.pending(r.id);
+    expect((await stored(r.id)).upload).toMatchObject({ refused: true });
+    expect((await stored(r.id)).upload.gone).toBeUndefined();
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(130);
+    expect(kinds(box.enqueued)).toEqual(["create"]);
   });
 
   it("takes a 404 after the create was confirmed as the wrong account, not a deleted hike", async () => {
@@ -394,23 +417,55 @@ describe("uploader", () => {
     expect(sentSeqs(box)).toEqual(range(130));
   });
 
-  it("doesn't take a 404 for points sent before the create landed as deleted", async () => {
+  it("sends no points or finish before the create has landed, so a create that gave up leaves no 404 kept for their keys", async () => {
     const { rec, box, walk, up, stored } = setup();
     box.online = false;
     const r = await rec.start(START);
     await walk(r.id, 130);
-    box.refusals = [
-      { status: 500, error: "server_error" }, // the create gives up after its retries
-      { status: 404, error: "not_found" }, // so the chunk behind it finds no activity
-    ];
+    await rec.finish();
+    await up.pending(r.id);
+    box.refusals = [{ status: 500, error: "server_error" }]; // the create gives up after its retries
     box.online = true;
     await box.flush();
     await up.pending(r.id);
-    expect((await stored(r.id)).upload.gone).toBeUndefined();
+    expect(box.enqueued.filter((e) => !(e.method === "POST" && e.path === "/v1/activities"))).toEqual([]);
     await up.resume();
     await up.pending(r.id);
-    expect(kinds(box.sent)).toEqual(["create", "points"]);
+    expect(kinds(box.sent)).toEqual(["create", "points", "PATCH"]);
     expect(sentSeqs(box)).toEqual(range(130));
+    expect((await stored(r.id)).upload.saved).toBe(true);
+  });
+
+  it("queues every write for the hike's owner, so the outbox never sends it under anyone else", async () => {
+    const { rec, box, walk, up } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    await rec.finish();
+    await up.pending(r.id);
+    await up.removed(r.id);
+    await up.pending(r.id);
+    expect(kinds(box.enqueued)).toEqual(["create", "points", "points", "PATCH", "DELETE"]);
+    expect(box.enqueued.map((e) => e.owner)).toEqual(Array(5).fill("account-a"));
+  });
+
+  it("gives a hike started offline to the account last seen in that session, not whoever signs in next", async () => {
+    const db = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `up${n++}` });
+    const box = fakeOutbox();
+    const who: { id: string | undefined; last: string | undefined } = { id: undefined, last: "account-a" }; // offline, A still signed in
+    const up = createUploader({ db, outbox: box, account: async () => who.id, lastAccount: () => who.last });
+    const r: Recording = {
+      id: "0193b8c0-0000-7000-8000-0000000000aa", activity: "hiking", state: "finished", startedAt: 0, endedAt: 1000, pauses: [], autoPauses: [], gaps: [], nextSeq: 0,
+      batterySaver: false, autoPauseOn: false, offRouteOn: false, upload: { created: false, sentSeq: 0, finishQueued: false, saved: false },
+    };
+    await db.recordings.add(r);
+    await up.started(r);
+    expect((await db.recordings.get(r.id))?.owner).toBe("account-a");
+    who.id = "account-b"; // B signs in (the session changed, so A is no longer "last seen")
+    who.last = undefined;
+    await up.resume();
+    await up.pending(r.id);
+    expect(box.enqueued).toEqual([]);
+    expect((await db.recordings.get(r.id))?.owner).toBe("account-a");
   });
 
   it("keeps a recording whose create reached another account's session, and sends it again for its owner", async () => {
@@ -419,10 +474,7 @@ describe("uploader", () => {
     const r = await rec.start(START);
     await walk(r.id, 130);
     expect(box.enqueued[0]?.body).toMatchObject({ owner: "account-a" });
-    box.refusals = [
-      { status: 409, error: "wrong_account" }, // B's cookie was in the browser when the outbox sent it
-      { status: 404, error: "not_found" },
-    ];
+    box.refusals = [{ status: 409, error: "wrong_account" }]; // B's cookie was in the browser when the outbox sent it
     box.online = true;
     await box.flush();
     await up.pending(r.id);
@@ -440,7 +492,7 @@ describe("uploader", () => {
     box.online = false;
     const r = await rec.start(START);
     await walk(r.id, 130);
-    expect(await up.pending(r.id)).toBe(2);
+    expect(await up.pending(r.id)).toBe(1);
     who.id = undefined;
     box.signInNeeded();
     expect(await up.pending(r.id)).toBe(0);
@@ -577,6 +629,40 @@ describe("uploader", () => {
     expect(await db.recordings.get(r.id)).toBeUndefined();
   });
 
+  it("writes the tombstone with the points' removal: if it can't be written, the hike is left whole", async () => {
+    const { db, rec, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    await rec.finish();
+    await up.pending(r.id);
+    const update = vi.spyOn(db.recordings, "update").mockRejectedValueOnce(new Error("page closed"));
+    await expect(up.removed(r.id)).rejects.toThrow();
+    update.mockRestore();
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(10);
+    expect((await stored(r.id)).upload.deleted).toBeUndefined();
+  });
+
+  it("keeps a hike missing from a list that's no longer about the session signed in now", async () => {
+    const { db, rec, walk, up, stored } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    await rec.finish();
+    await up.pending(r.id);
+    await up.missing(r.id, () => false); // another tab signed in as someone else meanwhile
+    expect((await stored(r.id)).upload.gone).toBeUndefined();
+    expect(await db.points.where("recordingId").equals(r.id).count()).toBe(10);
+  });
+
+  it("a GPS fix keeps the upload fields another tab's uploader wrote", async () => {
+    const { db, rec, walk, stored } = setup(null); // nothing uploads here
+    const r = await rec.start(START);
+    await walk(r.id, 5);
+    // Another tab (with the logbook open) claims it for its account and records what was sent.
+    await db.recordings.update(r.id, { owner: "account-a", upload: { created: true, sentSeq: 5, finishQueued: false, saved: false } });
+    await walk(r.id, 1);
+    expect(await stored(r.id)).toMatchObject({ owner: "account-a", nextSeq: 6, upload: { created: true, sentSeq: 5 } });
+  });
+
   it("deletes a hike that's only in the account", async () => {
     const { db, box, up } = setup();
     const id = "0190a1b2-0000-7000-8000-000000000001";
@@ -584,54 +670,5 @@ describe("uploader", () => {
     await up.pending(id);
     expect(box.sent.map((e) => `${e.method} ${e.path}`)).toEqual([`DELETE /v1/activities/${id}`]);
     expect(await db.recordings.get(id)).toBeUndefined();
-  });
-});
-
-describe("signedInAccount", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    forgetAccount();
-  });
-  const browserish = (cookie: string) => {
-    const doc = { cookie };
-    vi.stubGlobal("document", doc);
-    vi.stubGlobal("location", { protocol: "http:" });
-    vi.stubGlobal("window", { dispatchEvent: () => true });
-    return doc;
-  };
-
-  it("asks the API once per sign-in", async () => {
-    browserish("ta_signed_in=1");
-    const fetch = vi.fn(async () => Response.json({ id: "account-a", name: "Alex" }));
-    vi.stubGlobal("fetch", fetch);
-    expect(await signedInAccount()).toBe("account-a");
-    expect(await signedInAccount()).toBe("account-a");
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("asks at most once while the session has expired, however many fixes come in", async () => {
-    browserish("ta_signed_in=1");
-    const fetch = vi.fn(async () => Response.json({ error: "sign_in_required" }, { status: 401 }));
-    vi.stubGlobal("fetch", fetch);
-    const { rec, box, walk } = setup(null, signedInAccount);
-    const r = await rec.start(START);
-    await walk(r.id, 300);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(box.enqueued).toEqual([]);
-  });
-
-  it("forgets the logbook's last account when the API says the session ended", async () => {
-    browserish("ta_signed_in=1");
-    const kept = new Map([["ta-logbook-account", JSON.stringify("account-a")]]);
-    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "sign_in_required" }, { status: 401 })));
-    expect(await signedInAccount()).toBeUndefined();
-    expect(kept.has("ta-logbook-account")).toBe(false);
-  });
-
-  it("doesn't take an answer that isn't an account", async () => {
-    browserish("ta_signed_in=1");
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: 42 })));
-    expect(await signedInAccount()).toBeUndefined();
   });
 });

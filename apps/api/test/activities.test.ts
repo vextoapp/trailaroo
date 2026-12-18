@@ -55,7 +55,10 @@ describe("activities", () => {
     expect((await sendPoints(sam, id, line(3))).status).toBe(404);
     expect((await call(sam, "PATCH", `/v1/activities/${id}`, { name: "mine now" })).status).toBe(404);
     expect((await call(sam, "DELETE", `/v1/activities/${id}`)).status).toBe(404);
-    expect((await start(sam, id)).status).toBe(404);
+    // An id that's someone else's is its own answer, never a 404 (which an API without the route gives too).
+    const taken = await start(sam, id);
+    expect(taken.status).toBe(409);
+    expect(await taken.json()).toEqual({ error: "taken" });
     expect((await call("", "GET", `/v1/activities/${id}`)).status).toBe(401);
     expect((await call(alex, "GET", `/v1/activities/${id}`)).status).toBe(200);
   });

@@ -27,7 +27,7 @@ const routes = {
     path: "/v1/activities",
     summary: "Start saving a recording (sending the same id again returns it)",
     request: { body: body(activityCreateSchema) },
-    responses: { 201: json("Started", apiActivitySchema), 200: json("Already started", apiActivitySchema), 401: err("Not signed in"), 404: err("Not yours"), 409: err("Recorded for another account"), 410: err("Deleted") },
+    responses: { 201: json("Started", apiActivitySchema), 200: json("Already started", apiActivitySchema), 401: err("Not signed in"), 409: err("Recorded for another account, or the id is another account's"), 410: err("Deleted") },
   }),
   points: createRoute({
     method: "post",
@@ -158,7 +158,9 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
     });
     if (!made) return c.json({ error: "sign_in_required" }, 401);
     const row = await load(input.id);
-    if (!row || row.a.userId !== owner) return c.json({ error: "not_found" }, 404);
+    // The id is another account's. Not a 404: an API without this route answers 404 too, and the phone must be able
+    // to tell "not this route" from an answer about its recording.
+    if (!row || row.a.userId !== owner) return c.json({ error: "taken" }, 409);
     if (row.a.deletedAt) return c.json({ error: "deleted" }, 410);
     return c.json(toApi(row), made.length ? 201 : 200);
   });

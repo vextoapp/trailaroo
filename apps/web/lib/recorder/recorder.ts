@@ -20,12 +20,13 @@ import {
 } from "@trailaroo/core/recording";
 import Dexie from "dexie";
 import { v7 as uuidv7 } from "uuid";
+import { forgetAccount, lastAccount, signedInAccount } from "../account";
 import { browserLocation, type LocationError, type LocationSource } from "../location";
 import { outbox } from "../outbox";
 import { SIGNED_IN_EVENT } from "../signed-in";
 import { openRecorderDb, type RecorderDb, type Recording, type Waypoint } from "./db";
 import { setRecordingFlag } from "./recording-flag";
-import { createUploader, forgetAccount, signedInAccount, type Uploader } from "./upload";
+import { createUploader, type Uploader } from "./upload";
 
 export type LiveSnapshot = {
   recording: Recording | undefined;
@@ -188,9 +189,21 @@ export function createRecorder({
     stopWatch = undefined;
   }
 
-  async function save(next: Recording) {
-    await db.recordings.put(next);
-    rec = next;
+  /**
+   * Writes the whole recording but keeps the stored `upload` and `owner` unless `patch` sets them: those are the
+   * uploader's, and another tab's uploader may have just written them, so a GPS fix never puts back an older copy.
+   */
+  const keepingUpload = (next: Recording, patch: Partial<Recording> = {}) =>
+    db.transaction("rw", db.recordings, async () => {
+      const cur = await db.recordings.get(next.id);
+      const merged: Recording = { ...next, ...(cur && { upload: cur.upload, owner: cur.owner }), ...patch };
+      await db.recordings.put(merged);
+      return merged;
+    });
+  async function save(next: Recording, patch?: Partial<Recording>): Promise<Recording> {
+    const saved = await keepingUpload(next, patch);
+    rec = saved;
+    return saved;
   }
   /** Whether this tab holds the lock and is recording `id` (or the open recording) itself. */
   const owns = (id = rec?.id) => isOpen(rec) && rec.id === id && !elsewhere && release !== undefined;
@@ -252,11 +265,11 @@ export function createRecorder({
     else if (auto.paused) autoPauses = endLast(autoPauses, f.t);
 
     const point: Point = { seq: r.nextSeq, t: f.t, lon: f.lon, lat: f.lat, ele: f.ele, accuracy: f.accuracy, speed: f.speed };
-    const next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses };
+    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses };
     try {
-      await db.transaction("rw", db.points, db.recordings, async () => {
+      next = await db.transaction("rw", db.points, db.recordings, async () => {
         await db.points.add({ ...point, recordingId: r.id });
-        await db.recordings.put(next);
+        return keepingUpload(next);
       });
     } catch (e) {
       // Nothing moves on: the fix isn't shown, the filter doesn't count it, and the seq stays free.
@@ -290,7 +303,7 @@ export function createRecorder({
       loaded = await loadPoints(open.id);
       const base: Recording = { ...open, hiddenSince: undefined };
       gap = open.state === "recording" ? withOpenGap(base, loaded.at(-1), t) : { next: base, opened: false };
-      await db.recordings.put(gap.next);
+      gap.next = await keepingUpload(gap.next);
     } catch (e) {
       letGo(); // a later resume() tries again
       throw e;
@@ -446,14 +459,14 @@ export function createRecorder({
         }
         const next: Recording = { ...r, state: "finished", endedAt: t, pauses, autoPauses, gaps, hiddenSince: undefined };
         // Fixes that come in meanwhile wait in the queue: kept if this save fails, dropped once it's finished.
-        await save(next);
+        const done = await save(next);
         stopGps();
         letGo();
         auto = { paused: false };
         gapOpen = false;
         publish();
-        tell({ type: "finished", recording: next });
-        return next;
+        tell({ type: "finished", recording: done });
+        return done;
       });
     },
 
@@ -495,9 +508,9 @@ export function createRecorder({
     update(id: string, patch: Partial<Pick<Recording, "name" | "note" | "activity" | "gaps" | "upload" | "owner">>): Promise<Recording> {
       return serial(async () => {
         if (owns(id) && rec) {
-          await save({ ...rec, ...patch });
+          const saved = await save(rec, patch);
           publish();
-          return rec;
+          return saved;
         }
         // Not this tab's to write whole (another tab may be adding points): change only these fields.
         if (!(await db.recordings.update(id, patch))) throw new Error("no such recording");
@@ -563,7 +576,7 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
     const r = createRecorder({ db, source });
     shared = r;
     const box = outbox();
-    const up = createUploader({ db, outbox: box, account: signedInAccount, save: (id, patch) => r.update(id, patch) });
+    const up = createUploader({ db, outbox: box, account: signedInAccount, lastAccount, save: (id, patch) => r.update(id, patch) });
     sharedUploader = up;
     r.on((e) => void up[e.type](e.recording).catch(() => {})); // logged by the uploader
     const carryOn = () => {
