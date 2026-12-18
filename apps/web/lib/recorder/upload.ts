@@ -184,6 +184,10 @@ export function createUploader(d: {
     if (mine.some(({ e }) => e.state === "failed" && REFUSED.includes(e.error ?? ""))) return refused(r);
     // Expired or refused writes are replaced by sending again from the phone.
     const stale = mine.filter(({ e }) => e.state !== "queued");
+    // A 404 for points or the finish that no uploader heard (the page closed first) is handled as onFailed would:
+    // the API keeps that answer for its key, so they go again under a new one.
+    const missed = stale.some(({ e, w }) => w.kind !== "create" && e.state === "failed" && e.error === "not_found");
+    if (missed && r.upload.created) await setUpload(r, { retry: (r.upload.retry ?? 0) + 1 });
     for (const { e } of stale) await drop(e.key);
     const queued = mine.filter(({ e }) => e.state === "queued");
     for (const { e, w } of queued) writes.set(e.key, w);

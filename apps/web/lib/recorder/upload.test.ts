@@ -34,6 +34,8 @@ function fakeOutbox() {
     kept: new Map<string, { status: number; error: string }>(),
     /** The first points request queued finds a 404 already kept for its key (sent before the create landed, say). */
     keptForFirstPoints: false,
+    /** The page closes as the first points request goes: its answer stays in the outbox, and no uploader hears it. */
+    closeBeforeFirstPoints: false,
     async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string; owner?: string }): Promise<string> {
       const key = req.key ?? `k${t}`;
       if (list.some((e) => e.key === key)) throw Object.assign(new Error("Key already exists"), { name: "ConstraintError" });
@@ -55,6 +57,10 @@ function fakeOutbox() {
       for (;;) {
         const e = list.find((x) => x.state === "queued");
         if (!box.online || !e) return;
+        if (box.closeBeforeFirstPoints && isPoints(e)) {
+          box.closeBeforeFirstPoints = false;
+          listeners.clear();
+        }
         const hike = e.path.split("/")[3];
         const notThere = hike !== undefined && (isPoints(e) || e.method === "PATCH") && !box.created.has(hike) ? { status: 404, error: "not_found" } : undefined;
         const no = box.refusals.shift() ?? box.refuse ?? box.kept.get(e.key) ?? notThere;
@@ -458,6 +464,26 @@ describe("uploader", () => {
     await up.pending(r.id);
     expect(sentSeqs(box)).toEqual(range(130));
     expect(new Set(box.enqueued.filter(isPoints).map((e) => e.key)).size).toBe(2);
+    expect((await stored(r.id)).upload.saved).toBe(true);
+  });
+
+  it("after a restart, takes a 404 the outbox kept for points as the failure it was, and sends them under a new key", async () => {
+    const { db, rec, box, walk, who, stored } = setup();
+    box.online = false;
+    const r = await rec.start(START);
+    await walk(r.id, 130);
+    await rec.finish();
+    box.keptForFirstPoints = true; // the API already has a 404 for the key of points 0-130
+    box.closeBeforeFirstPoints = true; // and the page closes before the uploader hears that answer
+    box.online = true;
+    await box.flush();
+    await vi.waitFor(async () => expect((await box.entries()).some((e) => isPoints(e) && e.state === "failed")).toBe(true));
+    // The app opens again: a new uploader finds the failed request in the outbox.
+    const up = createUploader({ db, outbox: box, account: async () => who.id, save: (id, patch) => rec.update(id, patch) });
+    await up.resume(); // one start: the points go under a new key at once, not the kept 404's again
+    await up.pending(r.id);
+    expect(sentSeqs(box)).toEqual(range(130));
+    expect(box.enqueued.filter(isPoints).map((e) => e.key)).toHaveLength(2);
     expect((await stored(r.id)).upload.saved).toBe(true);
   });
 
