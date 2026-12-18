@@ -42,7 +42,8 @@ function profileOf(points: Point[], breaks: Span[]) {
     });
   }
   if (samples.length < 2 || run === 0) return undefined;
-  return { profile: resampleProfile(samples), lengthM: run };
+  // Over the whole recorded length, like the axis and the map cursor, even where the last stretch has no heights.
+  return { profile: resampleProfile(samples, undefined, run), lengthM: run };
 }
 
 /**

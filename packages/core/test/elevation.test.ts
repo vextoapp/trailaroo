@@ -25,6 +25,13 @@ describe("resampleProfile", () => {
     const p = resampleProfile([{ distM: 0, elevM: 100 }, { distM: 1000, elevM: 200 }], 5);
     expect(p).toEqual([100, 125, 150, 175, 200]);
   });
+
+  it("spans the whole length given, holding the nearest height where the track has none", () => {
+    // Heights for the first 1000 m of a 2000 m hike: the second half holds the last height, so a point halfway
+    // along the profile is the point halfway along the track.
+    const p = resampleProfile([{ distM: 200, elevM: 500 }, { distM: 1000, elevM: 510 }], 5, 2000);
+    expect(p).toEqual([500, 504, 510, 510, 510]);
+  });
 });
 
 describe("routeType", () => {
