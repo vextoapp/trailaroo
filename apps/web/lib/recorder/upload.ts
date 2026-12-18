@@ -252,9 +252,9 @@ export function createUploader(d: {
     const r = await db.recordings.get(w.id);
     if (!r) return;
     if (w.kind === "delete") {
-      // Not there (404) or already deleted (410) for its owner: done. For any other session, or any other answer, the
-      // tombstone stays and the DELETE is queued again when the owner is signed in.
-      if (["not_found", "deleted"].includes(error) && (await account()) === r.owner) return buried(r.id);
+      // Only the DELETE's success retires the tombstone (the API answers 200 for its owner's hike deleted already). A 404
+      // is what any other session gets, and the account the phone last heard of may be stale, so it says nothing about
+      // the owner's copy: the tombstone stays and the DELETE goes again under the owner's session.
       return drop(key);
     }
     if (isGone(error)) return gone(r);

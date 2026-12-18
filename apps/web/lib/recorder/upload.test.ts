@@ -619,6 +619,25 @@ describe("uploader", () => {
     expect(await db.recordings.get(r.id)).toBeUndefined();
   });
 
+  it("keeps the tombstone when the delete gets a 404 though the phone still thinks its owner is signed in", async () => {
+    const { db, rec, box, walk, up } = setup();
+    const r = await rec.start(START);
+    await walk(r.id, 10);
+    await rec.finish();
+    await up.pending(r.id);
+    box.online = false;
+    await up.removed(r.id);
+    // Another tab signed in as B and the phone's account answer is stale (A): the DELETE goes with B's cookie.
+    box.online = true;
+    box.refusals.push({ status: 404, error: "not_found" });
+    await box.flush();
+    await up.pending(r.id);
+    expect((await db.recordings.get(r.id))?.upload.deleted).toBe(true); // A's hike is still in A's account
+    await up.resume(); // under A's session the DELETE goes again, and only its success retires the tombstone
+    await up.pending(r.id);
+    expect(await db.recordings.get(r.id)).toBeUndefined();
+  });
+
   it("deleting a hike that never reached an account removes it and queues nothing", async () => {
     const { db, rec, box, walk, up } = setup(null);
     const r = await rec.start(START);
