@@ -39,19 +39,35 @@ describe("signedInAccount", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it("asks every time when the session can't be shared between tabs (storage blocked), and keeps no account", async () => {
-    browserish();
-    const blocked = () => {
-      throw new Error("SecurityError");
+  describe("when the session can't be followed across tabs (storage blocked)", () => {
+    const blockStorage = () => {
+      const blocked = () => {
+        throw new Error("SecurityError");
+      };
+      vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
     };
-    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
-    const fetch = vi.fn(async () => Response.json({ id: fetch.mock.calls.length === 1 ? "account-a" : "account-b" }));
-    vi.stubGlobal("fetch", fetch);
-    expect(await signedInAccount()).toBe("account-a");
-    // Another tab signs in as B: this tab can't hear of it, so it never answers from what it was told before.
-    expect(await signedInAccount()).toBe("account-b");
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(lastAccount()).toBeUndefined();
+
+    it("takes no account from an answer delayed across a sign-in in another tab: the account is unknown", async () => {
+      browserish();
+      blockStorage();
+      const { fetch, answer } = held();
+      const asking = signedInAccount();
+      // Another tab signs in as B while A's answer is on its way; this tab can't hear of it.
+      await answer(Response.json({ id: "account-a" })).catch(() => {});
+      expect(await asking).toBeUndefined();
+      expect(await signedInAccount()).toBeUndefined();
+      expect(fetch).not.toHaveBeenCalled(); // nothing is asked, so no answer about anyone can be used
+      expect(lastAccount()).toBeUndefined();
+    });
+
+    it("a delayed 401 from the old session can't sign out the new one", async () => {
+      const { doc } = browserish();
+      blockStorage();
+      const { fetch } = held();
+      expect(await signedInAccount()).toBeUndefined();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(doc.cookie).toBe("ta_signed_in=1"); // still signed in: no 401 was ever asked for
+    });
   });
 
   it("asks again once the session changes in any tab", async () => {

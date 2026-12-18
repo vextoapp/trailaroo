@@ -31,7 +31,7 @@ export function sessionEpoch(): string {
 
 /**
  * Whether sessionEpoch is shared by every tab. When storage is blocked it isn't: a sign-in in another tab goes
- * unseen, so nothing may be answered from an account told before (lib/account.ts asks each time).
+ * unseen, so no answer about the account can be tied to the session now (lib/account.ts treats it as unknown).
  */
 export function sessionShared(): boolean {
   try {
