@@ -142,11 +142,18 @@ test("a signed-out recording is kept on the phone and saved after signing in", a
   await expect(row.getByText("On this phone, not saved yet")).toBeVisible();
 
   await signInByEmail(page, newEmail("later"));
+  // Saved means every point reached the account. The row's label alone can blink out while the logbook works out
+  // the new session, so the account is asked until it has them all.
+  const db = await phoneDb(page);
+  const id = db.recordings[0]?.id ?? "";
+  await expect
+    .poll(async () => {
+      const res = await page.request.get(`/v1/activities/${id}`);
+      return res.ok() ? activitySchema.parse(await res.json()).pointCount : -1;
+    }, { timeout: 30_000 })
+    .toBe(db.points.length);
   await expect(row).toBeVisible();
   await expect(row.getByText("On this phone, not saved yet")).toBeHidden({ timeout: 30_000 });
-  const db = await phoneDb(page);
-  const server = await serverActivity(page, db.recordings[0]?.id ?? "");
-  expect(server.pointCount).toBe(db.points.length);
 });
 
 test("a hike on this phone opens from the logbook in flight mode, though its page was never opened", async ({ page, context }) => {
