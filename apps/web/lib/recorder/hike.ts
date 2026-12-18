@@ -3,7 +3,7 @@
 import { type ApiActivity, type ApiActivityDetail, MY_ACTIVITIES_MAX, type MyActivities } from "@trailaroo/core/api";
 import { type Activity, type Gap, type Point, type Span, trackStats } from "@trailaroo/core/recording";
 import { lastAccount, signedInAccount } from "../account";
-import { isSignedIn, sessionEpoch } from "../signed-in";
+import { isSignedIn, sessionEpoch, sessionShared } from "../signed-in";
 import type { Recording } from "./db";
 
 export type HikeStats = { durationS: number; movingS: number; distanceM: number; estimatedM: number; gainM: number; lossM: number };
@@ -81,8 +81,11 @@ export type LocalEntry = { recording: Recording; distanceM: number; movingS: num
  * nobody's yet (recorded signed out: it goes to whoever signs in first). Another account's hikes never show, nor one
  * started signed in whose account isn't known yet (`ownerPending`), outside the session it was recorded in.
  */
-export const inLogbook = (r: Recording, me: string | undefined, epoch = sessionEpoch()): boolean =>
-  r.state === "finished" && !r.upload.gone && (r.owner === undefined ? r.ownerPending === undefined || r.ownerPending === epoch : r.owner === me);
+export const inLogbook = (r: Recording, me: string | undefined, epoch = sessionEpoch(), shared = sessionShared()): boolean =>
+  r.state === "finished" &&
+  !r.upload.gone &&
+  // A pending hike shows only in its own session, and only while the marker follows sign-ins (else it can't be told).
+  (r.owner === undefined ? r.ownerPending === undefined || (shared && r.ownerPending === epoch) : r.owner === me);
 
 /** Whether a recording needs its own row from the phone: not saved yet (its latest changes are only here), or missing from the account's list. */
 export const needsLocalRow = (r: Recording, serverIds: ReadonlySet<string>): boolean => !r.upload.saved || !serverIds.has(r.id);

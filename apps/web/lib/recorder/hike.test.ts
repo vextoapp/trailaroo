@@ -48,8 +48,9 @@ describe("which hikes the logbook shows", () => {
     expect(inLogbook(rec("a", { owner: "me" }), undefined)).toBe(false);
     expect(inLogbook(rec("a", { state: "recording" }), "me")).toBe(false);
     // Started signed in, account not known yet: only shown in the session it was recorded in.
-    expect(inLogbook(rec("a", { ownerPending: "s1" }), "me", "s1")).toBe(true);
-    expect(inLogbook(rec("a", { ownerPending: "s1" }), "me", "s2")).toBe(false);
+    expect(inLogbook(rec("a", { ownerPending: "s1" }), "me", "s1", true)).toBe(true);
+    expect(inLogbook(rec("a", { ownerPending: "s1" }), "me", "s1", false)).toBe(false); // the marker isn't followed: fail closed
+    expect(inLogbook(rec("a", { ownerPending: "s1" }), "me", "s2", true)).toBe(false);
     expect(inLogbook(rec("a", { upload: { created: true, sentSeq: 0, finishQueued: true, saved: false, gone: true } }), "me")).toBe(false);
   });
   it("needs a row from the phone when a hike isn't saved, or isn't in the account's list", () => {
