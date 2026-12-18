@@ -20,7 +20,7 @@ test("edit your profile, see it public, download your data, then delete the acco
   await sheet.getByLabel(/^Bio/).fill("Slow on the climbs.");
   expect((await new AxeBuilder({ page }).include("dialog[open]").withTags(WCAG).analyze()).violations).toEqual([]);
   await sheet.getByRole("button", { name: "Save profile" }).click();
-  await expect(page.getByRole("status")).toHaveText("Profile saved.");
+  await expect(page.getByRole("status").filter({ hasText: "Profile" })).toHaveText("Profile saved.");
   await expect(page.getByText(`@${handle}`)).toBeVisible();
   expect((await new AxeBuilder({ page }).include("main").withTags(WCAG).analyze()).violations).toEqual([]);
 
@@ -45,7 +45,8 @@ test("edit your profile, see it public, download your data, then delete the acco
   await expect(confirm).toBeHidden();
   await page.getByRole("button", { name: /Delete account/ }).click();
   await page.getByRole("dialog", { name: "Delete your account?" }).getByRole("button", { name: "Delete my account" }).click();
-  await expect(page.getByRole("status")).toHaveText("Your account is deleted. Thanks for hiking with us.");
+  // Signed out, the logbook loads too and has its own status line.
+  await expect(page.getByRole("status").filter({ hasText: "account is deleted" })).toHaveText("Your account is deleted. Thanks for hiking with us.");
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
 
   const gone = await page.goto(`/u/${handle}`);
