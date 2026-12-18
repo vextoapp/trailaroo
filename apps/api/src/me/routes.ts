@@ -273,21 +273,17 @@ export async function deleteAccount({ db, store }: MeDeps, me: Pick<SessionUser,
   await db.update(lists).set({ deletedAt: now, updatedAt: now }).where(and(eq(lists.ownerId, me.id), isNull(lists.deletedAt)));
   await db.update(editSuggestions).set({ state: "rejected", decidedAt: now }).where(and(eq(editSuggestions.userId, me.id), eq(editSuggestions.state, "pending")));
 
-  // Signed out everywhere and marked deleted before the recorded hikes are cleared, so no upload still on its way
-  // can add points back to a hike that has just been cleared.
-  await db.update(user).set({ deletedAt: now, updatedAt: now }).where(eq(user.id, me.id));
-  await db.delete(session).where(eq(session.userId, me.id));
-
-  // Recorded hikes: points, track, notes and marks go now, the same way a delete does.
-  const hikes = await db.select({ id: activities.id }).from(activities).where(and(eq(activities.userId, me.id), isNull(activities.deletedAt)));
-  for (const h of hikes) {
-    await db.transaction(async (tx) => {
-      const [row] = await tx.select({ deletedAt: activities.deletedAt }).from(activities).where(eq(activities.id, h.id)).for("update");
-      if (row) await clearActivity(tx, h.id, row.deletedAt);
-    });
-  }
-
-  // Published descriptions they helped write keep their open licence, credited to a former member.
-  await renameCredits(db, me.id, me.name, FORMER_MEMBER);
+  // Marked deleted, signed out everywhere and every recorded hike cleared (points, track, notes and marks, the way a
+  // delete does) in one transaction: if any of it fails none of it happened, and the person can simply try again.
+  // The account row is locked first, so a create already past sign-in waits and then sees it deleted (activities
+  // routes); a points upload already on its way waits for its hike's lock and then finds it cleared (a 410).
+  await db.transaction(async (tx) => {
+    await tx.update(user).set({ deletedAt: now, updatedAt: now }).where(eq(user.id, me.id));
+    await tx.delete(session).where(eq(session.userId, me.id));
+    const hikes = await tx.select({ id: activities.id }).from(activities).where(and(eq(activities.userId, me.id), isNull(activities.deletedAt))).for("update");
+    for (const h of hikes) await clearActivity(tx, h.id, null);
+    // Published descriptions they helped write keep their open licence, credited to a former member.
+    await renameCredits(tx, me.id, me.name, FORMER_MEMBER);
+  });
   for (const r of rated) await recomputeTrail(db, r.trailId);
 }

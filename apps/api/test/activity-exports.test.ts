@@ -1,7 +1,8 @@
-import { type Db, eq, session, sql, user } from "@trailaroo/db";
+import { type Db, sql } from "@trailaroo/db";
 import FitParser from "fit-file-parser";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
 import { deleteAccount } from "../src/me/routes";
 import { browser, signIn, testApi, userId } from "./helpers";
 
@@ -166,27 +167,51 @@ describe("reading recordings", () => {
 });
 
 describe("deleting an account with recordings", () => {
-  it("ends every session and marks the account deleted before the recordings are cleared", async () => {
+  it("clears the recordings in the one transaction that ends the sessions, so a failure leaves the account to try again", async () => {
     const lee = await signIn(api, "lee.exports@example.com", "192.0.2.93");
-    await record(lee);
-    const id = await userIdOf("lee.exports@example.com");
-    const seen: { deleted: boolean; sessions: number }[] = [];
+    const hike = await record(lee);
     const db = api.database.db;
-    // Each recording is cleared in its own transaction: look at the account as each one starts.
-    const watched = new Proxy(db, {
+    const pointsLeft = async () => {
+      const rows = (await db.execute(sql`select count(*)::int as n from activity_points where activity_id = ${hike}`)) as unknown as { rows?: { n: number }[] } | { n: number }[];
+      return (Array.isArray(rows) ? rows : (rows.rows ?? []))[0]?.n;
+    };
+    // The database fails part way through clearing the hikes.
+    await db.execute(sql`create function fail_points_delete() returns trigger language plpgsql as $$ begin raise exception 'disk trouble'; end $$`);
+    await db.execute(sql`create trigger fail_points_delete before delete on activity_points for each row execute function fail_points_delete()`);
+    try {
+      expect((await call(lee, "DELETE", "/v1/me", { confirm: "delete" })).status).toBe(500);
+    } finally {
+      await db.execute(sql`drop trigger fail_points_delete on activity_points`);
+      await db.execute(sql`drop function fail_points_delete`);
+    }
+    // Nothing of it happened: still signed in, so the same request can be made again.
+    expect((await call(lee, "GET", "/v1/me")).status).toBe(200);
+    expect(await pointsLeft()).toBe(N);
+    expect((await call(lee, "DELETE", "/v1/me", { confirm: "delete" })).status).toBe(200);
+    expect((await call(lee, "GET", "/v1/me")).status).toBe(401);
+    expect(await pointsLeft()).toBe(0);
+  });
+
+  it("refuses a create that was already past sign-in when the account was deleted", async () => {
+    const pat = await signIn(api, "pat.exports@example.com", "192.0.2.94");
+    const owner = await userId(api, pat);
+    const db = api.database.db;
+    // The deletion lands between the create's sign-in check and its insert.
+    const late = new Proxy(db, {
       get(target, k, receiver) {
         if (k !== "transaction") return Reflect.get(target, k, receiver);
         return async (...args: Parameters<Db["transaction"]>) => {
-          const [u] = await target.select({ deletedAt: user.deletedAt }).from(user).where(eq(user.id, id));
-          const s = await target.select({ id: session.id }).from(session).where(eq(session.userId, id));
-          seen.push({ deleted: !!u?.deletedAt, sessions: s.length });
+          await deleteAccount({ db: target, store: api.store }, { id: owner, name: "Pat" });
           return target.transaction(...args);
         };
       },
     });
-    await deleteAccount({ db: watched, store: api.store }, { id, name: "Lee" });
-    expect(seen.length).toBeGreaterThan(0);
-    for (const s of seen) expect(s).toEqual({ deleted: true, sessions: 0 });
+    const app = createApp({ db: late, auth: api.auth, sendEmail: async () => {}, store: api.store });
+    const id = uuidv7();
+    const res = await app.request("/v1/activities", { method: "POST", headers: browser({ cookie: pat, "Idempotency-Key": uuidv7() }), body: JSON.stringify({ id, owner, activity: "hiking", trail: null, startedAt: T0 }) });
+    expect(res.status).toBe(401);
+    const rows = (await db.execute(sql`select count(*)::int as n from activities where id = ${id}`)) as unknown as { rows?: { n: number }[] } | { n: number }[];
+    expect((Array.isArray(rows) ? rows : (rows.rows ?? []))[0]?.n).toBe(0);
   });
 });
 

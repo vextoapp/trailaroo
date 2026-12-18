@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { type ApiActivity, type ApiActivityDetail, activityCreateSchema, activityPatchSchema, activityPointsSchema, apiActivityDetailSchema, apiActivitySchema, apiErrorSchema, MY_ACTIVITIES_MAX } from "@trailaroo/core/api";
 import type { Activity } from "@trailaroo/core/recording";
-import { activities, activityColumns, activityPoints, and, count, type Db, desc, eq, isNotNull, isNull, lt, or, sql, trails } from "@trailaroo/db";
+import { activities, activityColumns, activityPoints, and, count, type Db, desc, eq, isNotNull, isNull, lt, or, sql, trails, user } from "@trailaroo/db";
 import type { MiddlewareHandler } from "hono";
 import type { AppEnv } from "../auth/session";
 import { requireUser } from "../auth/session";
@@ -146,11 +146,17 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
     // Never stored by the idempotency layer (a 409), so the same request still works later for its owner.
     if (input.owner !== owner) return c.json({ error: "wrong_account" }, 409);
     const [t] = input.trail ? await db.select({ id: trails.id }).from(trails).where(eq(trails.slug, input.trail)) : [];
-    const made = await db
-      .insert(activities)
-      .values({ id: input.id, userId: owner, activity: input.activity, trailId: t?.id ?? null, startedAt: new Date(input.startedAt) })
-      .onConflictDoNothing()
-      .returning({ id: activities.id });
+    const made = await db.transaction(async (tx) => {
+      // An account deletion under way holds this row: wait for it, and make nothing once it has cleared the hikes.
+      const [u] = await tx.select({ deletedAt: user.deletedAt }).from(user).where(eq(user.id, owner)).for("share");
+      if (!u || u.deletedAt) return undefined;
+      return tx
+        .insert(activities)
+        .values({ id: input.id, userId: owner, activity: input.activity, trailId: t?.id ?? null, startedAt: new Date(input.startedAt) })
+        .onConflictDoNothing()
+        .returning({ id: activities.id });
+    });
+    if (!made) return c.json({ error: "sign_in_required" }, 401);
     const row = await load(input.id);
     if (!row || row.a.userId !== owner) return c.json({ error: "not_found" }, 404);
     if (row.a.deletedAt) return c.json({ error: "deleted" }, 410);
