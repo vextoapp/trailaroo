@@ -1,12 +1,10 @@
 // A finished hike as the summary and the logbook show it, from either the phone's copy or the account's.
-// Load only from lazy chunks (it reaches Dexie through upload.ts).
+// Load only from lazy chunks.
 import { type ApiActivity, type ApiActivityDetail, MY_ACTIVITIES_MAX } from "@trailaroo/core/api";
 import { type Activity, type Gap, type Point, type Span, trackStats } from "@trailaroo/core/recording";
-import * as z from "zod/mini";
-import { readStored, writeStored } from "../device-store";
-import { isSignedIn, LOGBOOK_ACCOUNT_KEY } from "../signed-in";
+import { lastAccount, signedInAccount } from "../account";
+import { isSignedIn, sessionEpoch } from "../signed-in";
 import type { Recording } from "./db";
-import { signedInAccount } from "./upload";
 
 export type HikeStats = { durationS: number; movingS: number; distanceM: number; estimatedM: number; gainM: number; lossM: number };
 export type Hike = {
@@ -115,16 +113,25 @@ export function mergeLogbook(server: ApiActivity[], local: LocalEntry[], deleted
   return [...rows.values()].sort((a, b) => b.startedAt - a.startedAt || (a.id < b.id ? 1 : -1));
 }
 
-const accountSchema = z.string().check(z.minLength(1));
+/** How long the logbook waits for the API to name the account before it goes by the one last seen. */
+const ASK_WAIT_MS = 5000;
 /**
- * The signed-in account, for choosing which of the phone's hikes to show. Offline it can't be asked, so the last
- * account seen while signed in stands in (markSignedIn clears it whenever the session changes or ends, including a
- * 401); signed out, there's none.
+ * The signed-in account, for choosing which of the phone's hikes to show. Offline (or with no answer in time) the
+ * account the API last named for this same session stands in; signed out, there's none. An answer that arrives after
+ * the session changed (another tab signed in as someone else) is dropped and the new session is asked about.
  */
-export async function logbookAccount(d: { signedIn?: () => boolean; ask?: () => Promise<string | undefined> } = {}): Promise<string | undefined> {
-  const { signedIn = isSignedIn, ask = signedInAccount } = d;
-  if (!signedIn()) return undefined;
-  const id = await ask();
-  if (id) writeStored(LOGBOOK_ACCOUNT_KEY, id);
-  return id ?? (signedIn() ? readStored(LOGBOOK_ACCOUNT_KEY, accountSchema) : undefined);
+export async function logbookAccount(
+  d: { signedIn?: () => boolean; ask?: () => Promise<string | undefined>; stored?: () => string | undefined; epoch?: () => string; waitMs?: number } = {},
+): Promise<string | undefined> {
+  const { signedIn = isSignedIn, ask = signedInAccount, stored = lastAccount, epoch = sessionEpoch, waitMs = ASK_WAIT_MS } = d;
+  for (let tries = 0; tries < 3; tries++) {
+    if (!signedIn()) return undefined;
+    const before = epoch();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const id = await Promise.race([ask(), new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), waitMs);
+    })]).finally(() => clearTimeout(timer));
+    if (epoch() === before) return id ?? (signedIn() ? stored() : undefined);
+  }
+  return undefined;
 }

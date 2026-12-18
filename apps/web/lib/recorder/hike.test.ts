@@ -1,6 +1,6 @@
 import type { ApiActivity, ApiActivityDetail } from "@trailaroo/core/api";
 import { MY_ACTIVITIES_MAX } from "@trailaroo/core/api";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Recording } from "./db";
 import { goneFromAccount, inLogbook, localHike, logbookAccount, mergeLogbook, needsLocalRow, serverHike } from "./hike";
 
@@ -91,17 +91,26 @@ describe("localHike and serverHike", () => {
 });
 
 describe("logbookAccount", () => {
-  afterEach(() => vi.unstubAllGlobals());
-  const storage = () => {
-    const m = new Map<string, string>();
-    vi.stubGlobal("localStorage", { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) });
-  };
-  it("asks the API, and offline falls back to the last account seen while signed in", async () => {
-    storage();
-    expect(await logbookAccount({ signedIn: () => true, ask: async () => "me" })).toBe("me");
-    expect(await logbookAccount({ signedIn: () => true, ask: async () => undefined })).toBe("me");
-    expect(await logbookAccount({ signedIn: () => false, ask: async () => "me" })).toBeUndefined();
-    localStorage.removeItem("ta-logbook-account");
-    expect(await logbookAccount({ signedIn: () => true, ask: async () => undefined })).toBeUndefined();
+  it("asks the API, and offline falls back to the account last seen in this session", async () => {
+    expect(await logbookAccount({ signedIn: () => true, ask: async () => "me", stored: () => "old" })).toBe("me");
+    expect(await logbookAccount({ signedIn: () => true, ask: async () => undefined, stored: () => "me" })).toBe("me");
+    expect(await logbookAccount({ signedIn: () => false, ask: async () => "me", stored: () => "me" })).toBeUndefined();
+    expect(await logbookAccount({ signedIn: () => true, ask: async () => undefined, stored: () => undefined })).toBeUndefined();
+  });
+
+  it("doesn't wait forever for an answer that never comes", async () => {
+    const hung = () => new Promise<string | undefined>(() => {});
+    expect(await logbookAccount({ signedIn: () => true, ask: hung, stored: () => "me", waitMs: 10 })).toBe("me");
+  });
+
+  it("asks again when the session changed while it was asking", async () => {
+    let epoch = "1";
+    const answers = ["account-a", "account-b"];
+    const ask = async () => {
+      const id = answers.shift();
+      if (id === "account-a") epoch = "2"; // another tab signed in as B while A's answer was on its way
+      return id;
+    };
+    expect(await logbookAccount({ signedIn: () => true, ask, stored: () => undefined, epoch: () => epoch })).toBe("account-b");
   });
 });

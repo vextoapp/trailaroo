@@ -9,13 +9,40 @@ export const SIGNED_IN_EVENT = "ta-signed-in";
 export const isSignedIn = (): boolean => typeof document !== "undefined" && document.cookie.split("; ").includes(`${NAME}=1`);
 
 /**
- * The last account the logbook saw while signed in (lib/recorder/hike.ts), so it can tell whose hikes to show offline.
- * Cleared whenever the session changes or ends, so it can never stand in for the next person.
+ * The last account seen while signed in (lib/account.ts), so the logbook can tell whose hikes to show offline and a
+ * hike started offline knows its owner. Kept with the session it was seen in, so it can never stand in for the next person.
  */
 export const LOGBOOK_ACCOUNT_KEY = "ta-logbook-account";
 
-export function markSignedIn(on: boolean): void {
+/**
+ * Changes whenever markSignedIn runs, in this tab or any other (it's in localStorage). The account an answer was
+ * about may not be the one signed in now if this changed while it was on its way, so such answers are dropped.
+ */
+const SESSION_KEY = "ta-session";
+let thisTab = "0"; // storage blocked: only this tab's changes are seen
+export function sessionEpoch(): string {
   try {
+    return localStorage.getItem(SESSION_KEY) ?? thisTab;
+  } catch {
+    return thisTab;
+  }
+}
+
+/** Calls `fn` when the session changes in this tab or another. Returns the unsubscribe. */
+export function onSessionChange(fn: () => void): () => void {
+  const other = (e: StorageEvent) => e.key === SESSION_KEY && fn();
+  window.addEventListener("storage", other);
+  window.addEventListener(SIGNED_IN_EVENT, fn);
+  return () => {
+    window.removeEventListener("storage", other);
+    window.removeEventListener(SIGNED_IN_EVENT, fn);
+  };
+}
+
+export function markSignedIn(on: boolean): void {
+  thisTab = `${Date.now()}-${Math.random()}`;
+  try {
+    localStorage.setItem(SESSION_KEY, thisTab);
     localStorage.removeItem(LOGBOOK_ACCOUNT_KEY);
   } catch {
     /* storage blocked: nothing was kept */
