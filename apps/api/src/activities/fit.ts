@@ -27,6 +27,14 @@ const sportOf = (activity: Activity) => (SPORTS[activity] ?? (presetFor(activity
 const radians = (deg: number) => (deg * Math.PI) / 180;
 
 /** A recording as a FIT activity file: one lap, one session, and a record per track point with its cumulative distance. */
+// FIT's plain altitude holds -500 to 12,607 m and speed 0 to 65.5 m/s; outside that a value wraps round to a wrong one.
+// The enhanced fields hold far more, so they're always written and the plain ones only when the value fits. Below
+// -500 m or past what even the enhanced field holds (only a bad reading), it's left out.
+const heightOf = (ele: number | null) =>
+  ele === null || ele < -500 || ele > 858_000_000 ? {} : { enhanced_altitude: ele, ...(ele <= 12_607 && { altitude: ele }) };
+const speedOf = (speed: number | null) =>
+  speed === null || speed < 0 || speed > 4_294_000 ? {} : { enhanced_speed: speed, ...(speed <= 65.535 && { speed }) };
+
 export function activityToFit(a: { activity: Activity; startedAt: number; endedAt: number; movingS: number; distanceM: number; points: Point[]; /** Pauses and gaps, as for the stats. */ breaks: Span[] }): Uint8Array {
   const w = new FitWriter();
   const at = (ms: number) => w.time(new Date(ms));
@@ -49,8 +57,8 @@ export function activityToFit(a: { activity: Activity; startedAt: number; endedA
       position_lat: w.latlng(radians(p.lat)),
       position_long: w.latlng(radians(p.lon)),
       distance: along,
-      ...(p.ele !== null && { altitude: p.ele }),
-      ...(p.speed !== null && { speed: p.speed }),
+      ...heightOf(p.ele),
+      ...speedOf(p.speed),
     });
   }
   w.writeMessage("event", { timestamp: end, event: "timer", event_type: "stop_all", event_group: 0 }, null, true);

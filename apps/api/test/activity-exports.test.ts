@@ -100,6 +100,25 @@ describe("GPX and FIT downloads", () => {
     expect(Math.abs(last - (fit.session?.total_distance ?? 0))).toBeLessThanOrEqual(1);
   });
 
+  it("writes heights and speeds outside FIT's plain fields without wrapping them", async () => {
+    const id = uuidv7();
+    // A shore walk below -500 m (impossible, but accepted) and a fast ride: plain altitude wraps below -500 and speed above 65.5 m/s.
+    const odd = points.map((p, i) => [p[0], p[1], p[2], p[3], i === 1 ? -501 : i === 2 ? 13_000 : i === 3 ? 1e30 : 600, 5, i === 1 ? 70 : i === 3 ? 1e30 : 1]);
+    await call(alex, "POST", "/v1/activities", { id, owner: await userId(api, alex), activity: "road-biking", trail: null, startedAt: T0 });
+    await call(alex, "POST", `/v1/activities/${id}/points`, { points: odd });
+    await call(alex, "PATCH", `/v1/activities/${id}`, { endedAt: T0 + N * 1000 });
+    const { records } = await parseFit(await call(alex, "GET", `/v1/activities/${id}/fit`));
+    const [plain, low, high, huge] = records as { altitude?: number; enhanced_altitude?: number; speed?: number; enhanced_speed?: number }[];
+    const height = (r?: { altitude?: number; enhanced_altitude?: number }) => r?.enhanced_altitude ?? r?.altitude;
+    const speed = (r?: { speed?: number; enhanced_speed?: number }) => r?.enhanced_speed ?? r?.speed;
+    expect(height(plain)).toBeCloseTo(600, 0);
+    expect(speed(plain)).toBeCloseTo(1, 2);
+    expect(height(low)).toBeUndefined(); // FIT can't hold it: left out, not wrapped round to the top of the range
+    expect(speed(low)).toBeCloseTo(70, 2);
+    expect(height(high)).toBeCloseTo(13_000, 0);
+    expect([height(huge), speed(huge)]).toEqual([undefined, undefined]);
+  });
+
   it.each([["walking", "walking"], ["road-biking", "cycling"]])("a %s recording is %s in FIT", async (activity, sport) => {
     const id = await record(alex, activity);
     expect((await parseFit(await call(alex, "GET", `/v1/activities/${id}/fit`))).session?.sport).toBe(sport);
