@@ -12,13 +12,16 @@ export const gapSchema = z.object({
   from: z.number(), to: z.number(), fromAt: positionSchema, toAt: positionSchema,
   repair: z.enum(["trail", "straight", "none"]).optional(), addedM: z.number().optional(),
 });
+/** The largest magnitude a Postgres `real` (where height, accuracy and speed are stored) can hold. */
+const REAL_MAX = 3.4e38;
+const real = () => z.number().min(-REAL_MAX).max(REAL_MAX);
 /** [seq, t, lon, lat, ele, accuracy, speed], the compact wire form of a Point. Ranges are checked here because this is the server's boundary. */
 export const pointTupleSchema = z.tuple([
   z.number().int().min(0).max(2_147_483_647),
   z.number().int().min(0).max(MAX_EPOCH_MS),
   z.number().min(-180).max(180),
   z.number().min(-90).max(90),
-  z.number().nullable(),
-  z.number().min(0),
-  z.number().nullable(),
+  real().nullable(),
+  real().min(0),
+  real().nullable(),
 ]);

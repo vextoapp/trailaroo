@@ -8,7 +8,7 @@ const CREDIT = "Simplified display geometry from OpenStreetMap; no elevation per
 
 // Control characters XML 1.0 forbids are stripped on purpose.
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching them is the point
-const XML_FORBIDDEN = /[\x00-\x08\x0B\x0C\x0E-\x1F]/g;
+const XML_FORBIDDEN = /[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g;
 
 export function xmlEscape(s: string): string {
   return s

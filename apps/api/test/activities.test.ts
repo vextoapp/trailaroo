@@ -63,7 +63,7 @@ describe("activities", () => {
   it("refuses a create meant for another account, without storing the answer for that key", async () => {
     const id = uuidv7();
     const key = uuidv7();
-    const body = JSON.stringify({ id, owner: owners.get(alex), activity: "hiking", trail: null, startedAt: T0 });
+    const body = JSON.stringify({ id, owner: await userId(api, alex), activity: "hiking", trail: null, startedAt: T0 });
     const send = (cookie: string) => api.app.request("/v1/activities", { method: "POST", headers: browser({ cookie, "Idempotency-Key": key }), body });
     const wrong = await send(sam);
     expect(wrong.status).toBe(409);
@@ -123,6 +123,19 @@ describe("activities", () => {
     const detail = apiActivityDetailSchema.parse(await (await call(alex, "GET", `/v1/activities/${id}`)).json());
     expect(detail.points).toHaveLength(1000);
     expect(detail.points[0]).toEqual([T0, 149, -35, 600, 5]);
+  });
+
+  it("counts points that arrive after the finish in the stats", async () => {
+    const id = uuidv7();
+    await start(alex, id);
+    const pts = line(3, 1000);
+    await sendPoints(alex, id, pts.slice(0, 2));
+    const done = apiActivitySchema.parse(await (await call(alex, "PATCH", `/v1/activities/${id}`, { endedAt: T0 + 2000 })).json());
+    expect(Math.abs((done.distanceM as number) - 500)).toBeLessThan(10);
+    expect((await sendPoints(alex, id, pts)).status).toBe(200); // seq 2 is new; 0 and 1 are a retry
+    const after = apiActivitySchema.parse(await (await call(alex, "GET", `/v1/activities/${id}`)).json());
+    expect(after.pointCount).toBe(3);
+    expect(Math.abs((after.distanceM as number) - 1000)).toBeLessThan(10);
   });
 
   it("finishes a 12-hour recording in under 10 s", async () => {
@@ -186,6 +199,14 @@ describe("activities", () => {
     expect(apiActivitySchema.parse(await (await call(alex, "GET", `/v1/activities/${id}`)).json()).endedAt).toBeNull();
   });
 
+  it("refuses a finish so far from the start that its duration can't be stored", async () => {
+    const id = uuidv7();
+    await start(alex, id);
+    const res = await call(alex, "PATCH", `/v1/activities/${id}`, { endedAt: T0 + 2_147_483_648_000 });
+    expect(res.status).toBe(400);
+    expect(apiActivitySchema.parse(await (await call(alex, "GET", `/v1/activities/${id}`)).json()).endedAt).toBeNull();
+  });
+
   it("lists only your finished activities, newest first", async () => {
     const mine = await signIn(api, "lister.activities@example.com", "192.0.2.83");
     const ids = [uuidv7(), uuidv7(), uuidv7()];
@@ -215,6 +236,9 @@ describe("activities", () => {
     await bad([[0, T0, 149, -95, null, 5, null]]); // latitude out of range
     await bad([[-1, T0, 149, -35, null, 5, null]]); // negative seq
     await bad([[0, T0, 149, -35, null, -1, null]]); // negative accuracy
+    await bad([[0, T0, 149, -35, null, 5, 1e39]]); // a speed Postgres' real can't hold
+    await bad([[0, T0, 149, -35, -1e39, 5, null]]); // and a height
+    await bad([[0, T0, 149, -35, null, 1e39, null]]); // and an accuracy
     await bad([]);
     await bad(line(601).map((p) => [...p]));
   });

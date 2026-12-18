@@ -132,6 +132,41 @@ describe("climb from terrain", () => {
     expect(await rowOf(id)).toMatchObject({ climbSource: "terrain", gainM: gain, durationS: 390 });
   });
 
+  it("measures again from the GPS when the pauses or gaps change and the terrain can't be read", async () => {
+    // A pause across the climb breaks the track there: the climb worked out for the unbroken track no longer fits.
+    const id = await walkAndFinish();
+    swapped = { elevationAt: () => Promise.reject(new Error("R2 is down")) };
+    try {
+      expect((await call("PATCH", `/v1/activities/${id}`, { endedAt: T0 + 400_000, pauses: [{ from: T0 + 100_000, to: T0 + 300_000 }] })).status).toBe(200);
+    } finally {
+      swapped = undefined;
+    }
+    expect((await rowOf(id))?.climbSource).toBe("gps");
+  });
+
+  it("marks the stats out of date with the change, so a retry after a failed finish works them out again", async () => {
+    const id = await walkAndFinish();
+    let release = () => {};
+    let asked = () => {};
+    const askedNow = new Promise<void>((r) => (asked = r));
+    const tile = createTerrain(loadTile);
+    swapped = {
+      elevationAt: async (p) => {
+        asked();
+        await new Promise<void>((r) => (release = r));
+        swapped = undefined;
+        return tile.elevationAt(p);
+      },
+    };
+    const finishing = call("PATCH", `/v1/activities/${id}`, { endedAt: T0 + 390_000 });
+    await askedNow;
+    // The new end time is committed and the stats aren't worked out yet: they say so, rather than look current.
+    expect((await rowOf(id))?.durationS).toBeNull();
+    release();
+    expect((await finishing).status).toBe(200);
+    expect((await rowOf(id))?.durationS).toBe(390);
+  });
+
   it("reads the terrain without holding the hike's row, so other requests aren't kept waiting", async () => {
     const id = uuidv7();
     await call("POST", "/v1/activities", { id, owner: await userId(api, cookie), activity: "hiking", trail: null, startedAt: T0 });

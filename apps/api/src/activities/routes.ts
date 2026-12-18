@@ -13,6 +13,8 @@ import { activityFile, trackOf } from "./gpx";
 import type { Terrain } from "./terrain";
 
 const BATCH = 500;
+/** The longest a recording can last: its duration in seconds goes in an integer column. */
+const MAX_DURATION_MS = 2_147_483_647_000;
 const id = z.object({ id: z.uuid() });
 const ok = z.object({ ok: z.literal(true) });
 const err = (description: string) => ({ description, content: { "application/json": { schema: apiErrorSchema } } });
@@ -163,12 +165,18 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
       const row = await lockOwn(tx, activityId, owner);
       if (!row) return "not_found" as const;
       if (row.deletedAt) return "deleted" as const;
+      let added = 0;
       for (let i = 0; i < points.length; i += BATCH) {
-        await tx
+        const rows = await tx
           .insert(activityPoints)
           .values(points.slice(i, i + BATCH).map(([seq, t, lon, lat, ele, accuracy, speed]) => ({ activityId, seq, t: new Date(t), lon, lat, ele, accuracy, speed })))
-          .onConflictDoNothing();
+          .onConflictDoNothing()
+          .returning({ seq: activityPoints.seq });
+        added += rows.length;
       }
+      // New points for a finished hike change its track: its stats (and any terrain climb) are out of date until worked out again.
+      const refinish = added > 0 && row.endedAt !== null;
+      if (refinish) await tx.update(activities).set({ durationS: null, climbSource: null }).where(eq(activities.id, activityId));
       // The newest point of this chunk is the last known position, unless a later chunk already set a newer one.
       // The time is compared through the column (an ISO string): postgres-js can't send a Date inside raw sql``.
       const newest = points.reduce((a, b) => (b[1] > a[1] ? b : a));
@@ -178,11 +186,12 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
         .set({ lastPointAt: at, lastPosition: sql`ST_SetSRID(ST_MakePoint(${newest[2]}, ${newest[3]}), 4326)`, updatedAt: sql`now()` })
         .where(and(eq(activities.id, activityId), isNull(activities.deletedAt), or(isNull(activities.lastPointAt), lt(activities.lastPointAt, at))));
       const [n] = await tx.select({ n: count() }).from(activityPoints).where(eq(activityPoints.activityId, activityId));
-      return n?.n ?? 0;
+      return { pointCount: n?.n ?? 0, refinish };
     });
     if (result === "not_found") return c.json({ error: "not_found" }, 404);
     if (result === "deleted") return c.json({ error: "deleted" }, 410);
-    return c.json({ ok: true as const, pointCount: result }, 200);
+    if (result.refinish) await finishActivity(db, activityId, terrain);
+    return c.json({ ok: true as const, pointCount: result.pointCount }, 200);
   });
 
   app.openapi(routes.patch, async (c) => {
@@ -194,11 +203,13 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
       if (!row) return "not_found" as const;
       if (row.deletedAt) return "deleted" as const;
       const endedAt = input.endedAt !== undefined ? new Date(input.endedAt) : row.endedAt;
-      if (endedAt && row.startedAt && endedAt < row.startedAt) return "invalid" as const;
+      // Before the start, or so long after it that the duration in seconds can't be stored.
+      if (endedAt && row.startedAt && (endedAt < row.startedAt || endedAt.getTime() - row.startedAt.getTime() > MAX_DURATION_MS)) return "invalid" as const;
       // The phone sends its whole finish again with every edit: only a new end time, pauses or gaps (or stats never
       // worked out) mean working them out again, which reads the terrain, so a renamed hike keeps its climb.
       const changed = (k: "pauses" | "autoPauses" | "gaps") => input[k] !== undefined && !sameJson(input[k], row[k]);
-      const recompute = !!endedAt && (row.durationS === null || endedAt.getTime() !== row.endedAt?.getTime() || changed("pauses") || changed("autoPauses") || changed("gaps"));
+      const breaksChanged = changed("pauses") || changed("gaps");
+      const recompute = !!endedAt && (row.durationS === null || endedAt.getTime() !== row.endedAt?.getTime() || breaksChanged || changed("autoPauses"));
       await tx
         .update(activities)
         .set({
@@ -210,6 +221,10 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
           ...(input.autoPauses !== undefined && { autoPauses: input.autoPauses }),
           ...(input.gaps !== undefined && { gaps: input.gaps }),
           ...(input.waypoints !== undefined && { waypoints: input.waypoints }),
+          // Committed with the change: if working them out fails, the same request sent again sees them out of date.
+          ...(recompute && { durationS: null }),
+          // A climb read off the terrain for the old breaks no longer fits the track, so it isn't kept.
+          ...(breaksChanged && { climbSource: null }),
           updatedAt: sql`now()`,
         })
         .where(eq(activities.id, activityId));

@@ -28,6 +28,8 @@ describe("xmlEscape", () => {
 describe("xmlEscape control characters", () => {
   it("strips characters XML 1.0 forbids", () => {
     expect(xmlEscape("a\u0000b\u000Bc\u001Fd\te\nf")).toBe("abcd\te\nf");
+    expect(xmlEscape("A\uFFFEB")).toBe("AB");
+    expect(xmlEscape("A\uFFFFB")).toBe("AB");
   });
 });
 
