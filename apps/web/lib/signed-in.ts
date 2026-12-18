@@ -20,11 +20,25 @@ export const LOGBOOK_ACCOUNT_KEY = "ta-logbook-account";
  */
 const SESSION_KEY = "ta-session";
 let thisTab = "0"; // storage blocked: only this tab's changes are seen
+let stored = true;
 export function sessionEpoch(): string {
   try {
     return localStorage.getItem(SESSION_KEY) ?? thisTab;
   } catch {
     return thisTab;
+  }
+}
+
+/**
+ * Whether sessionEpoch is shared by every tab. When storage is blocked it isn't: a sign-in in another tab goes
+ * unseen, so nothing may be answered from an account told before (lib/account.ts asks each time).
+ */
+export function sessionShared(): boolean {
+  try {
+    localStorage.getItem(SESSION_KEY);
+    return stored;
+  } catch {
+    return false;
   }
 }
 
@@ -45,7 +59,7 @@ export function markSignedIn(on: boolean): void {
     localStorage.setItem(SESSION_KEY, thisTab);
     localStorage.removeItem(LOGBOOK_ACCOUNT_KEY);
   } catch {
-    /* storage blocked: nothing was kept */
+    stored = false; // storage blocked: nothing was kept, and other tabs won't hear of this
   }
   // biome-ignore lint/suspicious/noDocumentCookie: a plain flag cookie; the Cookie Store API isn't in Safari.
   document.cookie = `${NAME}=${on ? "1" : ""}; Path=/; Max-Age=${on ? 60 * 60 * 24 * 60 : 0}; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;

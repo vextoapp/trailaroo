@@ -39,6 +39,21 @@ describe("signedInAccount", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("asks every time when the session can't be shared between tabs (storage blocked), and keeps no account", async () => {
+    browserish();
+    const blocked = () => {
+      throw new Error("SecurityError");
+    };
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
+    const fetch = vi.fn(async () => Response.json({ id: fetch.mock.calls.length === 1 ? "account-a" : "account-b" }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await signedInAccount()).toBe("account-a");
+    // Another tab signs in as B: this tab can't hear of it, so it never answers from what it was told before.
+    expect(await signedInAccount()).toBe("account-b");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(lastAccount()).toBeUndefined();
+  });
+
   it("asks again once the session changes in any tab", async () => {
     const { doc } = browserish();
     const fetch = vi.fn(async () => Response.json({ id: fetch.mock.calls.length === 1 ? "account-a" : "account-b" }));

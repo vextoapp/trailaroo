@@ -4,7 +4,7 @@
 // Load only from lazy chunks (zod/mini).
 import * as z from "zod/mini";
 import { readStored, writeStored } from "./device-store";
-import { isSignedIn, LOGBOOK_ACCOUNT_KEY, markSignedIn, sessionEpoch } from "./signed-in";
+import { isSignedIn, LOGBOOK_ACCOUNT_KEY, markSignedIn, sessionEpoch, sessionShared } from "./signed-in";
 
 const meSchema = z.object({ id: z.string().check(z.minLength(1)) });
 const storedSchema = z.object({ epoch: z.string(), id: z.string().check(z.minLength(1)) });
@@ -33,7 +33,7 @@ async function ask(epoch: string): Promise<string | undefined> {
 }
 
 /**
- * The signed-in account's id, asked of the API once per session. Undefined when signed out, or when it can't be told
+ * The signed-in account's id, asked of the API once per session (every time if sessions can't be shared between tabs). Undefined when signed out, or when it can't be told
  * now (offline): then nothing is queued until it can. A 401 means the session ended, so the hint is cleared and
  * nothing is asked again until the next sign-in.
  */
@@ -43,6 +43,11 @@ export function signedInAccount(): Promise<string | undefined> {
     return Promise.resolve(undefined);
   }
   const epoch = sessionEpoch();
+  // Another tab's sign-in can't be seen (storage blocked): an answer is never reused, so it can't be someone else's.
+  if (!sessionShared()) {
+    known = undefined;
+    return ask(epoch);
+  }
   if (!known || known.epoch !== epoch || (askAgainAt && Date.now() >= askAgainAt)) {
     askAgainAt = 0;
     const asked = ask(epoch);
@@ -57,7 +62,7 @@ export function signedInAccount(): Promise<string | undefined> {
 /** The account the API last named for this very session (so still right offline), or undefined. */
 export function lastAccount(): string | undefined {
   const seen = readStored(LOGBOOK_ACCOUNT_KEY, storedSchema);
-  return isSignedIn() && seen?.epoch === sessionEpoch() ? seen.id : undefined;
+  return isSignedIn() && sessionShared() && seen?.epoch === sessionEpoch() ? seen.id : undefined;
 }
 
 /** Forget the account (signed in or out, or the API said the session ended). */
