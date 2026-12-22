@@ -47,7 +47,7 @@ export async function walk(
     const east = offsetM(i) / (M_PER_DEG * Math.cos((lat * Math.PI) / 180));
     last = [lon + east, lat];
     await context.setGeolocation({ longitude: last[0], latitude: last[1], accuracy });
-    await page.clock.runFor(1000);
+    await page.clock.fastForward(1000);
     if (d >= total) return last;
   }
 }
