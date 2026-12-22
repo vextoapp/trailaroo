@@ -15,7 +15,9 @@ export async function trackOf(db: Db, a: Row): Promise<{ points: Point[]; gpx: s
   for await (const page of pointPages(db, a.id)) points.push(...page);
   const pauses = z.array(spanSchema).parse(a.pauses);
   const gaps = z.array(gapSchema).parse(a.gaps) as Gap[];
-  const breaks = breaksOf(pauses, gaps);
+  // A gap filled along the trail has no points of its own here, so the track stops and starts again: joined up, it would
+  // be a straight line across country for the next person to follow.
+  const breaks = [...breaksOf(pauses, gaps), ...gaps.filter((g) => g.repair === "trail")];
   const activity = a.activity as Activity;
   return { points, gpx: activityToGpx({ name: a.name ?? activity, activity, points, breaks }, { appName: APP_NAME }), statBreaks: [...pauses, ...gaps] };
 }

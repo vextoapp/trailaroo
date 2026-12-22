@@ -59,6 +59,9 @@ async function terrainClimb(lines: Point[][], terrain: Terrain, timeoutMs: numbe
   }
 }
 
+/** The largest number a Postgres `integer` holds. Only a made-up upload has gaps that add up to more (2 million km). */
+const INTEGER_MAX = 2_147_483_647;
+
 /** Where a track is broken: manual pauses and gaps nobody repaired, or that couldn't be (a finish gives every repair its length). */
 export const breaksOf = (pauses: Span[], gaps: Gap[]): Span[] => [...pauses, ...gaps.filter((g) => !g.repair || g.repair === "none" || g.addedM === undefined)];
 
@@ -199,7 +202,7 @@ export async function finishActivity(db: Db, id: string, terrain?: Terrain, terr
           durationS: Math.round(stats.durationS),
           movingS: Math.round(stats.movingS),
           distanceM: Math.round(stats.distanceM),
-          estimatedM: Math.round(stats.estimatedM),
+          estimatedM: Math.min(INTEGER_MAX, Math.round(stats.estimatedM)),
           gainM: climb && Math.round(climb.gainM),
           lossM: climb && Math.round(climb.lossM),
           climbSource,

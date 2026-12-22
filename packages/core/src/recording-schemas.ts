@@ -7,7 +7,8 @@ export const MAX_EPOCH_MS = 4_102_444_800_000;
 /** Zod schemas for the recording types. Server and lazy code only: the browser recorder imports "./recording" (no Zod). */
 export const activitySchema = z.enum(ACTIVITIES);
 export const spanSchema = z.object({ from: z.number(), to: z.number() });
-const positionSchema = z.tuple([z.number(), z.number()]);
+const lon = z.number().min(-180).max(180), lat = z.number().min(-90).max(90);
+const positionSchema = z.tuple([lon, lat]);
 export const gapSchema = z.object({
   from: z.number(), to: z.number(), fromAt: positionSchema, toAt: positionSchema,
   repair: z.enum(["trail", "straight", "none"]).optional(), addedM: z.number().optional(),
@@ -19,8 +20,8 @@ const real = () => z.number().min(-REAL_MAX).max(REAL_MAX);
 export const pointTupleSchema = z.tuple([
   z.number().int().min(0).max(2_147_483_647),
   z.number().int().min(0).max(MAX_EPOCH_MS),
-  z.number().min(-180).max(180),
-  z.number().min(-90).max(90),
+  lon,
+  lat,
   real().nullable(),
   real().min(0),
   real().nullable(),

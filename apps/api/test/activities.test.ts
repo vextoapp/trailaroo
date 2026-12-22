@@ -319,6 +319,33 @@ describe("activities", () => {
       }
     });
 
+    it("refuses a gap that isn't on Earth", async () => {
+      const id = await recorded(null);
+      for (const at of [[181, -34], [-181, -34], [150, 91], [150, -91], [1e308, 0]]) {
+        expect((await finish(id, [gapOf(2, 12, { repair: "straight", fromAt: at })])).status).toBe(400);
+        expect((await finish(id, [gapOf(2, 12, { repair: "straight", toAt: at })])).status).toBe(400);
+      }
+    });
+
+    it("caps an estimated distance too long to store", async () => {
+      const id = await recorded(null);
+      const round = { repair: "straight", fromAt: [0, 0], toAt: [180, 0] };
+      const res = await finish(id, Array.from({ length: 500 }, (_, k) => gapOf(2, 12, { ...round, from: T0 + 1000 + k, to: T0 + 1001 + k })));
+      expect(res.status).toBe(200);
+      expect(apiActivitySchema.parse(await res.json()).estimatedM).toBe(2_147_483_647);
+    });
+
+    it("breaks the GPX track at a gap filled along the trail, so nobody follows a line across country", async () => {
+      const id = await recorded();
+      const segments = async () => ((await (await call(alex, "GET", `/v1/activities/${id}/gpx`)).text()).match(/<trkseg>/g) ?? []).length;
+      await finish(id, [gapOf(2, 12, { repair: "trail" })]);
+      expect(await segments()).toBe(2);
+      await finish(id, [gapOf(2, 12, { repair: "straight" })]);
+      expect(await segments()).toBe(1);
+      await finish(id, [gapOf(2, 12, { repair: "none" })]);
+      expect(await segments()).toBe(2);
+    });
+
     it("repairs 500 gaps on a long trail without holding up other requests", async () => {
       const long = trailFile.trails.toSorted((a, b) => b.lengthM - a.lengthM)[0];
       const id = uuidv7();
