@@ -29,6 +29,7 @@ import { LazyWeather } from "@/components/trail/lazy-weather";
 import { RelatedTrails } from "@/components/trail/related";
 import { Reviews } from "@/components/trail/reviews";
 import { Sights } from "@/components/trail/sights";
+import { StartTrail } from "@/components/trail/start-trail";
 import { SurfaceBreakdown } from "@/components/trail/surface-breakdown";
 import { Tags } from "@/components/trail/tags";
 import { asPhoto, TrailCover } from "@/components/trail-cover";
@@ -205,6 +206,9 @@ export default async function TrailPage({ params }: Params) {
             </div>
           )}
           <div className="actions fact-actions">
+            <StartTrail trail={{ slug: trail.slug, name: trail.name, lines: trail.lines, lengthM: trail.lengthM, start: trail.start, stats: trail.stats && { routeType: trail.stats.routeType } }}>
+              <Icon id="i-play" />{tt("trail.startThis")}
+            </StartTrail>
             <SaveButton slug={trail.slug} name={trail.name} labelled />
             <ShareButton title={trail.name} url={url} label={tt("trail.share")} />
             <a className="btn" href="#getting-there"><Icon id="i-pin" small />{tt("trail.directionsShort")}</a>

@@ -3,7 +3,8 @@
 // hears about it; a reload resumes the open recording with a gap for the time away; and a Web Lock lets only one
 // tab record at a time. Load only from lazy chunks: Dexie stays out of first-load JS.
 import type { Position } from "@trailaroo/core/client";
-import type { FollowTrail } from "@trailaroo/core/navigation";
+import { follow } from "@trailaroo/core/following";
+import { type FollowTrail, offRoute } from "@trailaroo/core/navigation";
 import {
   type Activity,
   type AutoPauseState,
@@ -11,6 +12,7 @@ import {
   type FilterState,
   type Fix,
   filterFix,
+  type Gap,
   isGap,
   type Point,
   presetFor,
@@ -24,6 +26,7 @@ import { forgetAccount, lastAccount, signedInAccount } from "../account";
 import { browserLocation, type LocationError, type LocationSource } from "../location";
 import { outbox } from "../outbox";
 import { isSignedIn, SIGNED_IN_EVENT, sessionEpoch, sessionShared } from "../signed-in";
+import { offRouteAlert } from "./alert-sound";
 import { openRecorderDb, type RecorderDb, type Recording, type Waypoint } from "./db";
 import { setRecordingFlag } from "./recording-flag";
 import { createUploader, type Uploader } from "./upload";
@@ -80,6 +83,13 @@ const isOpen = (r: Recording | undefined): r is Recording => r !== undefined && 
 const endLast = <S extends Span>(spans: S[], to: number): S[] => spans.map((s, i) => (i === spans.length - 1 ? { ...s, to } : s));
 /** Where a gap after the last fix starts: time paused by hand isn't a gap, so count from when recording carried on. */
 const gapFrom = (r: Recording) => Math.max(r.lastFixAt ?? 0, r.pauses.at(-1)?.to ?? 0);
+/** Where a stored fix leaves the hiker on the trail they follow. */
+function onTrail(r: Recording, f: Fix): Pick<Recording, "following" | "offRoute" | "onPurpose"> {
+  if (!r.trail) return {};
+  const { following, offM } = follow(r.following, at(f), f.accuracy, r.trail);
+  const off = offRoute(r.offRoute ?? { off: false, streak: 0 }, offM, f.accuracy);
+  return { following, offRoute: off, onPurpose: r.onPurpose === true && off.off };
+}
 const NOT_HERE = "this tab isn't the one recording";
 
 export function createRecorder({
@@ -89,6 +99,7 @@ export function createRecorder({
   lock = webLock,
   flag = setRecordingFlag,
   session,
+  alert,
 }: {
   db: RecorderDb;
   source: LocationSource;
@@ -97,6 +108,8 @@ export function createRecorder({
   flag?: (on: boolean) => boolean;
   /** The browser's session hint as a hike starts: started signed in, the hike waits for that session's account (upload.ts). */
   session?: () => { signedIn: boolean; epoch: string };
+  /** The sound and buzz for leaving the trail. Here, not on the screen, so it's heard on any page of the app. */
+  alert?: () => void;
 }) {
   let rec: Recording | undefined;
   let pts: Point[] = [];
@@ -274,7 +287,7 @@ export function createRecorder({
     else if (auto.paused) autoPauses = endLast(autoPauses, f.t);
 
     const point: Point = { seq: r.nextSeq, t: f.t, lon: f.lon, lat: f.lat, ele: f.ele, accuracy: f.accuracy, speed: f.speed };
-    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses };
+    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses, ...onTrail(r, f) };
     try {
       next = await db.transaction("rw", db.points, db.recordings, async () => {
         await db.points.add({ ...point, recordingId: r.id });
@@ -302,6 +315,8 @@ export function createRecorder({
     writeFailures = 0;
     publish(autoChanged);
     tell({ type: "point", recording: next, point });
+    // Once each time they leave the trail; `onPurpose` is only ever set after that.
+    if (next.offRouteOn && next.offRoute?.off && !r.offRoute?.off) alert?.();
   }
 
   /** With the lock held: carries on with `open`, read after the lock was taken. Lets the lock go if it can't. */
@@ -535,6 +550,38 @@ export function createRecorder({
       });
     },
 
+    /** "I'm going this way on purpose": quiet until back on the trail. */
+    leaveOnPurpose(): Promise<void> {
+      return serial(async () => {
+        await save({ ...mine(), onPurpose: true });
+        publish();
+      });
+    },
+
+    /** How the gap that starts at `from` is filled. Only that gap changes, so one added meanwhile stays; points never change. */
+    repairGap(id: string, from: number, choice: Pick<Gap, "repair" | "addedM">): Promise<Recording> {
+      const filled = (gaps: Gap[]) => gaps.map((g) => (g.from === from ? { from: g.from, to: g.to, fromAt: g.fromAt, toAt: g.toAt, ...choice } : g));
+      return serial(async () => {
+        if (owns(id) && rec) {
+          const saved = await save({ ...rec, gaps: filled(rec.gaps) });
+          publish();
+          return saved;
+        }
+        const r = await db.transaction("rw", db.recordings, async () => {
+          const cur = await db.recordings.get(id);
+          if (!cur) throw new Error("no such recording");
+          const next = { ...cur, gaps: filled(cur.gaps) };
+          await db.recordings.put(next);
+          return next;
+        });
+        if (rec?.id === id) {
+          rec = r;
+          publish();
+        }
+        return r;
+      });
+    },
+
     pageHidden(): void {
       const t = now();
       void serial(async () => {
@@ -585,7 +632,7 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
   if (!shared) {
     const db = openRecorderDb();
     sharedDb = db;
-    const r = createRecorder({ db, source, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch() }) });
+    const r = createRecorder({ db, source, alert: offRouteAlert, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch() }) });
     shared = r;
     const box = outbox();
     const up = createUploader({ db, outbox: box, account: signedInAccount, lastAccount, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch(), shared: sessionShared() }), save: (id, patch) => r.update(id, patch) });

@@ -1,0 +1,118 @@
+"use client";
+import type { ApiActivityDetail } from "@trailaroo/core/api";
+import { distanceM, formatDistance } from "@trailaroo/core/client";
+import type { FollowTrail } from "@trailaroo/core/navigation";
+import { rt } from "@trailaroo/core/record-i18n";
+import { GAP_MS, type Gap, type GapRepair } from "@trailaroo/core/recording";
+import { useEffect, useId, useMemo, useState } from "react";
+import { Icon } from "@/components/icon";
+import { signedInAccount } from "@/lib/account";
+import { outbox } from "@/lib/outbox";
+import type { Recording } from "@/lib/recorder/db";
+import { loadFollowTrail } from "@/lib/recorder/follow-trail";
+import { durationText, timeText } from "@/lib/recorder/format";
+import { recorder, uploader } from "@/lib/recorder/recorder";
+import { repairAlong } from "@/lib/recorder/track-lines";
+
+export type RepairChoice = { repair: GapRepair; addedM?: number };
+
+/** What each way of filling a gap adds. `trail` is undefined when it can't be followed along the trail. */
+function useRepairs(gap: Gap, trail?: FollowTrail) {
+  const { fromAt, toAt } = gap;
+  return useMemo(() => ({ trail: trail && repairAlong(trail)({ fromAt, toAt })?.addedM, straight: distanceM(fromAt, toAt) }), [fromAt, toAt, trail]);
+}
+
+/** Moved this far while nothing was recorded: worth asking about, however short the time. */
+const ASK_M = 50;
+/** The gap to ask about while recording: the last one, once it has ended, if it matters and nobody has chosen yet. */
+export function gapToAsk(gaps: Gap[]): Gap | undefined {
+  const g = gaps.at(-1);
+  if (!g || g.repair || (g.fromAt[0] === g.toAt[0] && g.fromAt[1] === g.toAt[1])) return undefined;
+  return g.to - g.from >= GAP_MS || distanceM(g.fromAt, g.toAt) >= ASK_M ? g : undefined;
+}
+
+/** Back in the app after time away: "4 min not recorded", and how to fill it (docs/mockups/record.html, "Gap"). */
+export function GapNotice({ gap, trail, onChoose }: { gap: Gap; trail?: FollowTrail; onChoose: (c: RepairChoice) => void }) {
+  const adds = useRepairs(gap, trail);
+  return (
+    <div className="notice loud" data-severity="warning" role="status">
+      <Icon id="i-cloud-off" />
+      <div>
+        <h2>{rt("record.gap.title", { duration: durationText((gap.to - gap.from) / 1000) })}</h2>
+        <p>{rt("record.gap.body", { from: timeText(gap.from), to: timeText(gap.to) })}</p>
+      </div>
+      <div className="actions">
+        {adds.trail !== undefined && (
+          <button type="button" className="btn btn-primary" onClick={() => onChoose({ repair: "trail", addedM: adds.trail })}>{rt("gap.trail", { distance: formatDistance(adds.trail) })}</button>
+        )}
+        <button type="button" className="btn" onClick={() => onChoose({ repair: "straight", addedM: adds.straight })}>{rt("gap.straight", { distance: formatDistance(adds.straight) })}</button>
+        <button type="button" className="btn btn-quiet" onClick={() => onChoose({ repair: "none" })}>{rt("gap.none")}</button>
+      </div>
+      <p className="src">{rt("record.gap.note")}</p>
+    </div>
+  );
+}
+
+/**
+ * A finished hike's gaps and how to change them. On the phone the recording is changed and sent again; a hike only in
+ * the account is changed through the outbox, and shown changed straight away (the server works out the distance itself).
+ */
+export function useGapRepair(source: { kind: "local"; recording: Recording } | { kind: "server"; activity: ApiActivityDetail }) {
+  const stored = source.kind === "local" ? source.recording.gaps : source.activity.gaps;
+  const id = source.kind === "local" ? source.recording.id : source.activity.id;
+  const [changed, setChanged] = useState<Gap[]>();
+  const [failed, setFailed] = useState(false);
+  const gaps = source.kind === "server" && changed ? changed : stored;
+  // The phone's copy carries the trail it followed; the account's names it.
+  const [loaded, setLoaded] = useState<FollowTrail>();
+  const slug = source.kind === "server" && stored.length > 0 ? source.activity.trail?.slug : undefined;
+  useEffect(() => {
+    if (!slug) return;
+    let live = true;
+    void loadFollowTrail(slug).then((t) => live && setLoaded(t));
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+
+  const choose = async (from: number, choice: RepairChoice) => {
+    setFailed(false);
+    try {
+      if (source.kind === "local") {
+        await uploader().edited(await recorder().repairGap(id, from, choice));
+        return;
+      }
+      const owner = await signedInAccount();
+      if (!owner) throw new Error("can't tell whose hike this is");
+      const next = gaps.map((g): Gap => (g.from === from ? { from: g.from, to: g.to, fromAt: g.fromAt, toAt: g.toAt, ...choice } : g));
+      await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: { gaps: next }, owner });
+      setChanged(next);
+    } catch (e) {
+      console.error(e);
+      setFailed(true);
+    }
+  };
+  return { gaps, trail: source.kind === "local" ? source.recording.trail : loaded, choose, failed };
+}
+
+/** The same choice on the hike summary, as chips under each gap (docs/mockups/summary.html). It can be changed at any time. */
+export function GapRepairChips({ gap, n, trail, onChoose }: { gap: Gap; n: number; trail?: FollowTrail; onChoose: (c: RepairChoice) => void }) {
+  const adds = useRepairs(gap, trail);
+  const why = useId();
+  const chosen = gap.repair ?? "none";
+  const chip = (repair: GapRepair, label: string, addedM?: number, disabled = false) => (
+    <button type="button" className="chip" aria-pressed={chosen === repair} disabled={disabled} onClick={() => onChoose({ repair, addedM })}>{label}</button>
+  );
+  const noTrail = trail !== undefined && adds.trail === undefined;
+  return (
+    <>
+      {/* biome-ignore lint/a11y/useSemanticElements: a row of toggle chips, as in the mock-up, not a form's fieldset */}
+      <div className="chips wrap" role="group" aria-label={rt("gap.choose", { n })} aria-describedby={noTrail ? why : undefined}>
+        {trail && (adds.trail === undefined ? chip("trail", rt("gap.trail.off"), undefined, true) : chip("trail", rt("gap.trail", { distance: formatDistance(adds.trail) }), adds.trail))}
+        {chip("straight", rt("gap.straight", { distance: formatDistance(adds.straight) }), adds.straight)}
+        {chip("none", rt("gap.none"))}
+      </div>
+      {noTrail && <p className="meta" id={why}>{rt("gap.noTrail")}</p>}
+    </>
+  );
+}

@@ -2,7 +2,7 @@
 import type { ApiActivityDetail } from "@trailaroo/core/api";
 import { DEFAULT_LOCALE, distanceM, formatClimb, formatDistance, resampleProfile } from "@trailaroo/core/client";
 import { rt } from "@trailaroo/core/record-i18n";
-import { ACTIVITIES, type Activity, type Point, pieces, presetFor, type RecordFamily, type Span, splits } from "@trailaroo/core/recording";
+import { ACTIVITIES, type Activity, estimatedM, type Point, pieces, presetFor, type RecordFamily, type Span, splits } from "@trailaroo/core/recording";
 import { liveQuery } from "dexie";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -20,6 +20,7 @@ import { recorder, recorderDb, uploader } from "@/lib/recorder/recorder";
 import { trackLines } from "@/lib/recorder/track-lines";
 import { piecesLeft } from "@/lib/recorder/upload";
 import { isSignedIn } from "@/lib/signed-in";
+import { GapRepairChips, useGapRepair } from "./gap-repair";
 import { SplitsTable } from "./splits-table";
 
 const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
@@ -44,6 +45,12 @@ function profileOf(points: Point[], breaks: Span[]) {
   if (samples.length < 2 || run === 0) return undefined;
   // Over the whole recorded length, like the axis and the map cursor, even where the last stretch has no heights.
   return { profile: resampleProfile(samples, undefined, run), lengthM: run };
+}
+
+/** "2 gaps", or "2 gaps, 0.4 km estimated" once any is filled. */
+function gapCount(n: number, addedM: number): string {
+  const count = n === 1 ? rt("summary.gaps.count.one") : rt("summary.gaps.count.many", { n });
+  return addedM > 0 ? rt("summary.gaps.estimated", { count, distance: formatDistance(addedM) }) : count;
 }
 
 /**
@@ -78,12 +85,13 @@ function SaveStatus({ s }: { s: UploadState }) {
 /**
  * A finished hike (docs/mockups/summary.html): whether it's saved, its numbers, map, gaps, elevation and splits, its
  * name, type and note to change, the GPX and FIT downloads, and Delete. From the phone's copy or the account's.
- * Gap repair comes later (Task 14).
  */
 export function Summary({ source, uploadState, onRecordAnother }: { source: Source; uploadState: UploadState; /** On the record screen after Finish. */ onRecordAnother?: () => void }) {
   const router = useRouter();
   const hike = useMemo(() => (source.kind === "local" ? localHike(source.recording, source.points) : serverHike(source.activity)), [source]);
-  const { id, stats } = hike;
+  const { id } = hike;
+  const repair = useGapRepair(source);
+  const stats = { ...hike.stats, estimatedM: estimatedM(repair.gaps) };
   const breaks = useMemo(() => [...hike.pauses, ...hike.gaps], [hike]);
   const lines = useMemo(() => trackLines(hike.points, breaks), [hike, breaks]);
   const elevation = useMemo(() => profileOf(hike.points, breaks), [hike, breaks]);
@@ -199,7 +207,7 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
           <section aria-labelledby="map-h">
             <h2 id="map-h" className="visually-hidden">{rt("summary.map")}</h2>
             <div className="map live-map summary-map">
-              <RecordMap points={hike.points} pauses={hike.pauses} gaps={hike.gaps} followMe={false} fit label={rt("summary.map.label")} />
+              <RecordMap trail={repair.trail} points={hike.points} pauses={hike.pauses} gaps={repair.gaps} followMe={false} fit label={rt("summary.map.label")} />
             </div>
           </section>
         )}
@@ -208,21 +216,24 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
           <section aria-labelledby="gaps-h" className="wide">
             <div className="section-head">
               <h2 id="gaps-h">{rt("summary.gaps")}</h2>
-              <span className="meta">{hike.gaps.length === 1 ? rt("summary.gaps.count.one") : rt("summary.gaps.count.many", { n: hike.gaps.length })}</span>
+              <span className="meta">{gapCount(repair.gaps.length, stats.estimatedM)}</span>
             </div>
             <p className="meta">{rt("summary.gaps.body")}</p>
             <ul className="rows">
-              {hike.gaps.map((g, i) => (
+              {repair.gaps.map((g, i) => (
                 <li key={g.from}>
                   <div className="gap-item">
                     <p>
                       <strong>{rt("summary.gap", { n: i + 1 })}</strong>{" "}
                       <span className="meta">{rt("summary.gap.meta", { from: timeText(g.from), to: timeText(g.to), duration: durationText((g.to - g.from) / 1000), distance: formatDistance(distanceM(g.fromAt, g.toAt)) })}</span>
                     </p>
+                    <GapRepairChips gap={g} n={i + 1} trail={repair.trail} onChoose={(c) => void repair.choose(g.from, c)} />
                   </div>
                 </li>
               ))}
             </ul>
+            <p className="meta">{rt("gap.estimated")}</p>
+            {repair.failed && <p className="notice" data-severity="danger" role="alert">{rt("gap.failed")}</p>}
           </section>
         )}
 

@@ -36,18 +36,27 @@ const SMALL_STEP_PX = 40;
 const lonLat = (p?: Point): Position | undefined => (p ? [p.lon, p.lat] : undefined);
 
 /** `fit` frames the whole track when the map opens (a finished hike); `label` names the map for screen readers. */
-type Props = { trail?: FollowTrail; points: Point[]; pauses: Span[]; gaps: Gap[]; here?: Fix; followMe: boolean; onUserMove?: () => void; fit?: boolean; label?: string };
+type Props = { trail?: FollowTrail; points: Point[]; pauses: Span[]; gaps: Gap[]; here?: Fix; followMe: boolean; onUserMove?: () => void; fit?: boolean; label?: string;
+  /** Straight lines back (to the trail, the start or a picked point), and the picked point. */
+  back?: Position[][]; point?: Position;
+  /** Which way the phone points, in degrees from north. */
+  heading?: number;
+  /** Brings both ends into view each time a new one is given. */
+  frame?: [Position, Position];
+  /** While set, tapping the map (or Enter, for its centre) picks a point instead of doing nothing. */
+  onPick?: (at: Position) => void;
+};
 
 /** The recorded track: the costly part, rebuilt at most every 2 s. */
 const trackSources = (p: Props) => ({
   track: lineFC(trackLines(p.points, [...p.pauses, ...p.gaps])),
-  gaps: lineFC(gapLines(p.gaps)),
+  gaps: lineFC(gapLines(p.gaps, p.trail)),
   start: pointFC(p.points[0] && [p.points[0].lon, p.points[0].lat]),
 });
-/** The followed trail and the blue dot: cheap, so they follow every fix. */
+/** The followed trail, the lines back and the blue dot: cheap, so they follow every fix. */
 function hereSources(p: Props) {
   const at: Position | undefined = p.here ? [p.here.lon, p.here.lat] : undefined;
-  return { route: lineFC(p.trail?.lines ?? []), here: pointFC(at), accuracy: circleFC(at, p.here?.accuracy ?? 0) };
+  return { route: lineFC(p.trail?.lines ?? []), here: pointFC(at), accuracy: circleFC(at, p.here?.accuracy ?? 0), back: lineFC(p.back ?? []), point: pointFC(p.point) };
 }
 
 function buildStyle(p: Props): StyleSpecification {
@@ -68,6 +77,8 @@ function buildStyle(p: Props): StyleSpecification {
       // Time that wasn't recorded: a dotted line between the two ends, never a solid one.
       { id: "gaps", type: "line", source: "gaps", layout: { "line-cap": "round" }, paint: { "line-color": cssVar("--warn"), "line-width": 4, "line-dasharray": [0.1, 2.2] } },
       { id: "start", type: "circle", source: "start", paint: { "circle-radius": 8, "circle-color": cssVar("--route"), "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF" } },
+      { id: "back", type: "line", source: "back", layout: { "line-cap": "round" }, paint: { "line-color": ME, "line-width": 4 } },
+      { id: "point", type: "circle", source: "point", paint: { "circle-radius": 7, "circle-color": ME, "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF" } },
       { id: "accuracy", type: "fill", source: "accuracy", paint: { "fill-color": ME, "fill-opacity": 0.18 } },
       { id: "here", type: "circle", source: "here", paint: { "circle-radius": 9, "circle-color": ME, "circle-stroke-width": 3, "circle-stroke-color": "#FFFFFF" } },
       // Labels last, so place names stay readable over the track.
@@ -85,7 +96,7 @@ export default function RecordMap(props: Props) {
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
   const pushedAt = useRef(0);
-  const { points, pauses, gaps, trail, here, followMe } = props;
+  const { points, pauses, gaps, trail, here, followMe, back, point, heading, frame, onPick } = props;
 
   // The map is created once per mount; later props go in through setData.
   useEffect(() => {
@@ -114,6 +125,13 @@ export default function RecordMap(props: Props) {
     map.on("load", () => setReady(true));
     // Dragging or zooming by hand ends "follow me": the screen's Centre on me button turns it back on.
     // Only events with an originalEvent came from the person (wheel, pinch, the zoom buttons); easeTo below has none.
+    map.on("click", (ev) => latest.current.onPick?.([ev.lngLat.lng, ev.lngLat.lat]));
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Enter" || ev.target !== map.getCanvas()) return;
+      const c = map.getCenter();
+      latest.current.onPick?.([c.lng, c.lat]);
+    };
+    node.addEventListener("keydown", onKey);
     map.on("dragstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("zoomstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("error", (ev) => {
@@ -125,6 +143,7 @@ export default function RecordMap(props: Props) {
     window.addEventListener("themechange", onTheme);
     return () => {
       window.removeEventListener("themechange", onTheme);
+      node.removeEventListener("keydown", onKey);
       resize.disconnect();
       map.remove();
       mapRef.current = null;
@@ -159,7 +178,29 @@ export default function RecordMap(props: Props) {
     push("route", d.route);
     push("here", d.here);
     push("accuracy", d.accuracy);
-  }, [trail, here, ready]);
+    push("back", d.back);
+    push("point", d.point);
+  }, [trail, here, back, point, ready]);
+
+  // Which way the phone points: an arrow on the dot, turned with the map. A page element, so a theme change doesn't lose it.
+  const arrow = useRef<maplibregl.Marker>(undefined);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !here || heading === undefined) return;
+    if (!arrow.current) {
+      const node = document.createElement("div");
+      node.className = "heading-arrow";
+      arrow.current = new maplibregl.Marker({ element: node, rotationAlignment: "map" });
+      arrow.current.setLngLat([here.lon, here.lat]).addTo(map);
+      node.setAttribute("aria-hidden", "true"); // the rows say the direction in words
+    }
+    arrow.current.setLngLat([here.lon, here.lat]).setRotation(heading);
+  }, [here, heading, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && ready && frame) map.fitBounds(bbox([frame]), { padding: 60, maxZoom: 17, duration: 0 });
+  }, [frame, ready]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -174,7 +215,7 @@ export default function RecordMap(props: Props) {
 
   return (
     <>
-      <section ref={el} className="map-canvas" aria-label={props.label ?? rt("record.map.label")} tabIndex={-1} />
+      <section ref={el} className="map-canvas" aria-label={props.label ?? rt("record.map.label")} tabIndex={-1} data-picking={onPick ? "" : undefined} />
       {!ready && <p className="map-status" role="status">{rt(offline ? "map.offline" : "map.loading")}</p>}
     </>
   );

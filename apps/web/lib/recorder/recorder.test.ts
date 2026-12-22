@@ -1,3 +1,4 @@
+import { type FollowTrail, repairLine } from "@trailaroo/core/navigation";
 import { type Fix, trackStats } from "@trailaroo/core/recording";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
@@ -43,10 +44,10 @@ const granted = (_: string, fn: () => Promise<void>) => fn().then(() => true);
 const START = { activity: "hiking", batterySaver: false, autoPauseOn: false, offRouteOn: true } as const;
 
 let n = 0;
-function setup(db: RecorderDb = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `rec${n++}` }), o: { lock?: typeof granted; flag?: (on: boolean) => boolean } = {}) {
+function setup(db: RecorderDb = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `rec${n++}` }), o: { lock?: typeof granted; flag?: (on: boolean) => boolean; alert?: () => void } = {}) {
   const clock = { now: 0 };
   const gps = fakeSource();
-  const r = createRecorder({ db, source: gps.source, now: () => clock.now, lock: o.lock ?? granted, flag: o.flag ?? (() => true) });
+  const r = createRecorder({ db, source: gps.source, now: () => clock.now, lock: o.lock ?? granted, flag: o.flag ?? (() => true), alert: o.alert });
   const snaps: LiveSnapshot[] = [];
   r.subscribe((s) => snaps.push(s));
   const last = () => snaps.at(-1) as LiveSnapshot;
@@ -569,5 +570,91 @@ describe("recorder", () => {
     expect(await db.recordings.get(rec.id)).toMatchObject({ state: "finished", endedAt: 9000 });
     expect(last().recording?.state).toBe("finished");
     expect(await r.resume()).toBeUndefined();
+  });
+});
+
+describe("following a trail", () => {
+  // 1 km due east from where fix() starts, about 0.9 m a step; one degree of latitude is about 111,195 m.
+  const line: [number, number][] = [[149.1, -35.3], [149.111, -35.3]];
+  const trail: FollowTrail = { slug: "t", name: "T", lines: [line], lengthM: 998, routeType: "one-way", start: line[0] as [number, number] };
+  const offBy = (m: number) => ({ lat: -35.3 + m / 111_195 });
+  async function following(o: Partial<Parameters<ReturnType<typeof createRecorder>["start"]>[0]> = {}) {
+    const alert = vi.fn();
+    const s = setup(undefined, { alert });
+    const rec = await s.r.start({ ...START, trail, ...o });
+    let i = 0;
+    /** One fix every 10 s (so moving 30 m sideways isn't a glitch), each `m` metres off the trail. */
+    const go = async (...off: number[]) => {
+      for (const m of off) {
+        i++;
+        s.clock.now = i * 10_000;
+        s.gps.emit(fix(i * 10_000, i, offBy(m)));
+      }
+      await s.r.points(rec.id);
+    };
+    const alerts = () => alert.mock.calls.length;
+    return { ...s, rec, go, alerts, now: () => s.last().recording };
+  }
+
+  it("keeps the place on the trail with each point, and carries on from it after a reload", async () => {
+    const a = await following();
+    await a.go(0, 0, 0, 0, 0);
+    expect(a.now()?.following?.atM).toBeCloseTo(4.5, 0);
+    expect((await a.db.recordings.get(a.rec.id))?.following).toEqual(a.now()?.following);
+    const b = setup(a.db);
+    b.clock.now = 60_000;
+    expect((await b.r.resume())?.following).toEqual(a.now()?.following);
+  });
+
+  it("raises one alert for each time off the trail", async () => {
+    const f = await following();
+    await f.go(0, 30);
+    expect(f.now()?.offRoute?.off).toBe(false);
+    await f.go(30, 35, 40, 20);
+    expect(f.now()?.offRoute?.off).toBe(true);
+    expect(f.alerts()).toBe(1);
+    await f.go(5);
+    expect(f.now()?.offRoute?.off).toBe(false);
+    await f.go(30, 30);
+    expect(f.alerts()).toBe(2);
+  });
+
+  it("stays quiet when leaving on purpose, until back on the trail", async () => {
+    const f = await following();
+    await f.go(0, 30, 30);
+    await f.r.leaveOnPurpose();
+    await f.go(60, 40, 60);
+    expect(f.now()).toMatchObject({ onPurpose: true, offRoute: { off: true } });
+    expect(f.alerts()).toBe(1);
+    await f.go(5);
+    expect(f.now()?.onPurpose).toBe(false);
+    await f.go(30, 30);
+    expect(f.alerts()).toBe(2);
+  });
+
+  it("raises no alert when they're turned off, but still knows it's off the trail", async () => {
+    const f = await following({ offRouteOn: false });
+    await f.go(0, 30, 30);
+    expect(f.now()?.offRoute?.off).toBe(true);
+    expect(f.alerts()).toBe(0);
+  });
+
+  it("sets how a gap is filled while recording, without touching gaps added meanwhile", async () => {
+    const f = await following();
+    await f.go(0);
+    f.clock.now = 100_000;
+    f.gps.emit(fix(100_000, 100));
+    f.clock.now = 200_000;
+    f.gps.emit(fix(200_000, 200));
+    await f.r.points(f.rec.id);
+    const [first, second] = f.now()?.gaps ?? [];
+    if (!first) throw new Error("no gap");
+    await f.r.repairGap(f.rec.id, first.from, { repair: "trail", addedM: repairLine(first, "trail", trail)?.addedM });
+    expect(f.now()?.gaps).toEqual([{ ...first, repair: "trail", addedM: expect.closeTo(90, -1) }, second]);
+    expect(f.last().stats?.estimatedM).toBeCloseTo(90, -1);
+    await f.r.repairGap(f.rec.id, first.from, { repair: "none" });
+    expect(f.now()?.gaps[0]?.addedM).toBeUndefined();
+    await f.r.finish();
+    expect((await f.r.repairGap(f.rec.id, first.from, { repair: "straight", addedM: 5 })).gaps[0]).toMatchObject({ repair: "straight", addedM: 5 });
   });
 });

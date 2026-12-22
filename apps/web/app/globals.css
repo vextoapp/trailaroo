@@ -98,6 +98,8 @@ html[data-seen-home] .newhere { display: none; }
 /* Trail page sections (mirror trail.html's page styles) */
 .trail .gh-body > div { min-width: 0; } /* lets the sights row scroll inside the column instead of widening the page */
 .trail .fact-actions { margin-bottom: var(--space-2); }
+.trail .start-trail { min-height: var(--tap-trail); font-size: var(--step-1); }
+@media (max-width: 639px) { .trail .start-trail { flex-basis: 100%; } }
 .share-status { align-self: center; }
 .share-status:empty { position: absolute; } /* out of the row's gaps until it has something to say */
 .trail .prose { max-width: 68ch; display: grid; gap: var(--space-3); }
@@ -209,9 +211,30 @@ html[data-seen-home] .newhere { display: none; }
 .big .label { font-size: var(--step-0); }
 .small { --cols: 4; text-align: center; }
 .small .value { font-size: var(--step-1); }
-.controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
 .controls .btn { min-height: var(--tap-trail); flex-direction: column; gap: 2px; font-size: 0.75rem; padding: var(--space-2) 0; white-space: normal; }
-.controls .pause { grid-column: 1 / -1; flex-direction: row; font-size: var(--step-1); min-height: 64px; }
+.controls .emergency { grid-column: span 2; }
+.controls .pause { grid-column: span 3; flex-direction: row; font-size: var(--step-1); min-height: 64px; }
+.progress { display: grid; gap: var(--space-1); font-size: var(--step--1); }
+.progress .stats { text-align: center; }
+.progress .track-bar { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.progress .track-bar i { display: block; height: 100%; background: var(--accent); }
+.progress .sun-late { color: var(--warn); }
+.progress .icon-s { display: inline; vertical-align: -3px; }
+.ways { display: grid; gap: var(--space-2); }
+.ways:not(:has(*)) { display: none; }
+.ways .row { min-height: var(--tap-trail); }
+.live .notice .btn { min-height: var(--tap-trail); }
+/* Picking a point: a cross marks the centre, which Enter picks. */
+.map-canvas[data-picking]::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); pointer-events: none; background: linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat, linear-gradient(var(--text), var(--text)) center / 100% 2px no-repeat; }
+.map-canvas[data-picking] canvas { cursor: crosshair; }
+/* Which way the phone points: a wedge above the blue dot, turned around the dot's centre. */
+.heading-arrow { width: 56px; height: 56px; pointer-events: none; }
+.heading-arrow::before { content: ""; display: block; margin: 0 auto; width: 22px; height: 16px; background: #2F80ED; clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); }
+.sheet .call { min-height: 64px; font-size: var(--step-1); }
+.sheet .position { display: grid; gap: var(--space-2); }
+.sheet .position h3 { font-size: var(--step-0); }
+.coords { font-size: var(--step-2); font-weight: 750; font-variant-numeric: tabular-nums; }
 .notice.loud { border-left-width: 8px; }
 .notice.loud h2, .notice.loud h3 { font-size: var(--step-1); }
 .paused-note { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; }
@@ -238,6 +261,7 @@ html[data-seen-home] .newhere { display: none; }
 .summary .split-dist p { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; }
 .summary .summary-map { min-height: 280px; aspect-ratio: 4 / 3; }
 .summary .gap-item { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+.summary .gap-item .chips { padding: 0; }
 .summary .privacy { display: flex; align-items: center; gap: var(--space-2); }
 .summary table { border-collapse: collapse; width: 100%; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
 .summary th, .summary td { text-align: left; padding: 6px var(--space-2); border-bottom: 1px solid var(--divider); }
