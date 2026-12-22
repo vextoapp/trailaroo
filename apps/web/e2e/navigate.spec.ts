@@ -112,6 +112,7 @@ test("Start this trail works without signal from a page already open", async ({ 
   await offlineReady(page);
   await context.setOffline(true);
   await page.getByRole("link", { name: "Start this trail" }).click();
+  await expect(page.getByRole("heading", { name: "Record", exact: true })).toBeVisible(); // the trail's page has its name too
   await expect(page.getByText("Hermitage Foreshore")).toBeVisible();
   await page.getByRole("button", { name: "Start recording" }).click();
   await walk(context, page, stretch(line, 0, 60), { speedMps: 3 });
