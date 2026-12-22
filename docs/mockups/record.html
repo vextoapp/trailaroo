@@ -30,7 +30,7 @@
   body[data-sun="late"] .sun-ok, body:not([data-sun="late"]) .sun-late { display: none; }
 
   /* Which way along the trail, how good the position is, and whether the trail to follow could be loaded. */
-  body[data-way="back"] .way:not(.way-back), body[data-way="unsure"] .way:not(.way-unsure), body[data-way="done"] .way:not(.way-done), body[data-way="notyet"] .way:not(.way-notyet), body[data-way="moved"] .way:not(.way-moved), body[data-way="pieces"] .way:not(.way-pieces), body:not([data-way]) .way:not(.way-out), body[data-way="out"] .way:not(.way-out) { display: none; }
+  body[data-way="back"] .way:not(.way-back), body[data-way="unsure"] .way:not(.way-unsure), body[data-way="done"] .way:not(.way-done), body[data-way="notyet"] .way:not(.way-notyet), body[data-way="moved"] .way:not(.way-moved), body[data-way="weak"] .way:not(.way-weak), body[data-way="unmapped"] .way:not(.way-unmapped), body:not([data-way]) .way:not(.way-out), body[data-way="out"] .way:not(.way-out) { display: none; }
   body[data-pos="old"] .pos:not(.pos-old), body[data-pos="none"] .pos:not(.pos-none), body:not([data-pos]) .pos:not(.pos-ok), body[data-pos="ok"] .pos:not(.pos-ok) { display: none; }
   body:not([data-load="failed"]) .load-failed, body:not([data-load="loading"]) .load-loading, body[data-load="failed"] .load-ok, body[data-load="loading"] .load-ok { display: none; }
 
@@ -115,7 +115,8 @@
       <button type="button" data-set="way=done" aria-pressed="false">Finished</button>
       <button type="button" data-set="way=notyet" aria-pressed="false">Not on it yet</button>
       <button type="button" data-set="way=moved" aria-pressed="false">Moved since</button>
-      <button type="button" data-set="way=pieces" aria-pressed="false">Mapped in pieces</button>
+      <button type="button" data-set="way=weak" aria-pressed="false">Weak GPS on it</button>
+      <button type="button" data-set="way=unmapped" aria-pressed="false">Part not mapped</button>
     </div>
     <div class="segmented" role="group" aria-label="Position in the emergency sheet">
       <button type="button" data-set="pos=ok" aria-pressed="true">Position now</button>
@@ -254,7 +255,7 @@
         <div><h2>You were off the trail when you paused</h2><p>Wrong-turn alerts are off until you resume.</p></div>
         <div class="actions"><button type="button" class="btn btn-primary">Route back to trail</button></div>
       </div>
-      <!-- Alerts start once they've been on the trail. Walking to it from the car park, the panel just says how far away it is. -->
+      <!-- Alerts start once they've been on the trail. Walking to it from the car park, the panel just says how far away it is. Weak GPS (up to 50 m) is enough to start them. -->
       <!-- After "on purpose", in place of the banner until back on the trail: "Off the trail on purpose. No alerts until you're back on it." -->
       <div class="notice loud" data-severity="warning" role="status" data-in="gap">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud-off"/></svg>
@@ -318,11 +319,14 @@
         </div>
         <p class="way way-back">You've turned back, so this counts to where you joined the trail.</p>
         <p class="way way-unsure">Working out which way you're going. What's left shows after about 60 m on the trail.</p>
-        <p class="way way-notyet">The trail is 200 m away, to the north-east. Progress shows once you're on it.</p>
+        <p class="way way-notyet">The trail is 200 m away, to the north-east. Progress and wrong-turn alerts start once you're on it.</p>
+        <!-- With alerts off: "... Progress shows once you're on it." On a trail with a part not mapped: "... Wrong-turn alerts start once you're on it.", above the line about that. -->
+        <!-- On the trail, so alerts are on, but no reading good enough to count from yet. -->
+        <p class="way way-weak">Progress shows once GPS is accurate enough to place you on the trail.</p>
         <!-- More than 50 m from the last place on the trail, with GPS too poor to place them on it again, or paused. -->
         <p class="way way-moved">You've moved since GPS last placed you on the trail, so what's left isn't shown.</p>
-        <!-- A break of over 100 m crossed, or the pieces are out of order: for the rest of the recording. -->
-        <p class="way way-pieces">This trail is mapped in pieces with breaks between them, so what's left can't be worked out.</p>
+        <!-- A trail with a break of over 100 m between its pieces: from the start of the recording to its end. -->
+        <p class="way way-unmapped">Part of this trail isn't mapped, so the app can't work out how far is left.</p>
         <p class="way way-done"><strong>You've been all the way round.</strong></p>
         <div class="way way-out way-back">
         <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset.</strong> At this pace you finish 2 h 20 min before it.</p>
@@ -391,7 +395,7 @@
       </div>
     </section>
     <ul class="rows">
-      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-car"/></svg><span class="grow"><strong>Nearest road access</strong><span class="meta way way-out way-back way-unsure way-done">At the trail start, 4.6 km back along the trail</span><!-- Anywhere the way back along the trail isn't known for sure --><span class="meta way way-notyet way-moved way-pieces">At the trail start, 3.1 km in a straight line, bearing 241° (south-west)</span></span></div></li>
+      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-car"/></svg><span class="grow"><strong>Nearest road access</strong><span class="meta way way-out way-back way-unsure way-done">At the trail start, 4.6 km back along the trail</span><!-- Anywhere the way back along the trail isn't known for sure --><span class="meta way way-notyet way-moved way-weak way-unmapped">At the trail start, 3.1 km in a straight line, bearing 241° (south-west)</span></span></div></li>
       <!-- The text says "My position: ... (accurate to 8 m, at 2:26 pm)", or for an old one "My last known position: ... (accurate to 8 m, from 2:14 pm, 12 min ago)". -->
       <li class="pos pos-ok pos-old"><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-share"/></svg><span class="grow"><strong>Send my position by text</strong><span class="meta">Opens your messages app with the coordinates filled in</span></span></button></li>
     </ul>
