@@ -4,7 +4,7 @@ import { distanceM, formatDistance } from "@trailaroo/core/client";
 import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { GAP_MS, type Gap, type GapRepair } from "@trailaroo/core/recording";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import { signedInAccount } from "@/lib/account";
 import { outbox } from "@/lib/outbox";
@@ -63,6 +63,8 @@ export function useGapRepair(source: { kind: "local"; recording: Recording } | {
   const [changed, setChanged] = useState<Gap[]>();
   const [failed, setFailed] = useState(false);
   const gaps = source.kind === "server" && changed ? changed : stored;
+  // The list with every choice so far, so two quick ones don't each start from the same old list and lose the first.
+  const latest = useRef<Gap[]>(undefined);
   // The phone's copy carries the trail it followed; the account's names it.
   const [loaded, setLoaded] = useState<FollowTrail>();
   const slug = source.kind === "server" && stored.length > 0 ? source.activity.trail?.slug : undefined;
@@ -84,8 +86,16 @@ export function useGapRepair(source: { kind: "local"; recording: Recording } | {
       }
       const owner = await signedInAccount();
       if (!owner) throw new Error("can't tell whose hike this is");
-      const next = gaps.map((g): Gap => (g.from === from ? { from: g.from, to: g.to, fromAt: g.fromAt, toAt: g.toAt, ...choice } : g));
-      await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: { gaps: next }, owner });
+      const before = latest.current ?? stored;
+      const next = before.map((g): Gap => (g.from === from ? { from: g.from, to: g.to, fromAt: g.fromAt, toAt: g.toAt, ...choice } : g));
+      latest.current = next;
+      try {
+        await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: { gaps: next }, owner });
+      } catch (e) {
+        // Not saved, so a later choice for another gap mustn't send this one along.
+        latest.current = latest.current.map((g) => (g.from === from ? (before.find((b) => b.from === from) ?? g) : g));
+        throw e;
+      }
       setChanged(next);
     } catch (e) {
       console.error(e);
