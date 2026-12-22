@@ -3,11 +3,89 @@
 import { identifyMember } from "./lighthouse";
 
 const NAME = "ta_signed_in";
+/** Fired on window by markSignedIn, so the recorder's uploader can send what waited for a sign-in. */
+export const SIGNED_IN_EVENT = "ta-signed-in";
 
 export const isSignedIn = (): boolean => typeof document !== "undefined" && document.cookie.split("; ").includes(`${NAME}=1`);
 
+/**
+ * The last account seen while signed in (lib/account.ts), so the logbook can tell whose hikes to show offline and a
+ * hike started offline knows its owner. Kept with the session it was seen in, so it can never stand in for the next person.
+ */
+export const LOGBOOK_ACCOUNT_KEY = "ta-logbook-account";
+
+/**
+ * Changes whenever markSignedIn runs, in this tab or any other (it's in localStorage). The account an answer was
+ * about may not be the one signed in now if this changed while it was on its way, so such answers are dropped.
+ */
+const SESSION_KEY = "ta-session";
+const newEpoch = () => `${Date.now()}-${Math.random()}`;
+// Storage blocked: only this tab's changes are seen. Random, never shared: a marker from another tab never matches.
+let thisTab = newEpoch();
+/** The marker can't be trusted to follow sign-ins: a write failed here, or another tab said one failed there. */
+let unshared = false;
+/** Fired on window when another tab says the marker can't be trusted. */
+const SESSION_EVENT = "ta-session-change";
+/**
+ * Says "unshared" to the other tabs when this tab couldn't write the marker (storage reads but won't write), since
+ * they'd otherwise trust the marker it didn't change. Without BroadcastChannel they aren't told.
+ */
+const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(SESSION_KEY) : undefined;
+(channel as { unref?: () => void } | undefined)?.unref?.(); // Node (tests): don't keep the process alive
+channel?.addEventListener("message", (e) => {
+  if (e.data !== "unshared") return;
+  unshared = true;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(SESSION_EVENT));
+});
+
+export function sessionEpoch(): string {
+  try {
+    return localStorage.getItem(SESSION_KEY) ?? thisTab;
+  } catch {
+    return thisTab;
+  }
+}
+
+/**
+ * Whether sessionEpoch follows every sign-in in every tab. When storage is blocked, or a write of it failed here or
+ * in another tab, it doesn't, so no answer about the account can be tied to the session now (lib/account.ts treats it
+ * as unknown). A later write that works here trusts it again.
+ */
+export function sessionShared(): boolean {
+  try {
+    localStorage.getItem(SESSION_KEY);
+    return !unshared;
+  } catch {
+    return false;
+  }
+}
+
+/** Calls `fn` when the session changes in this tab or another. Returns the unsubscribe. */
+export function onSessionChange(fn: () => void): () => void {
+  const other = (e: StorageEvent) => e.key === SESSION_KEY && fn();
+  window.addEventListener("storage", other);
+  window.addEventListener(SIGNED_IN_EVENT, fn);
+  window.addEventListener(SESSION_EVENT, fn);
+  return () => {
+    window.removeEventListener("storage", other);
+    window.removeEventListener(SIGNED_IN_EVENT, fn);
+    window.removeEventListener(SESSION_EVENT, fn);
+  };
+}
+
 export function markSignedIn(on: boolean): void {
+  thisTab = newEpoch();
+  try {
+    localStorage.setItem(SESSION_KEY, thisTab);
+    localStorage.removeItem(LOGBOOK_ACCOUNT_KEY);
+    unshared = false;
+  } catch {
+    // Not kept: other tabs still see the old marker, so they're told it can't be trusted.
+    unshared = true;
+    channel?.postMessage("unshared");
+  }
   // biome-ignore lint/suspicious/noDocumentCookie: a plain flag cookie; the Cookie Store API isn't in Safari.
   document.cookie = `${NAME}=${on ? "1" : ""}; Path=/; Max-Age=${on ? 60 * 60 * 24 * 60 : 0}; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
   void identifyMember(on);
+  window.dispatchEvent(new Event(SIGNED_IN_EVENT));
 }

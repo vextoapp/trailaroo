@@ -27,6 +27,8 @@ export const envSchema = z
     ANTHROPIC_API_KEY: z.string().optional(),
     /** Hard monthly cap on AI spend, in US dollars. */
     AI_MONTHLY_CAP_USD: z.coerce.number().nonnegative().default(5),
+    /** Our zoom-12 terrain extract (https://tiles.trailaroo.com/<region>/terrain-z12.pmtiles). Unset or empty: a recording's climb uses the phone's GPS heights. */
+    TERRAIN_URL: z.preprocess((v) => v || undefined, z.url().optional()),
     /** Comma-separated emails that get the staff role when they first sign in. */
     STAFF_EMAILS: z.string().default(""),
   })

@@ -11,6 +11,9 @@ import { markSignedIn } from "@/lib/signed-in";
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
 const EditProfileSheet = dynamic(() => import("@/components/you/edit-profile-sheet"), { ssr: false });
 const DeleteAccountSheet = dynamic(() => import("@/components/you/delete-account-sheet"), { ssr: false });
+// The logbook reads the phone's recordings: the recorder, Dexie and the record strings load only with it.
+// Its space is kept while it loads, so the sections below don't jump.
+const Logbook = dynamic(() => import("@/components/you/logbook").then((m) => m.Logbook), { ssr: false, loading: () => <div className="logbook-slot" /> });
 
 type Me = { id: string; name: string; handle: string; image: string | null; trustLevel: number; role: "member" | "steward" | "staff" };
 type State = { kind: "loading" } | { kind: "signed-out" } | { kind: "signed-in"; me: Me } | { kind: "offline" };
@@ -55,6 +58,9 @@ export function YouView() {
   }, [load]);
 
   const signOut = async () => {
+    // Recording uploads still waiting must not go out under the next person to sign in here; the phone keeps them.
+    // Loaded now, so Dexie stays out of this page's first load.
+    await import("@/lib/outbox").then((m) => m.dropRecordingWrites(m.outbox())).catch(() => {});
     await authClient.signOut();
     markSignedIn(false);
     // A fresh page drops everything kept in memory for this member: Lighthouse's identity and the saved-trail cache.
@@ -98,6 +104,12 @@ export function YouView() {
           </div>
         </section>
       )}
+      {/* Hikes recorded on this phone show signed out and offline too. Signing in mounts the signed-in one, which also loads the account's. */}
+      {(state.kind === "offline" || state.kind === "signed-out") && (
+        <div className="section">
+          <Logbook />
+        </div>
+      )}
       {state.kind === "signed-in" && (
         <>
           <div className="profile-head">
@@ -114,6 +126,7 @@ export function YouView() {
             <Link className="btn btn-quiet" href={`/u/${state.me.handle}`} prefetch={false}>{ct("profile.view")}</Link>
           </div>
           <div className="settings section">
+            <Logbook />
             <section aria-labelledby="contrib-h">
               <h2 id="contrib-h">{ct("you.contributions")}</h2>
               <Contributions />

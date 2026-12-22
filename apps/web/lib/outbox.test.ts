@@ -1,6 +1,6 @@
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
-import { backoffMs, createOutbox, MAX_AGE_MS, MAX_SERVER_ERRORS, type OutboxEvent } from "./outbox";
+import { backoffMs, createOutbox, dropRecordingWrites, MAX_AGE_MS, MAX_SERVER_ERRORS, type OutboxEvent } from "./outbox";
 
 type Call = { path: string; key: string | null };
 /** A fake API: answers each request with the next status in `script` (or throws for "offline"), then stays offline. */
@@ -46,6 +46,24 @@ describe("outbox", () => {
     await box.flush(); // back online
     expect((await box.entries()).map((e) => e.key)).toEqual([]);
     expect(api.calls.map((c) => c.key)).toEqual([a, a, a, b]);
+  });
+
+  it("drops waiting recording writes (deletes too) on sign-out, and keeps every other write", async () => {
+    const { box } = make([]);
+    await box.enqueue({ method: "POST", path: "/v1/activities", body: {} });
+    await box.enqueue({ method: "POST", path: "/v1/activities/a/points", body: {} });
+    await box.enqueue({ method: "PATCH", path: "/v1/activities/a", body: { endedAt: 1, name: "" } });
+    await box.enqueue({ method: "DELETE", path: "/v1/activities/b" });
+    await box.enqueue({ method: "POST", path: "/v1/trails/x/reviews", body: {} });
+    await dropRecordingWrites(box);
+    expect((await box.entries()).map((e) => `${e.method} ${e.path}`)).toEqual(["POST /v1/trails/x/reviews"]);
+  });
+
+  it("keeps an edit of a hike that's only in the account (no copy on the phone to send it again)", async () => {
+    const { box } = make([]);
+    await box.enqueue({ method: "PATCH", path: "/v1/activities/c", body: { name: "Renamed", activity: "hiking", note: "" } });
+    await dropRecordingWrites(box);
+    expect((await box.entries()).map((e) => `${e.method} ${e.path}`)).toEqual(["PATCH /v1/activities/c"]);
   });
 
   it("keeps a write and asks for sign-in on 401", async () => {
@@ -96,6 +114,43 @@ describe("outbox", () => {
     const b = await box.enqueue({ method: "POST", path: "/v1/b" });
     await settle(box);
     expect(events).toContainEqual(expect.objectContaining({ type: "sent", key: b }));
+  });
+
+  it("sends a write made for one account only while that account is signed in, and lets the others go meanwhile", async () => {
+    const who = { id: "account-b" as string | undefined };
+    const api = fakeApi([200, 200]);
+    const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch: api.fetch, name: `t${n++}`, autoFlush: false, account: async () => who.id });
+    const edit = await box.enqueue({ method: "PATCH", path: "/v1/activities/a", body: { name: "Mine" }, owner: "account-a" });
+    const other = await box.enqueue({ method: "POST", path: "/v1/x" });
+    await box.flush(); // B is signed in: A's edit waits, and isn't refused for being sent under B
+    expect(api.calls.map((c) => c.key)).toEqual([other]);
+    who.id = undefined; // signed out (or offline): it still waits
+    await box.flush();
+    expect(api.calls).toHaveLength(1);
+    who.id = "account-a";
+    await box.flush();
+    expect(api.calls.map((c) => c.key)).toEqual([other, edit]);
+    expect(await box.entries()).toEqual([]);
+  });
+
+  it("doesn't take a refusal as final when the session changed while the write was on its way", async () => {
+    let epoch = "1";
+    const api = fakeApi([{ status: 404, error: "not_found" }, 200]);
+    const send = api.fetch;
+    const fetch = (async (...a: Parameters<typeof globalThis.fetch>) => {
+      const res = await send(...a);
+      if (api.calls.length === 1) epoch = "2"; // another tab signed in as someone else meanwhile
+      return res;
+    }) as typeof globalThis.fetch;
+    const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch, name: `t${n++}`, autoFlush: false, account: async () => "account-a", epoch: () => epoch });
+    const events: OutboxEvent[] = [];
+    box.subscribe((e) => events.push(e));
+    const key = await box.enqueue({ method: "DELETE", path: "/v1/activities/a", owner: "account-a" });
+    await box.flush();
+    expect(events.filter((e) => e.type === "failed")).toEqual([]);
+    expect((await box.entries()).map((e) => e.state)).toEqual(["queued"]);
+    await box.flush();
+    expect(events).toContainEqual(expect.objectContaining({ type: "sent", key }));
   });
 
   it("backs off 5 s, doubling, up to 5 minutes", () => {

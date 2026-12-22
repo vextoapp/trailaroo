@@ -12,7 +12,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     # Real Postgres + PostGIS, as on Railway; the database package's tests run against it (local runs use PGlite).
     services:
       postgres:

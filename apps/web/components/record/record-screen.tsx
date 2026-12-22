@@ -19,10 +19,13 @@ import { RecordAlerts } from "./alerts";
 import { LiveStats, liveNumbers } from "./live-stats";
 import { PocketScreen, pocketAlert } from "./pocket-screen";
 import { ElsewherePanel, ReadyPanel, type StartOptions } from "./ready-panel";
+import { LocalSummary } from "./summary";
 
 const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
 
 const seenSchema = z.literal(true);
+/** The finished recording whose summary was left: coming back to Record starts afresh (the logbook still has it). */
+let leftSummary: string | undefined;
 
 /** Dev builds only: `/record?gps=replay` walks a track instead of reading GPS. The import is cut from production builds. */
 async function devSource(trail?: FollowTrail): Promise<LocationSource | undefined> {
@@ -60,7 +63,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   const [pocket, setPocket] = useState(false);
   const [follow, setFollow] = useState(true);
   const [note, setNote] = useState<{ text: string; n: number }>();
-  const [dismissed, setDismissed] = useState<string>();
+  const [dismissed, setDismissed] = useState(() => leftSummary);
   const [keepOpenSeen] = useState(() => readStored(KEEP_OPEN_SEEN_KEY, seenSchema) === true);
   const awake = useSyncExternalStore(subscribeAwake, awakeHeld, () => false);
   const [failed, setFailed] = useState<"finish" | "command">();
@@ -82,6 +85,13 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   const latest = useRef<LiveSnapshot>(undefined);
 
   const open = snap?.recording?.state === "finished" ? undefined : snap?.recording;
+  const finishedId = snap?.recording?.state === "finished" ? snap.recording.id : undefined;
+  useEffect(() => {
+    if (!finishedId) return;
+    return () => {
+      leftSummary = finishedId;
+    };
+  }, [finishedId]);
   const active = open !== undefined && !snap?.elsewhere;
   const now = useNow(active);
   // The waypoint message goes after a few seconds; each new one is announced again.
@@ -284,17 +294,10 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       </>
     );
   }
+  // Finished: the summary is part of this screen, so finishing offline still shows it.
+  if (r.state === "finished") return <LocalSummary id={r.id} onRecordAnother={() => setDismissed(r.id)} />;
   const statsAt = snap.statsAt;
   const numbers = liveNumbers(r, snap.stats, statsAt, snap.autoPaused, now);
-  if (r.state === "finished") {
-    return (
-      <div className="ready">
-        <h1 tabIndex={-1}>{rt("record.finished.title")}</h1>
-        <p>{rt("record.finished.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
-        <button type="button" className="btn btn-primary" onClick={() => setDismissed(r.id)}>{rt("record.finished.done")}</button>
-      </div>
-    );
-  }
 
   const paused = r.state === "paused";
   const level = battery ? Math.round(battery.level * 100) : undefined;

@@ -1,4 +1,6 @@
-// How the record screen writes times, paces and speeds. Seconds in, text out (CLAUDE.md > Conventions: format at the edge).
+// How the record screen and the hike summary write times, paces and speeds. Seconds in, text out (CLAUDE.md > Conventions: format at the edge).
+import { DEFAULT_LOCALE } from "@trailaroo/core/client";
+import { rt } from "@trailaroo/core/record-i18n";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -21,3 +23,22 @@ export function paceText(secondsPerKm: number | null): string {
 export function speedText(secondsPerKm: number | null, locale = "en-AU"): string {
   return secondsPerKm === null ? "–" : new Intl.NumberFormat(locale, { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(3600 / secondsPerKm);
 }
+
+/** A recorded time to the minute: "2 h 48 min", "41 min"; seconds under a minute ("40 s"). */
+export function durationText(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return rt("record.duration.sec", { s });
+  const m = Math.round(s / 60);
+  if (m < 60) return rt("record.duration.min", { m });
+  return m % 60 ? rt("record.duration.hm", { h: Math.floor(m / 60), m: m % 60 }) : rt("record.duration.h", { h: m / 60 });
+}
+
+/** "Sun 23 Nov", in this device's time zone (or `timeZone`). */
+export function dayText(ms: number, timeZone?: string): string {
+  const parts = new Intl.DateTimeFormat(DEFAULT_LOCALE, { weekday: "short", day: "numeric", month: "short", timeZone }).formatToParts(ms);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("weekday")} ${part("day")} ${part("month")}`;
+}
+
+/** "10:34 am", in this device's time zone (or `timeZone`). */
+export const timeText = (ms: number, timeZone?: string): string => new Intl.DateTimeFormat(DEFAULT_LOCALE, { hour: "numeric", minute: "2-digit", timeZone }).format(ms);

@@ -61,18 +61,27 @@ describe("rank", () => {
   it("searches 11,000 names with a typo quickly", () => {
     const words = ["mount", "creek", "falls", "lookout", "reserve", "national", "park", "track", "walk", "peak"];
     const items = Array.from({ length: 11_000 }, (_, i) => item(`${words[i % 10]} ${words[(i * 7) % 10]} ${i.toString(36)}`, 149 + (i % 100) / 100));
+    // Timed against a plain pass over the same names on the same machine, not a fixed number of milliseconds: CI
+    // machines differ several-fold in speed and share their CPUs with other packages' tests, which slows whole
+    // stretches of time, not single runs. The two are timed in turns and the fastest of each kept, so both see the
+    // same machine. rank is about 4x the plain pass (laptop, idle or with every core busy).
+    const names = items.map((x) => x.name);
+    const plainPass = () => names.reduce((n, s) => n + normalise(s).length, 0);
     rank("lokout", items, from, 3); // warm up (builds the word cache)
-    // The fastest of 5 runs: other test files and packages share the CI machine's CPUs, so a single run can be
-    // paused for 200 ms or more by work that isn't ours. The fastest run still shows a real slowdown.
+    plainPass();
     let best = Number.POSITIVE_INFINITY;
+    let plain = Number.POSITIVE_INFINITY;
     let out: ReturnType<typeof rank> = [];
-    for (let i = 0; i < 5; i++) {
-      const t0 = performance.now();
+    for (let i = 0; i < 7; i++) {
+      let t0 = performance.now();
+      plainPass();
+      plain = Math.min(plain, performance.now() - t0);
+      t0 = performance.now();
       out = rank("lokout", items, from, 3);
       best = Math.min(best, performance.now() - t0);
     }
-    // About 15 ms on a laptop. The limit leaves room for slow shared CI machines and still catches a 10x slowdown.
-    expect(best).toBeLessThan(150);
+    // 15x leaves room for noise (3.5x what's measured) and still catches rank getting 4x slower or worse.
+    expect(best / plain).toBeLessThan(15);
     expect(out).toHaveLength(3);
   });
 });

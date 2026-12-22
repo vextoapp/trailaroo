@@ -27,7 +27,21 @@ export type Recording = {
   offRouteOn: boolean;
   name?: string;
   note?: string;
-  upload: { created: boolean; sentSeq: number; finishQueued: boolean; saved: boolean }; // used from Task 10
+  /** The account this recording belongs to: the one signed in when it started, else the first to sign in. Only it gets the upload. */
+  owner?: string;
+  /**
+   * Started signed in, but the account couldn't be told then (offline, nothing kept): the session it started in. It
+   * stays on the phone until the API names the account for that same session, and never goes to anyone else.
+   */
+  ownerPending?: string;
+  /**
+   * Sending it to the account (upload.ts). `sentSeq`: every point below it has reached the server. `saved`: the
+   * finish has. `gone`: the server says it was deleted, so nothing more is sent. `edits` counts changes after the finish.
+   * `deleted`: the hiker deleted it here. The row stays as a tombstone (no points) until its owner's session has sent
+   * the account's DELETE, so the delete can't go out under, or be lost to, another account. `refused`: the API said
+   * one of its writes is invalid (400), so nothing more is sent; it stays on the phone.
+   */
+  upload: { created: boolean; sentSeq: number; finishQueued: boolean; saved: boolean; gone?: boolean; deleted?: boolean; edits?: number; refused?: boolean; retry?: number };
 };
 export type StoredPoint = Point & { recordingId: string };
 export type Waypoint = { id: string; recordingId: string; t: number; lon: number; lat: number; name?: string };

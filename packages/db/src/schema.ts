@@ -1,9 +1,7 @@
 import type { Trail, TrailPhoto } from "@trailaroo/core";
-import { bigint, customType, date, index, integer, jsonb, pgTable, real, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, date, index, integer, jsonb, pgTable, real, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { geometry4326 } from "./geometry";
 
-/** PostGIS geometry in EPSG:4326. Written with ST_GeomFromGeoJSON and read with ST_AsGeoJSON, never selected as-is. */
-const geometry4326 = (kind: "MultiLineString" | "Point") =>
-  customType<{ data: string; driverData: string }>({ dataType: () => `geometry(${kind}, 4326)` });
 const multiLineString = geometry4326("MultiLineString");
 const point = geometry4326("Point");
 
@@ -59,6 +57,7 @@ export const trailVersions = pgTable("trail_versions", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+export * from "./activities-schema";
 export * from "./auth-schema";
 export * from "./community-schema";
 export * from "./conditions-schema";

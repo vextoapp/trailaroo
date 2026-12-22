@@ -10,6 +10,8 @@ export const { dynamic, dynamicParams, revalidate, generateStaticParams, GET } =
     { url: "/~offline", revision },
     { url: "/explore", revision },
     { url: "/record", revision },
+    // Every hike opens from this one page (sw.ts maps /activities?id=… to it), so one recorded here opens in flight mode.
+    { url: "/activities", revision },
     { url: "/trails.geojson", revision },
   ],
   // Map fonts and icons load with the map; precache them with the offline maps in M5, not on install.
