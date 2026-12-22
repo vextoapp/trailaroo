@@ -270,7 +270,7 @@ const MOVED = "You've moved since GPS last placed you on the trail, so what's le
 test("leaving the trail with poor GPS never shows the old place on it as where they are", async ({ page, context }) => {
   const { line, end } = await follow(context, page, STRAIGHT_M);
   expect(await roadAccess(page)).toContain("back along the trail");
-  await walk(context, page, [end, aside(line, end, 120)], { speedMps: 1, accuracy: 30 });
+  await walk(context, page, [end, aside(line, end, 120)], { speedMps: 2, accuracy: 30 });
   await expect(banner(page)).toHaveCount(0); // too inaccurate to say they've left it
   await expect(progress(page)).toHaveText(MOVED);
   expect(await roadAccess(page)).toMatch(/in a straight line, bearing \d+°/);
@@ -284,7 +284,7 @@ test("leaving the trail during a pause never shows the old place on it as where 
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(page.getByText("Paused. Until you resume, your track isn't being recorded and wrong-turn alerts are off.")).toBeVisible();
   const far = aside(line, end, 120);
-  await leave(context, page, end, far);
+  await walk(context, page, [end, far], { speedMps: 2 });
   await expect(banner(page)).toHaveCount(0);
   await expect(progress(page)).toHaveText(MOVED);
   expect(await roadAccess(page)).toMatch(/in a straight line, bearing \d+°/);
@@ -349,13 +349,13 @@ test("a trail mapped in pieces stops counting to go once a wide break is crossed
   // Two pieces, 158 m apart, in order.
   const slug = "tenil-beach-walk-13614132";
   const [first, second] = (await trailLines(page, slug)) as [Position[], Position[]];
-  const near = first.slice(-6);
+  const near = first.slice(-3);
   await startGps(context, page, near[0] as Position);
   await page.goto(`/record?trail=${slug}`);
   await page.getByRole("button", { name: "Start recording" }).click();
   await walk(context, page, near, { speedMps: 3 });
   await expect(progress(page).locator(".stat", { hasText: "to go" }).first()).toBeVisible();
-  await walk(context, page, [first.at(-1) as Position, ...second.slice(0, 6)], { speedMps: 3 });
+  await walk(context, page, [first.at(-1) as Position, ...second.slice(0, 3)], { speedMps: 3 });
   const why = "This trail is mapped in pieces with breaks between them, so what's left can't be worked out.";
   await expect(progress(page)).toHaveText(why);
   expect(await roadAccess(page)).toMatch(/in a straight line/);
