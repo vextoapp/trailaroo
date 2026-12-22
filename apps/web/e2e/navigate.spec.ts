@@ -332,7 +332,7 @@ test("walking to the trail is quiet; leaving it after raises one alert", async (
   await page.goto(`/record?trail=${FIXTURE_SLUG}`);
   await page.getByRole("button", { name: "Start recording" }).click();
   await leave(context, page, away, aside(line, start, 190));
-  await expect(progress(page)).toHaveText(/^The trail is 190 m away, to the [a-z-]+\. Progress shows once you're on it\.$/);
+  await expect(progress(page)).toHaveText(/^The trail is 190 m away, to the [a-z-]+\. Progress and wrong-turn alerts start once you're on it\.$/);
   await expect(page.getByText(/You've left the trail/)).toHaveCount(0);
   await expect(banner(page)).toHaveCount(0);
   await walk(context, page, [aside(line, start, 190), start], { speedMps: 2 });
@@ -345,20 +345,41 @@ test("walking to the trail is quiet; leaving it after raises one alert", async (
   expect(await buzzes()).toBe("1");
 });
 
-test("a trail mapped in pieces stops counting to go once a wide break is crossed", async ({ page, context }) => {
-  // Two pieces, 158 m apart, in order.
+test("weak GPS on the trail is enough for the alert when they leave it", async ({ page, context }) => {
+  const line = await trailLine(page);
+  const [lon, lat] = line[0] as Position;
+  await startGps(context, page, [lon, lat]);
+  await context.setGeolocation({ longitude: lon, latitude: lat, accuracy: 25 });
+  await page.goto(`/record?trail=${FIXTURE_SLUG}`);
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  const end = await walk(context, page, stretch(line, 0, STRAIGHT_M), { speedMps: 3, accuracy: 25 });
+  await expect(progress(page)).toHaveText("Progress shows once GPS is accurate enough to place you on the trail.");
+  await walk(context, page, [aside(line, end, 26), aside(line, end, 60)], { speedMps: 2, accuracy: 8 });
+  await expect(banner(page)).toBeVisible();
+});
+
+test("a trail with a part not mapped never says how far is left, and the rest still works", async ({ page, context }) => {
+  // Two pieces, 158 m apart.
   const slug = "tenil-beach-walk-13614132";
   const [first, second] = (await trailLines(page, slug)) as [Position[], Position[]];
-  const near = first.slice(-3);
-  await startGps(context, page, near[0] as Position);
+  const start = first.at(-3) as Position;
+  await startGps(context, page, start);
   await page.goto(`/record?trail=${slug}`);
   await page.getByRole("button", { name: "Start recording" }).click();
-  await walk(context, page, near, { speedMps: 3 });
-  await expect(progress(page).locator(".stat", { hasText: "to go" }).first()).toBeVisible();
-  await walk(context, page, [first.at(-1) as Position, ...second.slice(0, 3)], { speedMps: 3 });
-  const why = "This trail is mapped in pieces with breaks between them, so what's left can't be worked out.";
+  const why = "Part of this trail isn't mapped, so the app can't work out how far is left.";
+  await expect(progress(page)).toHaveText(why);
+  await walk(context, page, first.slice(-3), { speedMps: 3 });
   await expect(progress(page)).toHaveText(why);
   expect(await roadAccess(page)).toMatch(/in a straight line/);
+  // Off the mapped trail the alert still comes, with the ways back. (Its break winds within 30 m of the pieces, so not there.)
+  const [a, b] = first.slice(-2) as [Position, Position];
+  const off = aside(first, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 60);
+  await walk(context, page, [b, off], { speedMps: 3 });
+  await expect(banner(page)).toBeVisible();
+  await expect(page.locator(".back").getByRole("button", { name: /Back to start/ })).toBeVisible();
+  await walk(context, page, [off, ...second.slice(0, 3)], { speedMps: 3 });
+  await expect(banner(page)).toHaveCount(0);
   await page.reload();
   await expect(progress(page)).toHaveText(why);
 });

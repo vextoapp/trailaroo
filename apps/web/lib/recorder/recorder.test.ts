@@ -584,16 +584,17 @@ describe("following a trail", () => {
     const rec = await s.r.start({ ...START, trail, ...o });
     let i = 0;
     /** One fix every 10 s (so moving 30 m sideways isn't a glitch), each `m` metres off the trail. */
-    const go = async (...off: number[]) => {
+    const go = async (...off: number[]) => goAt(5, ...off);
+    const goAt = async (accuracy: number, ...off: number[]) => {
       for (const m of off) {
         i++;
         s.clock.now = i * 10_000;
-        s.gps.emit(fix(i * 10_000, i, offBy(m)));
+        s.gps.emit(fix(i * 10_000, i, { ...offBy(m), accuracy }));
       }
       await s.r.points(rec.id);
     };
     const alerts = () => alert.mock.calls.length;
-    return { ...s, rec, go, alerts, now: () => s.last().recording };
+    return { ...s, rec, go, goAt, alerts, now: () => s.last().recording };
   }
 
   it("keeps the place on the trail with each point, and carries on from it after a reload", async () => {
@@ -631,19 +632,41 @@ describe("following a trail", () => {
     expect(f.alerts()).toBe(1);
   });
 
-  it("keeps knowing the trail's break was crossed after a reload", async () => {
-    // The second piece starts 150 m on from the first one's end.
-    const pieces: [number, number][][] = [[[149.1, -35.3], [149.10005, -35.3]], [[149.1017, -35.3], [149.111, -35.3]]];
-    const a = await following({ trail: { ...trail, lines: pieces } });
-    await a.go(0, 0);
-    expect(a.now()?.following?.broken).toBe(false);
-    a.clock.now = 200_000;
-    a.gps.emit(fix(200_000, 175));
-    await a.r.points(a.rec.id);
-    expect(a.now()?.following?.broken).toBe(true);
-    const b = setup(a.db);
-    b.clock.now = 210_000;
-    expect((await b.r.resume())?.following?.broken).toBe(true);
+  it("arms on the trail with weak GPS, then alerts once when they leave it", async () => {
+    const f = await following();
+    await f.goAt(25, 0, 0, 0);
+    expect(f.now()).toMatchObject({ armed: true });
+    expect(f.now()?.following).toBeUndefined();
+    // Weak fixes away from the trail still raise nothing.
+    await f.goAt(25, 40, 60);
+    expect(f.alerts()).toBe(0);
+    await f.goAt(8, 80, 110, 140, 170, 200);
+    expect(f.alerts()).toBe(1);
+  });
+
+  it("stays armed after a reload", async () => {
+    const a = await following();
+    await a.goAt(50, 0, 0, 0, 0, 0); // a poor first fix is only kept after waiting 20 s for a better one
+    expect(a.now()).toMatchObject({ armed: true });
+    const alert = vi.fn();
+    const b = setup(a.db, { alert });
+    b.clock.now = 60_000;
+    await b.r.resume();
+    for (const [i, m] of [30, 60, 90].entries()) {
+      b.clock.now = 70_000 + i * 10_000;
+      b.gps.emit(fix(b.clock.now, i + 7, { ...offBy(m), accuracy: 8 }));
+    }
+    await b.r.points(a.rec.id);
+    expect(alert).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't arm on a fix too inaccurate to count", async () => {
+    const f = await following();
+    await f.goAt(51, 0, 0, 0, 0, 0, 0);
+    expect(f.now()?.nextSeq).toBeGreaterThan(0); // recorded, all the same
+    await f.go(40, 60, 80);
+    expect(f.now()?.armed).toBeUndefined();
+    expect(f.alerts()).toBe(0);
   });
 
   it("lets the sound go when the recording is finished or discarded", async () => {

@@ -4,11 +4,12 @@
 // tab record at a time. Load only from lazy chunks: Dexie stays out of first-load JS.
 import type { Position } from "@trailaroo/core/client";
 import { follow } from "@trailaroo/core/following";
-import { type FollowTrail, offRoute } from "@trailaroo/core/navigation";
+import { type FollowTrail, OFF_ROUTE, offRoute } from "@trailaroo/core/navigation";
 import {
   type Activity,
   type AutoPauseState,
   autoPause,
+  countsForDistance,
   type FilterState,
   type Fix,
   filterFix,
@@ -84,13 +85,15 @@ const endLast = <S extends Span>(spans: S[], to: number): S[] => spans.map((s, i
 /** Where a gap after the last fix starts: time paused by hand isn't a gap, so count from when recording carried on. */
 const gapFrom = (r: Recording) => Math.max(r.lastFixAt ?? 0, r.pauses.at(-1)?.to ?? 0);
 /** Where a stored fix leaves the hiker on the trail they follow. */
-function onTrail(r: Recording, f: Fix): Pick<Recording, "following" | "offRoute" | "onPurpose"> {
+function onTrail(r: Recording, f: Fix): Pick<Recording, "armed" | "following" | "offRoute" | "onPurpose"> {
   if (!r.trail) return {};
   const { following, offM } = follow(r.following, at(f), f.accuracy, r.trail);
-  // Until they've been on the trail they can't have left it: they're walking to it.
-  if (!following) return {};
+  // Until they've been on the trail they can't have left it: they're walking to it. Weak GPS (trees, a gully) is enough to
+  // say they've been on it, though not to follow their progress or to say they've left.
+  const armed = r.armed === true || (offM <= OFF_ROUTE.triggerM && countsForDistance(f.accuracy));
+  if (!armed) return {};
   const off = offRoute(r.offRoute ?? { off: false, streak: 0 }, offM, f.accuracy);
-  return { following, offRoute: off, onPurpose: r.onPurpose === true && off.off };
+  return { armed, following, offRoute: off, onPurpose: r.onPurpose === true && off.off };
 }
 const NOT_HERE = "this tab isn't the one recording";
 

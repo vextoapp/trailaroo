@@ -1,7 +1,7 @@
 "use client";
 import { formatDistance, distanceM as metresBetween, type Position } from "@trailaroo/core/client";
 import { onTrailAt, progressOf } from "@trailaroo/core/following";
-import { bearingDeg, type FollowTrail, nearestOnTrail, sunset, timeToGoS } from "@trailaroo/core/navigation";
+import { bearingDeg, type FollowTrail, nearestOnTrail, partlyMapped, sunset, timeToGoS } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { unrecordedS } from "@trailaroo/core/recording";
 import type { CSSProperties } from "react";
@@ -48,18 +48,21 @@ type Props = { rec: Recording; trail: FollowTrail; movingS: number; distanceM: n
 /**
  * How far along the followed trail (docs/mockups/record.html): done, to go, time to go and sunset, as text. Someone
  * who has turned back sees the way back instead, and until it's clear which way they're going it says so rather than guess.
- * The same when the place on the trail is old, or a break in the mapped trail hides what's left.
+ * The same when the place on the trail is old, or part of the trail isn't mapped.
  */
 export function FollowPanel({ rec, trail, movingS, distanceM, now, at }: Props) {
   const p = rec.following && progressOf(rec.following, trail);
+  const unmapped = partlyMapped(trail);
+  /** Not on the trail yet: how far away it is, and what starts there. */
+  const away = (from: Position) => {
+    const to = nearestOnTrail(from, trail);
+    const starts = unmapped ? (rec.offRouteOn ? "record.progress.away.alerts" : undefined) : rec.offRouteOn ? "record.progress.away.both" : "record.progress.away.progress";
+    return <p>{rt("record.progress.away", { distance: formatDistance(metresBetween(from, to)), compass: compassText(bearingDeg(from, to)) })}{starts && ` ${rt(starts)}`}</p>;
+  };
   const body = () => {
-    if (!p) {
-      if (!at) return <p>{rt("record.progress.notYet")}</p>;
-      const to = nearestOnTrail(at, trail);
-      return <p>{rt("record.progress.away", { distance: formatDistance(metresBetween(at, to)), compass: compassText(bearingDeg(at, to)) })}</p>;
-    }
+    if (unmapped) return <>{!rec.armed && at && away(at)}<p>{rt("record.progress.unmapped")}</p></>;
+    if (!p) return rec.armed ? <p>{rt("record.progress.weak")}</p> : at ? away(at) : <p>{rt("record.progress.notYet")}</p>;
     if (p.finished) return <p><strong>{rt("record.progress.finished")}</strong></p>;
-    if (p.broken) return <p>{rt("record.progress.broken")}</p>;
     if (!onTrailAt(rec.following, at)) return <p>{rt("record.progress.moved")}</p>;
     if (p.toGoM === null || p.returnM === null) return <p>{rt("record.progress.unclear")}</p>;
     // The pace is over everything walked, not the place on the trail: that's the same only when they started at its start.

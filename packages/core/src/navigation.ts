@@ -29,7 +29,15 @@ const REPAIR_WITHIN_M = 50;
  * it gets the same slack as the gap's two ends together (50 m each): enough for a road or car park, but not for pieces
  * that are stored in an odd order or kilometres apart.
  */
-export const MAX_BREAK_M = 2 * REPAIR_WITHIN_M;
+const MAX_BREAK_M = 2 * REPAIR_WITHIN_M;
+/**
+ * Whether part of the trail isn't mapped: a break of more than MAX_BREAK_M between one piece and the next. Nobody can say
+ * how long the missing part is, so there's no telling how far is left. (A loop's end and start aren't pieces to join.)
+ */
+export function partlyMapped(trail: FollowTrail): boolean {
+  const drawn = trail.lines.filter((l) => l.length > 1);
+  return drawn.some((l, i) => i > 0 && distanceM(drawn[i - 1]?.at(-1) as Position, l[0] as Position) > MAX_BREAK_M);
+}
 /**
  * Where the trail comes this close to itself, a repair can step from one part to the other. When routes are compared
  * a step counts this much extra, so a route between overlapping legs stays on one unless changing really is shorter.

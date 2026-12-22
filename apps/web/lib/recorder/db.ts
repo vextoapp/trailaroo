@@ -26,6 +26,8 @@ export type Recording = {
   batterySaver: boolean;
   autoPauseOn: boolean;
   offRouteOn: boolean;
+  /** They've been on `trail`, by any fix good enough to count for distance: from then on, leaving it raises the alert. */
+  armed?: boolean;
   /** Following `trail`: the place on it and the way being walked, and whether they're off it. Kept so a reload carries on. */
   following?: Following;
   offRoute?: OffRoute;

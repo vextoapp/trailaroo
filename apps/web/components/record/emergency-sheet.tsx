@@ -22,8 +22,8 @@ function roadText(rec: Recording, here: LastPosition | undefined): string | unde
   if (!rec.trail) return undefined;
   if (!here) return rt("record.emergency.road.unknown");
   const from: Position = [here.lon, here.lat];
-  const alongM = onTrailAt(rec.following, from) && !rec.offRoute?.off ? progressOf(rec.following, rec.trail).startM : null;
-  if (alongM !== null) return rt("record.emergency.road.along", { distance: formatDistance(alongM) });
+  const alongM = onTrailAt(rec.following, from) && !rec.offRoute?.off ? progressOf(rec.following, rec.trail)?.startM : undefined;
+  if (alongM !== undefined) return rt("record.emergency.road.along", { distance: formatDistance(alongM) });
   const bearing = bearingDeg(from, rec.trail.start);
   return rt("record.emergency.road.straight", { distance: formatDistance(distanceM(from, rec.trail.start)), bearing: degreesText(bearing), compass: compassText(bearing) });
 }

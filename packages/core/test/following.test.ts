@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import trailFile from "../data/trails.json";
 import { type Following, follow, onTrailAt, progressOf, TURN_M } from "../src/following";
 import { distanceM, lineLengthM, multiLineLengthM, type Position } from "../src/geo";
-import type { FollowTrail } from "../src/navigation";
+import { type FollowTrail, followTrailOf, partlyMapped } from "../src/navigation";
 
 const M_PER_DEG = (Math.PI / 180) * 6_371_008.8;
 const at = (east: number, north: number): Position => [149 + east / (M_PER_DEG * Math.cos((35 * Math.PI) / 180)), -35 + north / M_PER_DEG];
@@ -211,7 +211,7 @@ it("carries on from the state kept with the recording", () => {
   const before = last(walk(loop, path([0, 0], [1000, 0]))).s;
   const kept = JSON.parse(JSON.stringify(before)) as Following;
   const r = follow(kept, at(1000, 60), 5, loop).following as Following;
-  expect(progressOf(r, loop).toGoM).toBeCloseTo(4000 - 1060, -1);
+  expect(progressOf(r, loop)?.toGoM).toBeCloseTo(4000 - 1060, -1);
 });
 
 it("leaves the trail as it was", () => {
@@ -221,96 +221,47 @@ it("leaves the trail as it was", () => {
   expect(multiLineLengthM(lollipop.lines)).toBeCloseTo(4400, 0);
 });
 
-/** A trail mapped as several pieces. */
-const piecesOf = (routeType: FollowTrail["routeType"], ...lines: [number, number][][]): FollowTrail => {
-  const mapped = lines.map((l) => l.map(([e, n]) => at(e, n)));
-  return { slug: "t", name: "T", lines: mapped, lengthM: multiLineLengthM(mapped), routeType, start: mapped[0]?.[0] as Position };
-};
-
-describe("following a trail mapped in pieces", () => {
-  const inOrder = piecesOf("one-way", [[0, 0], [0, 1000]], [[0, 1500], [0, 2500]]);
-  it("counts to go until a break of more than 100 m is crossed, then stops for good", () => {
-    const before = walk(inOrder, path([0, 0], [0, 1000]));
-    expect(last(before).toGoM).toBeCloseTo(1000, 0);
-    expect(last(before).broken).toBe(false);
-    const after = walk(inOrder, [...path([0, 0], [0, 1000]), ...path([0, 1500], [0, 2500], [0, 1500]), ...path([0, 1000], [0, 500])]).slice(before.length);
-    for (const r of after) expect(r).toMatchObject({ broken: true, toGoM: null, returnM: null, doneM: null, towards: "end", finished: false });
-  });
-  it("carries on over a break of up to 100 m", () => {
-    const r = last(walk(piecesOf("one-way", [[0, 0], [0, 1000]], [[0, 1090], [0, 2000]]), [...path([0, 0], [0, 1000]), ...path([0, 1090], [0, 1500])]));
-    expect(r.broken).toBe(false);
-    expect(r.toGoM).toBeCloseTo(500, 0);
-  });
-  it("stops from the first fix when the pieces are stored out of order", () => {
-    // On the ground: 0 to 1000, then 1010 to 2000, then 2010 to 3000.
-    const mixed = piecesOf("one-way", [[0, 0], [0, 1000]], [[0, 2010], [0, 3000]], [[0, 1010], [0, 2000]]);
-    expect(walk(mixed, path([0, 0], [0, 500]))[0]).toMatchObject({ broken: true, toGoM: null });
-    const turned = piecesOf("one-way", [[0, 0], [0, 1000]], [[0, 2500], [0, 1200]]);
-    expect(walk(turned, path([0, 0], [0, 500]))[0]).toMatchObject({ broken: true, toGoM: null });
-  });
-  it("knows how far back the start is only when no break lies between", () => {
-    expect(last(walk(inOrder, path([0, 0], [0, 400]))).startM).toBeCloseTo(400, 0);
-    const second = last(walk(inOrder, path([0, 2500], [0, 1700])));
-    expect(second.toGoM).toBeCloseTo(1200, 0);
-    expect(second.startM).toBeNull();
-    expect(last(walk(inOrder, [...path([0, 0], [0, 1000]), ...path([0, 1500], [0, 1600])])).startM).toBeNull();
-    expect(last(walk(piecesOf("loop", [[0, 0], [0, 1000]], [[500, 1000], [500, 0], [10, 0]]), path([0, 0], [0, 400]))).startM).toBeNull();
-  });
-});
-
-const joinM = (a: Position[], b: Position[]) => distanceM(last(a), b[0] as Position);
-const breakM = (lines: Position[][]) => lines.slice(1).reduce((sum, l, i) => sum + joinM(lines[i] as Position[], l), 0);
-/** The pieces in the order and direction they lie on the ground: from each end in turn, always on to the nearest one left. */
-function asOnTheGround(lines: Position[][], start: Position): Position[][] {
-  let best = lines;
-  for (const { l: from, first } of lines.flatMap((l) => [{ l, first: l }, { l, first: l.toReversed() }])) {
-    const out = [first];
-    let left = lines.filter((l) => l !== from);
-    while (left.length) {
-      const next = left.flatMap((l) => [{ l, way: l }, { l, way: l.toReversed() }]).reduce((a, b) => (joinM(last(out), b.way) < joinM(last(out), a.way) ? b : a));
-      out.push(next.way);
-      left = left.filter((l) => l !== next.l);
-    }
-    if (breakM(out) < breakM(best) - 1) best = out;
-  }
-  return distanceM(last(last(best)), start) < distanceM(best[0]?.[0] as Position, start) ? best.map((l) => l.toReversed()).reverse() : best;
-}
-
-describe("the region's trails with a break of more than 100 m", () => {
-  const pieced = (trailFile.trails as unknown as (Omit<FollowTrail, "routeType"> & { stats?: { routeType: FollowTrail["routeType"] } })[])
-    .map((t): FollowTrail => ({ ...t, routeType: t.stats?.routeType ?? "one-way" }))
-    .filter((t) => t.lines.some((l, i) => i > 0 && joinM(t.lines[i - 1] as Position[], l) > 100));
-  /** A fix about every 10 m along the pieces, with how far there really is to go on foot (breaks not counted, as on the panel). */
-  const walked = (t: FollowTrail, lines: Position[][]) => {
-    const totalM = multiLineLengthM(lines);
-    let doneM = 0;
-    let s: Following | undefined;
-    return lines.flatMap((l) => l.flatMap((b, i) => {
-      const a = l[i - 1] ?? b, segM = distanceM(a, b), steps = Math.max(1, Math.ceil(segM / 10));
-      return Array.from({ length: i ? steps : 1 }, (_, k) => {
-        const f = i ? (k + 1) / steps : 0;
-        s = follow(s, [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], 5, t).following;
-        const r = progressOf(s as Following, t);
-        const truthM = ((totalM - doneM - segM * f) * t.lengthM) / totalM;
-        if (i && k === steps - 1) doneM += segM;
-        return { ...r, wrong: r.toGoM !== null && (r.towards === "start" || Math.abs(r.toGoM - truthM) > 500) };
-      });
-    }));
+describe("a trail with a part not mapped", () => {
+  /** A trail mapped as several pieces. */
+  const piecesOf = (routeType: FollowTrail["routeType"], ...lines: [number, number][][]): FollowTrail => {
+    const mapped = lines.map((l) => l.map(([e, n]) => at(e, n)));
+    return { slug: "t", name: "T", lines: mapped, lengthM: multiLineLengthM(mapped), routeType, start: mapped[0]?.[0] as Position };
   };
-  it("walked from either end, never says they turned back because of a break, and never counts wrong for long", () => {
-    expect(pieced.length).toBeGreaterThan(50);
-    const bad: string[] = [];
-    for (const t of pieced) {
-      const ground = asOnTheGround(t.lines, t.start);
-      for (const [way, lines] of [["out", ground], ["back", ground.map((l) => l.toReversed()).reverse()]] as const) {
-        const all = walked(t, lines);
-        const wrong = all.filter((r) => r.wrong).length / all.length;
-        // Not quite never: on Armidale's track the shortest order takes one 60 m piece backwards, which really is turning back.
-        const back = all.filter((r) => r.towards === "start").length / all.length;
-        if (wrong > 0.05 || back > 0.005) bad.push(`${t.slug} ${way}: wrong ${Math.round(100 * wrong)}%, turned back ${Math.round(100 * back)}%`);
+  it("has no progress, from the first fix on", () => {
+    const trail = piecesOf("one-way", [[0, 0], [0, 1000]], [[0, 1101], [0, 2000]]);
+    expect(partlyMapped(trail)).toBe(true);
+    const { following } = follow(undefined, at(0, 0), 5, trail);
+    expect(following).toBeDefined();
+    expect(progressOf(following as Following, trail)).toBeNull();
+  });
+  it("counts as before over a break of up to 100 m", () => {
+    const trail = piecesOf("one-way", [[0, 0], [0, 1000]], [[0, 1090], [0, 2000]]);
+    expect(partlyMapped(trail)).toBe(false);
+    expect(last(walk(trail, [...path([0, 0], [0, 1000]), ...path([0, 1090], [0, 1500])])).toGoM).toBeCloseTo(500, 0);
+  });
+  it("doesn't count the way from a loop's end to its start as a break", () => {
+    expect(partlyMapped(piecesOf("loop", [[0, 0], [0, 1000]], [[0, 1050], [1000, 1000], [290, 0]]))).toBe(false);
+  });
+
+  it("across the region: no progress anywhere on those trails, and progress on every other", () => {
+    const all = trailFile.trails.map((t) => followTrailOf(t as unknown as Parameters<typeof followTrailOf>[0]));
+    const wide = (t: FollowTrail) => t.lines.some((l, i) => i > 0 && distanceM(last(t.lines[i - 1] as Position[]), l[0] as Position) > 100);
+    const wrong: string[] = [];
+    for (const t of all) {
+      let s: Following | undefined;
+      let shown = 0, fixes = 0;
+      for (const l of t.lines) for (const [i, b] of l.entries()) {
+        const a = l[i - 1] ?? b, steps = Math.max(1, Math.ceil(distanceM(a, b) / 20));
+        for (let k = 1; k <= steps; k++) {
+          s = follow(s, [a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps], 5, t).following;
+          fixes++;
+          if (s && progressOf(s, t)?.toGoM != null) shown++;
+        }
       }
+      if (wide(t) ? shown > 0 : shown < fixes / 2) wrong.push(`${t.slug}: ${shown} of ${fixes}`);
     }
-    expect(bad).toEqual([]);
+    expect(wrong).toEqual([]);
+    expect(all.filter(partlyMapped)).toHaveLength(65);
   }, 60_000);
 });
 
