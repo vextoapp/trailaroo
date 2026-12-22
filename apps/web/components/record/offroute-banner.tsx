@@ -8,9 +8,10 @@ import type { Way } from "./route-back";
 
 /**
  * "You're 40 m off the trail" (docs/mockups/record.html). Always mounted while following: its one live region says once
- * that they've left the trail, and once that they're back, not every time the distance changes. It never takes focus.
+ * that they've left the trail, and once that they're back, not every time the distance changes. It never takes focus. While paused nobody checks the trail, so
+ * it gives no distance.
  */
-export function OffRouteBanner({ way, quiet, heading, onRouteBack, onPurpose }: { /** The way back to the trail; undefined while on it. */ way?: Way; /** Off it on purpose. */ quiet: boolean; heading?: number; onRouteBack: () => void; onPurpose: () => void }) {
+export function OffRouteBanner({ way, quiet, paused, heading, onRouteBack, onPurpose }: { /** The way back to the trail; undefined while on it. */ way?: Way; /** Off it on purpose. */ quiet: boolean; paused: boolean; heading?: number; onRouteBack: () => void; onPurpose: () => void }) {
   const [said, setSaid] = useState("");
   const off = way !== undefined;
   const was = useRef(false);
@@ -30,12 +31,12 @@ export function OffRouteBanner({ way, quiet, heading, onRouteBack, onPurpose }: 
         <div className="notice loud" data-severity="danger">
           <Icon id="i-alert" />
           <div>
-            <h2>{rt("record.offRoute", words)}</h2>
-            <p>{heading === undefined ? rt("record.offRoute.bodyCompass", words) : rt("record.offRoute.body", { ...words, where: whereText(way.bearing, heading) })}</p>
+            <h2>{paused ? rt("record.offRoute.paused") : rt("record.offRoute", words)}</h2>
+            <p>{paused ? rt("record.offRoute.pausedBody") : heading === undefined ? rt("record.offRoute.bodyCompass", words) : rt("record.offRoute.body", { ...words, where: whereText(way.bearing, heading) })}</p>
           </div>
           <div className="actions">
             <button type="button" className="btn btn-primary" onClick={onRouteBack}>{rt("record.offRoute.routeBack")}</button>
-            <button type="button" className="btn" onClick={onPurpose}>{rt("record.offRoute.onPurpose")}</button>
+            {!paused && <button type="button" className="btn" onClick={onPurpose}>{rt("record.offRoute.onPurpose")}</button>}
           </div>
         </div>
       )}

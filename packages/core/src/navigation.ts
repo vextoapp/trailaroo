@@ -29,7 +29,7 @@ const REPAIR_WITHIN_M = 50;
  * it gets the same slack as the gap's two ends together (50 m each): enough for a road or car park, but not for pieces
  * that are stored in an odd order or kilometres apart.
  */
-const MAX_BREAK_M = 2 * REPAIR_WITHIN_M;
+export const MAX_BREAK_M = 2 * REPAIR_WITHIN_M;
 /**
  * Where the trail comes this close to itself, a repair can step from one part to the other. When routes are compared
  * a step counts this much extra, so a route between overlapping legs stays on one unless changing really is shorter.

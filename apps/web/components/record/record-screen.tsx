@@ -24,7 +24,7 @@ import { FollowPanel, toGoText } from "./follow-panel";
 import { GapNotice, gapToAsk } from "./gap-repair";
 import { LiveStats, liveNumbers } from "./live-stats";
 import { OffRouteBanner } from "./offroute-banner";
-import { PocketScreen, pocketAlert, showOffRoute } from "./pocket-screen";
+import { PocketScreen, pocketAlert } from "./pocket-screen";
 import { ElsewherePanel, ReadyPanel, type StartOptions } from "./ready-panel";
 import { RouteBack, useWays, type Way } from "./route-back";
 import { LocalSummary } from "./summary";
@@ -381,7 +381,8 @@ export default function RecordScreen() {
         {r.trail && r.offRouteOn && (
           <OffRouteBanner
             way={r.offRoute?.off ? ways.ways.trail : undefined}
-            quiet={!showOffRoute(r)}
+            quiet={r.onPurpose === true}
+            paused={paused}
             heading={ways.heading}
             onRouteBack={() => {
               if (ways.ways.trail) showWay(ways.ways.trail);
@@ -452,7 +453,7 @@ export default function RecordScreen() {
           </p>
         </div>
       </LiveStats>
-      {pocket && <PocketScreen time={clock(numbers.elapsedS)} distance={formatDistance(numbers.distanceM)} toGo={toGoText(r)} alert={pocketAlert(snap)} onClose={() => setPocket(false)} />}
+      {pocket && <PocketScreen time={clock(numbers.elapsedS)} distance={formatDistance(numbers.distanceM)} toGo={toGoText(r, at)} alert={pocketAlert(snap)} onClose={() => setPocket(false)} />}
       <EmergencySheet open={emergency} onClose={() => setEmergency(false)} rec={r} here={here} now={now} />
       <Sheet
         open={confirming}

@@ -4,8 +4,8 @@ import { useEffect, useRef } from "react";
 import type { Recording } from "@/lib/recorder/db";
 import type { LiveSnapshot } from "@/lib/recorder/recorder";
 
-/** Off the followed trail, with alerts on and not on purpose: say so. */
-export const showOffRoute = (r: Recording | undefined): boolean => !!r?.offRoute?.off && r.offRouteOn && !r.onPurpose;
+/** Off the followed trail, with alerts on and not on purpose: say so. Not while paused, when nothing checks if that's still true. */
+const showOffRoute = (r: Recording | undefined): boolean => !!r?.offRoute?.off && r.offRouteOn && !r.onPurpose && r.state !== "paused";
 
 /** The one line to show on the black screen when the track isn't being kept, or they're off the trail (the alerts behind the modal can't be seen). */
 export function pocketAlert(s: Pick<LiveSnapshot, "recording" | "gpsError" | "storageFull" | "writeFailed">): string | undefined {

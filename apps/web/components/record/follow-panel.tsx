@@ -1,13 +1,14 @@
 "use client";
-import { formatDistance, type Position } from "@trailaroo/core/client";
-import { progressOf } from "@trailaroo/core/following";
-import { type FollowTrail, sunset, timeToGoS } from "@trailaroo/core/navigation";
+import { formatDistance, distanceM as metresBetween, type Position } from "@trailaroo/core/client";
+import { onTrailAt, progressOf } from "@trailaroo/core/following";
+import { bearingDeg, type FollowTrail, nearestOnTrail, sunset, timeToGoS } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { unrecordedS } from "@trailaroo/core/recording";
 import type { CSSProperties } from "react";
 import { Icon } from "@/components/icon";
 import type { Recording } from "@/lib/recorder/db";
 import { durationText, timeText } from "@/lib/recorder/format";
+import { compassText } from "./direction";
 
 function Stat({ value, label }: { value?: string; label: string }) {
   return (
@@ -47,12 +48,19 @@ type Props = { rec: Recording; trail: FollowTrail; movingS: number; distanceM: n
 /**
  * How far along the followed trail (docs/mockups/record.html): done, to go, time to go and sunset, as text. Someone
  * who has turned back sees the way back instead, and until it's clear which way they're going it says so rather than guess.
+ * The same when the place on the trail is old, or a break in the mapped trail hides what's left.
  */
 export function FollowPanel({ rec, trail, movingS, distanceM, now, at }: Props) {
   const p = rec.following && progressOf(rec.following, trail);
   const body = () => {
-    if (!p) return <p>{rt("record.progress.notYet")}</p>;
+    if (!p) {
+      if (!at) return <p>{rt("record.progress.notYet")}</p>;
+      const to = nearestOnTrail(at, trail);
+      return <p>{rt("record.progress.away", { distance: formatDistance(metresBetween(at, to)), compass: compassText(bearingDeg(at, to)) })}</p>;
+    }
     if (p.finished) return <p><strong>{rt("record.progress.finished")}</strong></p>;
+    if (p.broken) return <p>{rt("record.progress.broken")}</p>;
+    if (!onTrailAt(rec.following, at)) return <p>{rt("record.progress.moved")}</p>;
     if (p.toGoM === null || p.returnM === null) return <p>{rt("record.progress.unclear")}</p>;
     // The pace is over everything walked, not the place on the trail: that's the same only when they started at its start.
     // Time in a gap has no recorded distance, so it's left out, or the pace would come out too slow.
@@ -83,8 +91,8 @@ export function FollowPanel({ rec, trail, movingS, distanceM, now, at }: Props) 
 }
 
 /** The pocket screen's line about what's left: "3.6 km to go". */
-export function toGoText(rec: Recording): string | undefined {
-  const p = rec.trail && rec.following && progressOf(rec.following, rec.trail);
+export function toGoText(rec: Recording, at: Position | undefined): string | undefined {
+  const p = rec.trail && onTrailAt(rec.following, at) && progressOf(rec.following, rec.trail);
   if (!p || p.toGoM === null || p.finished) return undefined;
   return rt(p.towards === "start" ? "record.pocket.toStart" : "record.pocket.toGo", { distance: formatDistance(p.toGoM) });
 }

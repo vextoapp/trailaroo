@@ -1,6 +1,6 @@
 "use client";
 import { distanceM, formatDistance, type Position } from "@trailaroo/core/client";
-import { progressOf } from "@trailaroo/core/following";
+import { onTrailAt, progressOf } from "@trailaroo/core/following";
 import { bearingDeg, toDms } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { Sheet } from "@/components/explore/sheet";
@@ -14,12 +14,16 @@ const OLD_MS = 60_000;
 
 export type LastPosition = { t: number; lon: number; lat: number; accuracy: number };
 
-/** Where the trail starts, and how far back it is: along the trail while on it, else in a straight line. */
+/**
+ * Where the trail starts, and how far back it is: along the trail while they're on it and that's known, else in a
+ * straight line. The place on the trail can be old (poor GPS, a pause), so it only counts close to where they are now.
+ */
 function roadText(rec: Recording, here: LastPosition | undefined): string | undefined {
   if (!rec.trail) return undefined;
-  if (rec.following && !rec.offRoute?.off) return rt("record.emergency.road.along", { distance: formatDistance(progressOf(rec.following, rec.trail).startM) });
   if (!here) return rt("record.emergency.road.unknown");
   const from: Position = [here.lon, here.lat];
+  const alongM = onTrailAt(rec.following, from) && !rec.offRoute?.off ? progressOf(rec.following, rec.trail).startM : null;
+  if (alongM !== null) return rt("record.emergency.road.along", { distance: formatDistance(alongM) });
   const bearing = bearingDeg(from, rec.trail.start);
   return rt("record.emergency.road.straight", { distance: formatDistance(distanceM(from, rec.trail.start)), bearing: degreesText(bearing), compass: compassText(bearing) });
 }
@@ -69,7 +73,7 @@ export function EmergencySheet({ open, onClose, rec, here, now }: { open: boolea
           )}
           {position && taken && (
             <li>
-              <a className="row" href={`sms:?&body=${encodeURIComponent(rt("record.emergency.sms", { position, metres, time: taken.time }))}`}>
+              <a className="row" href={`sms:?&body=${encodeURIComponent(rt(old ? "record.emergency.smsOld" : "record.emergency.sms", { position, metres, ...taken }))}`}>
                 <Icon id="i-share" />
                 <span className="grow"><strong>{rt("record.emergency.text")}</strong><span className="meta">{rt("record.emergency.text.meta")}</span></span>
               </a>

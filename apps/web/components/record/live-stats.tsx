@@ -83,7 +83,7 @@ export function LiveStats({ rec, stats, statsAt, preset, points, lastFix, autoPa
       </div>
       <p className="meta">{rt("record.stat.climbNote")}</p>
       {rec.state === "paused" && (
-        <p className="paused-note"><Icon small id="i-pause" />{rt("record.paused.note")}</p>
+        <p className="paused-note"><Icon small id="i-pause" />{rt(rec.trail && rec.offRouteOn ? "record.paused.noteFollowing" : "record.paused.note")}</p>
       )}
       {rec.state === "recording" && autoPaused && (
         <p className="paused-note"><Icon small id="i-pause" />{rt("record.autoPaused.note")}</p>
