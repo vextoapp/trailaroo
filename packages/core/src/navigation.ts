@@ -4,6 +4,11 @@ import type { Gap } from "./recording";
 /** The trail a recording follows: what navigation needs, carried on the recording so it works offline. */
 export type FollowTrail = { slug: string; name: string; lines: Position[][]; lengthM: number; routeType: "loop" | "one-way"; start: Position };
 
+/** A trail as the API serves it, cut down to what following it needs. */
+export function followTrailOf(t: Omit<FollowTrail, "routeType"> & { stats?: { routeType: FollowTrail["routeType"] } }): FollowTrail {
+  return { slug: t.slug, name: t.name, lines: t.lines, lengthM: t.lengthM, routeType: t.stats?.routeType ?? "one-way", start: t.start };
+}
+
 /** How far from the last position along the trail the next one may be. */
 export const WINDOW = { behindM: 300, aheadM: 500 };
 export const OFF_ROUTE = { triggerM: 25, clearM: 15, maxAccuracyM: 20, streak: 2 };

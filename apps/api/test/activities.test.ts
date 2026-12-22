@@ -1,4 +1,5 @@
 import { apiActivityDetailSchema, apiActivitySchema, myActivitiesSchema } from "@trailaroo/core/api";
+import { distanceM, lineLengthM } from "@trailaroo/core/geo";
 import { trailFile } from "@trailaroo/core/trails";
 import { sql } from "@trailaroo/db";
 import { v7 as uuidv7 } from "uuid";
@@ -38,6 +39,10 @@ const geomPieces = async (id: string) => {
   const rows = (await api.database.db.execute(sql`select ST_NumGeometries(geom)::int as n from activities where id = ${id}`)) as unknown as { rows?: { n: number }[] } | { n: number }[];
   const list = Array.isArray(rows) ? rows : (rows.rows ?? []);
   return list[0]?.n;
+};
+const geomPoints = async (id: string) => {
+  const rows = (await api.database.db.execute(sql`select ST_NPoints(geom)::int as n from activities where id = ${id}`)) as unknown as { rows?: { n: number }[] } | { n: number }[];
+  return (Array.isArray(rows) ? rows : (rows.rows ?? []))[0]?.n;
 };
 const rowOf = async (id: string) => {
   const rows = (await api.database.db.execute(
@@ -252,5 +257,81 @@ describe("activities", () => {
   it("lists the new routes in the OpenAPI document", async () => {
     const doc = (await (await api.app.request("/v1/openapi.json")).json()) as { paths: Record<string, object> };
     expect(Object.keys(doc.paths)).toEqual(expect.arrayContaining(["/v1/activities", "/v1/activities/{id}", "/v1/activities/{id}/points", "/v1/me/activities"]));
+  });
+
+  describe("repairing gaps", () => {
+    /** Two stretches of the trail with the walk between them missing: `gapAt` is where it stops and starts again, in points of the line. */
+    const along = trail?.lines[0] as [number, number][];
+    const gapPoints = (a: number, b: number) =>
+      [a - 1, a, b, b + 1].map((k, i) => [i, T0 + (i < 2 ? i : 598 + i) * 1000, along[k]?.[0], along[k]?.[1], 600, 5, 1] as const);
+    const gapOf = (a: number, b: number, extra: object) => ({ from: T0 + 1000, to: T0 + 600_000, fromAt: along[a], toAt: along[b], ...extra });
+    const walked = (a: number, b: number) => lineLengthM(along.slice(a, b + 1));
+    const finish = (id: string, gaps: object[]) => call(alex, "PATCH", `/v1/activities/${id}`, { endedAt: T0 + 601_000, pauses: [], autoPauses: [], gaps });
+    const recorded = async (slug: string | null = trail?.slug ?? null) => {
+      const id = uuidv7();
+      await start(alex, id, { trail: slug });
+      await sendPoints(alex, id, gapPoints(2, 12));
+      return id;
+    };
+
+    it("a gap repaired along the trail adds its length as estimated distance", async () => {
+      const id = await recorded();
+      // What the phone says it adds is never used.
+      const res = await finish(id, [gapOf(2, 12, { repair: "trail", addedM: 999_999 })]);
+      expect(res.status).toBe(200);
+      const a = apiActivitySchema.parse(await res.json());
+      expect(Math.abs((a.estimatedM ?? 0) - walked(2, 12))).toBeLessThan(5);
+      expect(a.gaps[0]).toMatchObject({ repair: "trail" });
+      expect(Math.abs((a.gaps[0]?.addedM ?? 0) - walked(2, 12))).toBeLessThan(5);
+      expect(a.distanceM).toBeLessThan(200);
+      // The track follows the trail over the gap, in one piece; the recorded points are untouched.
+      expect(await geomPieces(id)).toBe(1);
+      expect(await geomPoints(id)).toBeGreaterThan(8);
+      const detail = apiActivityDetailSchema.parse(await (await call(alex, "GET", `/v1/activities/${id}`)).json());
+      expect(detail.points).toHaveLength(4);
+    });
+
+    it("sending the same finish again changes nothing, whatever length the phone gives", async () => {
+      const id = await recorded();
+      const first = apiActivitySchema.parse(await (await finish(id, [gapOf(2, 12, { repair: "trail", addedM: 1 })])).json());
+      const again = apiActivitySchema.parse(await (await finish(id, [gapOf(2, 12, { repair: "trail", addedM: 2 })])).json());
+      expect(again.gaps).toEqual(first.gaps);
+      expect(again.estimatedM).toBe(first.estimatedM);
+    });
+
+    it("works out a straight line itself, and adds nothing for a gap left as it is", async () => {
+      const id = await recorded(null);
+      const straight = distanceM(along[2] as [number, number], along[12] as [number, number]);
+      const a = apiActivitySchema.parse(await (await finish(id, [gapOf(2, 12, { repair: "straight", addedM: 5 })])).json());
+      expect(Math.abs((a.estimatedM ?? 0) - straight)).toBeLessThan(1);
+      const b = apiActivitySchema.parse(await (await finish(id, [gapOf(2, 12, { repair: "none", addedM: 5 })])).json());
+      expect(b.estimatedM).toBe(0);
+      expect(await geomPieces(id)).toBe(2);
+    });
+
+    it("leaves a gap open when it can't be followed along the trail", async () => {
+      for (const [slug, fromAt] of [[null, along[2]], [trail?.slug ?? null, [150, -34]]] as const) {
+        const id = await recorded(slug);
+        const a = apiActivitySchema.parse(await (await finish(id, [gapOf(2, 12, { repair: "trail", addedM: 700, fromAt })])).json());
+        expect(a.estimatedM).toBe(0);
+        expect(a.gaps[0]?.addedM).toBeUndefined();
+        expect(await geomPieces(id)).toBe(2);
+      }
+    });
+
+    it("repairs 500 gaps on a long trail without holding up other requests", async () => {
+      const long = trailFile.trails.toSorted((a, b) => b.lengthM - a.lengthM)[0];
+      const id = uuidv7();
+      await start(alex, id, { trail: long?.slug });
+      await sendPoints(alex, id, gapPoints(2, 12));
+      const ends = { fromAt: long?.lines[0]?.[0], toAt: long?.lines.at(-1)?.at(-1) };
+      const gaps = Array.from({ length: 500 }, (_, k) => gapOf(2, 12, { ...ends, repair: "trail", from: T0 + 1000 + k, to: T0 + 1001 + k }));
+      let longest = 0, last = performance.now();
+      const beat = setInterval(() => { longest = Math.max(longest, performance.now() - last); last = performance.now(); }, 5);
+      const res = await finish(id, gaps);
+      clearInterval(beat);
+      expect(res.status).toBe(200);
+      expect(longest).toBeLessThan(500);
+    });
   });
 });

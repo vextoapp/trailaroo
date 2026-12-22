@@ -7,7 +7,7 @@ import type { AppEnv } from "../auth/session";
 import { requireUser } from "../auth/session";
 import { idempotent } from "../writes/idempotency";
 import { rateLimit } from "../writes/rate-limit";
-import { clearActivity, finishActivity, pointPages, sameJson } from "./finish";
+import { choices, clearActivity, finishActivity, pointPages, sameJson } from "./finish";
 import { activityToFit } from "./fit";
 import { activityFile, trackOf } from "./gpx";
 import type { Terrain } from "./terrain";
@@ -215,8 +215,10 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
       if (endedAt && row.startedAt && (endedAt < row.startedAt || endedAt.getTime() - row.startedAt.getTime() > MAX_DURATION_MS)) return "invalid" as const;
       // The phone sends its whole finish again with every edit: only a new end time, pauses or gaps (or stats never
       // worked out) mean working them out again, which reads the terrain, so a renamed hike keeps its climb.
-      const changed = (k: "pauses" | "autoPauses" | "gaps") => input[k] !== undefined && !sameJson(input[k], row[k]);
-      const breaksChanged = changed("pauses") || changed("gaps");
+      const changed = (k: "pauses" | "autoPauses") => input[k] !== undefined && !sameJson(input[k], row[k]);
+      // The stored gaps carry lengths worked out by the last finish, so only the hiker's choices are compared.
+      const gapsChanged = input.gaps !== undefined && !sameJson(choices(input.gaps), choices(row.gaps));
+      const breaksChanged = changed("pauses") || gapsChanged;
       const recompute = !!endedAt && (row.durationS === null || endedAt.getTime() !== row.endedAt?.getTime() || breaksChanged || changed("autoPauses"));
       await tx
         .update(activities)
@@ -227,7 +229,7 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
           ...(input.note !== undefined && { note: input.note || null }),
           ...(input.pauses !== undefined && { pauses: input.pauses }),
           ...(input.autoPauses !== undefined && { autoPauses: input.autoPauses }),
-          ...(input.gaps !== undefined && { gaps: input.gaps }),
+          ...(gapsChanged && { gaps: input.gaps }),
           ...(input.waypoints !== undefined && { waypoints: input.waypoints }),
           // Committed with the change: if working them out fails, the same request sent again sees them out of date.
           ...(recompute && { durationS: null }),

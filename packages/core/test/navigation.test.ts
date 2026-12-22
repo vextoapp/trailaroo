@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { distanceM, lineLengthM, multiLineLengthM, nearestOnLines, type Position } from "../src/geo";
-import { bearingDeg, type FollowTrail, nearestOnTrail, OFF_ROUTE, type OffRoute, offRoute, progress, repairer, repairLine, sunset, timeToGoS, toDms } from "../src/navigation";
+import { bearingDeg, type FollowTrail, followTrailOf, nearestOnTrail, OFF_ROUTE, type OffRoute, offRoute, progress, repairer, repairLine, sunset, timeToGoS, toDms } from "../src/navigation";
 import type { Gap } from "../src/recording";
 
 /** A position `east` and `north` metres from a point near Canberra, on the same sphere as geo.ts. */
@@ -268,6 +268,13 @@ describe("nearestOnTrail", () => {
   it("is the start when the trail has no usable line", () => {
     expect(nearestOnTrail(at(0, 40), trailOf([], { start: at(1, 2) }))).toEqual(at(1, 2));
   });
+});
+
+it("takes what following needs from a trail, and treats one of unknown shape as one-way", () => {
+  const line = [at(0, 0), at(0, 100)];
+  const trail = { slug: "a", name: "A", lines: [line], lengthM: 100, start: line[0] as Position, park: "P" };
+  expect(followTrailOf(trail)).toEqual({ slug: "a", name: "A", lines: [line], lengthM: 100, start: line[0], routeType: "one-way" });
+  expect(followTrailOf({ ...trail, stats: { routeType: "loop" as const } }).routeType).toBe("loop");
 });
 
 describe("repairLine", () => {
