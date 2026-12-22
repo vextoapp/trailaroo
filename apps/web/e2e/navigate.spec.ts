@@ -3,11 +3,14 @@ import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { z } from "zod";
 import { newEmail, signInByEmail } from "./auth";
 import { FIXTURE_SLUG } from "./fixtures";
-import { startGps, walk } from "./gps";
+import { startGps, walk as walkPlayed } from "./gps";
 
 const positionSchema = z.tuple([z.number(), z.number()]);
 type Position = z.infer<typeof positionSchema>;
 const trailSchema = z.object({ lines: z.array(z.array(positionSchema)).min(1) });
+
+/** Long walks, so without the map's animation frames. */
+const walk: typeof walkPlayed = (context, page, path, o) => walkPlayed(context, page, path, { ...o, skipFrames: true });
 
 const M_PER_DEG = 111_195.08;
 const lonM = (lat: number) => M_PER_DEG * Math.cos((lat * Math.PI) / 180);
