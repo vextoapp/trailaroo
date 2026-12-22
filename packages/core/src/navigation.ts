@@ -178,8 +178,9 @@ export function nearestOnTrail(p: Position, trail: FollowTrail): Position {
 type Node = { p: Position; l: number; at: number; vertex: boolean; links: { to: number; m: number }[] };
 
 /**
- * The trail as a network to walk: along its lines, across to another part of it within 10 m, over a small break to the
- * next piece, and from finish to start when they meet. `places` are extra points to put in it; also returns their nodes.
+ * The trail as a network to walk: along its lines, across to another part of it within 10 m, over the break to the next
+ * piece, and from finish to start when they meet. Wide breaks are in it too, so that repairLine can tell when the
+ * shortest route needs one. `places` are extra points to put in it; also returns their nodes.
  */
 function network(lines: Position[][], places: Projection[]): { nodes: Node[]; nodeOf: Map<Projection, number> } {
   const nodes: Node[] = [];
@@ -195,8 +196,7 @@ function network(lines: Position[][], places: Projection[]): { nodes: Node[]; no
     if (!start) continue;
     const before = nodes.length - 1;
     const first = add(start, l, at, true);
-    const breakM = before < 0 ? Infinity : distanceM(nodes[before]?.p as Position, start);
-    if (breakM <= MAX_BREAK_M) link(before, first, breakM);
+    if (before >= 0) link(before, first, distanceM(nodes[before]?.p as Position, start));
     for (let i = 1; i < line.length; i++) {
       const segM = distanceM(line[i - 1] as Position, line[i] as Position);
       const parts = Math.max(1, Math.ceil(segM / NODE_EVERY_M));
@@ -275,8 +275,8 @@ function shortestRoute(nodes: Node[], from: Map<number, number>, to: Map<number,
  * The line that fills a gap, and its length. "trail" is the shortest route along the trail between the gap's two ends,
  * turning off wherever the trail meets itself (a junction, a crossing, a loop's start). So it can fall short of what
  * was walked: someone who went the long way round, or did a whole lap, gets only the short way added.
- * Null unless both ends are within 50 m of the trail. It never crosses a break of more than 100 m: it goes round if the
- * trail allows, and is null if not, or if the shortest route closes a loop whose ends are further apart than that.
+ * Null unless both ends are within 50 m of the trail, and null when the shortest route crosses a break of more than
+ * 100 m, even if the trail also goes round it: nobody can say the hiker went that way.
  */
 export function repairLine(gap: Gap, mode: "trail" | "straight", trail?: FollowTrail): { line: Position[]; addedM: number } | null {
   if (mode === "straight") return { line: [gap.fromAt, gap.toAt], addedM: distanceM(gap.fromAt, gap.toAt) };
@@ -292,7 +292,7 @@ export function repairLine(gap: Gap, mode: "trail" | "straight", trail?: FollowT
   const route = shortestRoute(nodes, costs(starts), costs(finishes));
   if (!route) return null;
   const stepM = (k: number) => distanceM(nodes[route[k - 1] as number]?.p as Position, nodes[route[k] as number]?.p as Position);
-  // Only a loop's closing link can be this long: its ends count as meeting, but the way between them isn't mapped.
+  // Only a break between pieces, or between a loop's finish and start, can be this long. The way over it isn't mapped.
   if (route.some((_, k) => k > 0 && stepM(k) > MAX_BREAK_M)) return null;
   // Keep the trail's own points and those where the route turns off, not the ones added in between.
   const alongside = (k: number) => Math.abs((route[k] as number) - (route[k - 1] as number)) === 1;

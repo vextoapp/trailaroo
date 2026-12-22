@@ -361,11 +361,24 @@ describe("repairLine", () => {
     const back = trailOf([[...there, ...[...there].reverse()]]);
     expect(repairLine(gap(at(0, 0), at(0, 400)), "trail", back)?.addedM).toBeCloseTo(whole, 0);
   });
+  it("is null when the short way crosses a wide break, even if a longer mapped way goes round", () => {
+    // A 150 m break in a straight, and a 1,350 m way round it that starts and ends on the two pieces.
+    const trail = trailOf([[at(0, -900), at(0, 0)], [at(0, 150), at(0, 500)], [at(0, 500), at(600, 500), at(600, -100), at(0, -100)]]);
+    expect(repairLine(gap(at(0, -20), at(0, 170)), "trail", trail)).toBeNull();
+    // Away from the break, the way round is the short way.
+    expect(repairLine(gap(at(0, 480), at(300, 500)), "trail", trail)?.addedM).toBeCloseTo(320, 0);
+  });
   it("counts breaks when it picks the shortest way", () => {
     // From the end of the first piece, the hiker's next point is 130 m on across the 90 m break (only 40 m of it on the
     // trail), or 101 m back along the second piece, which passes 5 m from where they were.
     const trail = trailOf([[at(0, 0), at(0, 100)], [at(90, 100), at(90, 60), at(0, 105), at(-60, 105)]]);
     expect(repairLine(gap(at(0, 100), at(90, 60)), "trail", trail)?.addedM).toBeLessThan(105);
+  });
+  it("leaves the trail as it was", () => {
+    const trail = trailOf([[at(0, 0), at(0, 500)], [at(0, 510), at(500, 510)], [at(500, 500), at(500, 0), at(5, 0)]]);
+    const before = structuredClone(trail);
+    for (const [from, to] of [[at(100, 510), at(400, 510)], [at(400, 510), at(100, 510)]] as const) repairLine(gap(from, to), "trail", trail);
+    expect(trail).toEqual(before);
   });
   it("is null along a trail with no line, or with no trail", () => {
     expect(repairLine(gap(at(0, 0), at(0, 100)), "trail")).toBeNull();
