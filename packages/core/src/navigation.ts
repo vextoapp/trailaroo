@@ -25,6 +25,15 @@ const REPAIR_WITHIN_M = 50;
  * that are stored in an odd order or kilometres apart.
  */
 const MAX_BREAK_M = 2 * REPAIR_WITHIN_M;
+/**
+ * Where the trail comes this close to itself, a repair can step from one part to the other. When routes are compared
+ * a step counts this much extra, so a route between overlapping legs stays on one unless changing really is shorter.
+ */
+const STEP_ACROSS_M = 10;
+/** Points closer than this along the trail are the same stretch of it, so a repair follows its bends instead of cutting them. */
+const SAME_STRETCH_M = 50;
+/** Spacing of the network's points: close enough that the step across at a crossing is only a few metres. */
+const NODE_EVERY_M = 5;
 /** A trail whose two ends are this close is a loop, as in routeType(): many start and finish at different corners of a car park. */
 const LOOP_ENDS_M = 300;
 const PACE_AFTER_M = 200;
@@ -154,7 +163,7 @@ export function bearingDeg(a: Position, b: Position): number {
   return (deg(Math.atan2(east, north)) + 360) % 360;
 }
 
-function pointOf(n: Projection, lines: Position[][]): Position {
+function pointOf(n: Pick<Projection, "l" | "i" | "t">, lines: Position[][]): Position {
   const a = lines[n.l]?.[n.i - 1] as Position, b = lines[n.l]?.[n.i] as Position;
   return [a[0] + (b[0] - a[0]) * n.t, a[1] + (b[1] - a[1]) * n.t];
 }
@@ -165,50 +174,133 @@ export function nearestOnTrail(p: Position, trail: FollowTrail): Position {
   return nearest ? pointOf(nearest, trail.lines) : trail.start;
 }
 
+/** Points of the trail as a network: `at` is metres along the trail, `links` the points one step away and their cost in metres. */
+type Node = { p: Position; l: number; at: number; vertex: boolean; links: { to: number; m: number }[] };
+
 /**
- * The ways along the trail between two of its points, `a` before `b`: straight there and, when the trail's ends meet,
- * the other way round through the start. Each is a list of pieces, split where the mapped trail has a break.
+ * The trail as a network to walk: along its lines, across to another part of it within 10 m, over a small break to the
+ * next piece, and from finish to start when they meet. `places` are extra points to put in it; also returns their nodes.
  */
-function waysBetween(a: Projection, b: Projection, lines: Position[][]): Position[][][] {
-  const upTo = (n: Projection) => [...(lines[n.l] ?? []).slice(0, n.i), pointOf(n, lines)];
-  const onFrom = (n: Projection) => [pointOf(n, lines), ...(lines[n.l] ?? []).slice(n.i)];
-  const direct = a.l === b.l
-    ? [[pointOf(a, lines), ...(lines[a.l] ?? []).slice(a.i, b.i), pointOf(b, lines)]]
-    : [onFrom(a), ...lines.slice(a.l + 1, b.l), upTo(b)];
-  const points = lines.flat();
-  const loop = distanceM(points[0] as Position, points.at(-1) as Position) <= LOOP_ENDS_M;
-  return loop ? [direct, [onFrom(b), ...lines.slice(b.l + 1), ...lines.slice(0, a.l), upTo(a)].reverse().map((l) => l.reverse())] : [direct];
+function network(lines: Position[][], places: Projection[]): { nodes: Node[]; nodeOf: Map<Projection, number> } {
+  const nodes: Node[] = [];
+  const nodeOf = new Map<Projection, number>();
+  const link = (a: number, b: number, m: number) => {
+    nodes[a]?.links.push({ to: b, m });
+    nodes[b]?.links.push({ to: a, m });
+  };
+  const add = (p: Position, l: number, at: number, vertex: boolean) => nodes.push({ p, l, at, vertex, links: [] }) - 1;
+  let at = 0;
+  for (const [l, line] of lines.entries()) {
+    const start = line[0];
+    if (!start) continue;
+    const before = nodes.length - 1;
+    const first = add(start, l, at, true);
+    const breakM = before < 0 ? Infinity : distanceM(nodes[before]?.p as Position, start);
+    if (breakM <= MAX_BREAK_M) link(before, first, breakM);
+    for (let i = 1; i < line.length; i++) {
+      const segM = distanceM(line[i - 1] as Position, line[i] as Position);
+      const parts = Math.max(1, Math.ceil(segM / NODE_EVERY_M));
+      const stops: { t: number; place?: Projection }[] = Array.from({ length: parts }, (_, k) => ({ t: (k + 1) / parts }));
+      for (const place of places) if (place.l === l && place.i === i) stops.push({ t: place.t, place });
+      stops.sort((a, b) => a.t - b.t);
+      let t = 0;
+      for (const stop of stops) {
+        const n = add(pointOf({ l, i, t: stop.t }, lines), l, at + stop.t * segM, stop.t === 1);
+        link(n - 1, n, (stop.t - t) * segM);
+        if (stop.place) nodeOf.set(stop.place, n);
+        t = stop.t;
+      }
+      at += segM;
+    }
+  }
+  const start = nodes[0], finish = nodes.at(-1);
+  if (start && finish && start !== finish) {
+    const closingM = distanceM(finish.p, start.p);
+    if (closingM <= LOOP_ENDS_M) link(nodes.length - 1, 0, closingM);
+  }
+  linkAcross(nodes, link);
+  return { nodes, nodeOf };
+}
+
+/** Link each node to the nearest point of every other part of the trail within 10 m, found through a grid of 10 m cells. */
+function linkAcross(nodes: Node[], link: (a: number, b: number, m: number) => void): void {
+  const cells = new Map<string, number[]>();
+  const latM = distanceM([0, 0], [0, 1]), lonM = latM * Math.cos(rad(nodes[0]?.p[1] ?? 0));
+  const cell = (p: Position) => [Math.floor((p[0] * lonM) / STEP_ACROSS_M), Math.floor((p[1] * latM) / STEP_ACROSS_M)] as const;
+  for (const [n, node] of nodes.entries()) {
+    const [x, y] = cell(node.p);
+    // How far to a neighbour of a candidate, or Infinity past the end of its piece.
+    const toBeside = (c: number, l: number) => (nodes[c]?.l === l ? distanceM(node.p, nodes[c].p) : Infinity);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const c of cells.get(`${x + dx},${y + dy}`) ?? []) {
+      const other = nodes[c] as Node;
+      if (other.l === node.l && Math.abs(other.at - node.at) < SAME_STRETCH_M) continue;
+      const m = distanceM(node.p, other.p);
+      if (m <= STEP_ACROSS_M && m <= toBeside(c - 1, other.l) && m <= toBeside(c + 1, other.l)) link(n, c, m + STEP_ACROSS_M);
+    }
+    const key = `${x},${y}`;
+    const here = cells.get(key);
+    if (here) here.push(n);
+    else cells.set(key, [n]);
+  }
+}
+
+/** The shortest route through the network from any of `from` to any of `to`, counting each one's own distance from the hiker. */
+function shortestRoute(nodes: Node[], from: Map<number, number>, to: Map<number, number>): number[] | undefined {
+  const dist = new Array<number>(nodes.length).fill(Infinity);
+  const prev = new Array<number>(nodes.length).fill(-1);
+  // Dijkstra with one queue per whole metre, which needs no heap. A queue can grow while it is being read.
+  const queues: number[][] = [];
+  const reach = (n: number, m: number, via: number) => {
+    if (m >= (dist[n] as number)) return;
+    dist[n] = m;
+    prev[n] = via;
+    const queue = queues[Math.floor(m)];
+    if (queue) queue.push(n);
+    else queues[Math.floor(m)] = [n];
+  };
+  for (const [n, m] of from) reach(n, m, -1);
+  for (let metre = 0; metre < queues.length; metre++) for (const n of queues[metre] ?? []) {
+    const m = dist[n] as number;
+    if (Math.floor(m) === metre) for (const next of nodes[n]?.links ?? []) reach(next.to, m + next.m, n);
+  }
+  let end = -1, best = Infinity;
+  for (const [n, m] of to) if ((dist[n] as number) + m < best) { best = (dist[n] as number) + m; end = n; }
+  if (end < 0) return undefined;
+  const route: number[] = [];
+  for (let n = end; n >= 0; n = prev[n] as number) route.push(n);
+  return route.reverse();
 }
 
 /**
- * The line that fills a gap, and its length. "trail" follows the trail between the points nearest the gap's two ends.
- * Where there is more than one way (overlapping legs, or either way round a loop) it takes the shortest, counting any
- * breaks between the trail's pieces, so it can fall short of what was walked: a gap that hid a whole lap adds none of
- * it. Apart from a loop's start it doesn't take short cuts where the trail meets itself, so a gap across the junction
- * of a loop on a stem comes out as the whole loop. Null unless both ends are within 50 m of the trail, and null when
- * the shortest way crosses a break of more than 100 m.
+ * The line that fills a gap, and its length. "trail" is the shortest route along the trail between the gap's two ends,
+ * turning off wherever the trail meets itself (a junction, a crossing, a loop's start). So it can fall short of what
+ * was walked: someone who went the long way round, or did a whole lap, gets only the short way added.
+ * Null unless both ends are within 50 m of the trail. It never crosses a break of more than 100 m: it goes round if the
+ * trail allows, and is null if not, or if the shortest route closes a loop whose ends are further apart than that.
  */
 export function repairLine(gap: Gap, mode: "trail" | "straight", trail?: FollowTrail): { line: Position[]; addedM: number } | null {
   if (mode === "straight") return { line: [gap.fromAt, gap.toAt], addedM: distanceM(gap.fromAt, gap.toAt) };
   if (!trail) return null;
-  const { lines } = trail;
+  // Where each end may be on the trail: more than one place when several are about as near.
   const [starts = [], finishes = []] = [gap.fromAt, gap.toAt].map((p) => {
-    const { all, distM } = passes(p, lines);
+    const { all, distM } = passes(p, trail.lines);
     return all.filter((n) => n.distM <= Math.min(distM + SAME_DISTANCE_M, REPAIR_WITHIN_M));
   });
-  let best: { line: Position[]; addedM: number; breakM: number } | undefined;
-  for (const from of starts) for (const to of finishes) {
-    const back = (from.l - to.l || from.i - to.i || from.t - to.t) > 0;
-    for (const way of back ? waysBetween(to, from, lines) : waysBetween(from, to, lines)) {
-      const pieces = way.filter((l) => l.length > 0);
-      const line = pieces.flat();
-      const addedM = lineLengthM(line);
-      if (best && best.addedM <= addedM) continue;
-      const breakM = Math.max(0, ...pieces.slice(1).map((l, k) => distanceM(pieces[k]?.at(-1) as Position, l[0] as Position)));
-      best = { line: back ? line.reverse() : line, addedM, breakM };
-    }
-  }
-  return best && best.breakM <= MAX_BREAK_M ? { line: best.line, addedM: best.addedM } : null;
+  if (!starts.length || !finishes.length) return null;
+  const { nodes, nodeOf } = network(trail.lines, [...starts, ...finishes]);
+  const costs = (places: Projection[]) => new Map(places.map((n) => [nodeOf.get(n) as number, n.distM]));
+  const route = shortestRoute(nodes, costs(starts), costs(finishes));
+  if (!route) return null;
+  const stepM = (k: number) => distanceM(nodes[route[k - 1] as number]?.p as Position, nodes[route[k] as number]?.p as Position);
+  // Only a loop's closing link can be this long: its ends count as meeting, but the way between them isn't mapped.
+  if (route.some((_, k) => k > 0 && stepM(k) > MAX_BREAK_M)) return null;
+  // Keep the trail's own points and those where the route turns off, not the ones added in between.
+  const alongside = (k: number) => Math.abs((route[k] as number) - (route[k - 1] as number)) === 1;
+  const kept = route.filter((n, k) => k === 0 || k === route.length - 1 || nodes[n]?.vertex || !alongside(k) || !alongside(k + 1));
+  const line = kept.map((n) => nodes[n]?.p as Position);
+  // Both ends at the same place still make a line.
+  if (line.length === 1) line.push(line[0] as Position);
+  return { line, addedM: lineLengthM(line) };
 }
 
 /** A position in degrees, minutes and seconds, to read out to emergency services: 35°16′51″ S 149°07′48″ E. */

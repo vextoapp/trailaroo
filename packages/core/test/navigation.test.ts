@@ -324,6 +324,43 @@ describe("repairLine", () => {
     expect(repairLine(gap(at(0, 190), at(0, 300)), "trail", pieces(90))?.addedM).toBeCloseTo(110, 0);
     expect(repairLine(gap(at(0, 50), at(0, 150)), "trail", pieces(3000))?.addedM).toBeCloseTo(100, 0);
   });
+  it("crosses the junction of a loop on a stem, not the whole loop", () => {
+    // mackays-walk's shape: an 877 m stem, then a 4,400 m loop back to the junction.
+    const lollipop = trailOf([[at(0, -877), at(0, 0), at(-1100, 0), at(-1100, 1100), at(0, 1100), at(0, 0)]]);
+    const from = at(-20, 0), to = at(0, 21);
+    for (const g of [gap(from, to), gap(to, from)]) {
+      const r = repairLine(g, "trail", lollipop);
+      expect(r?.addedM).toBeCloseTo(41, 0);
+      expect(r?.addedM).toBeCloseTo(lineLengthM(r?.line ?? []), 6);
+      expect(r?.line.some((p) => distanceM(p, at(0, 0)) < 0.1)).toBe(true);
+    }
+    // From the stem onto the end of the loop.
+    expect(repairLine(gap(at(0, -100), at(0, 200)), "trail", lollipop)?.addedM).toBeCloseTo(300, 0);
+  });
+  it("turns off where the trail crosses itself mid-segment", () => {
+    const crossing = trailOf([[at(0, 0), at(0, 1000), at(500, 1000), at(500, 503), at(-500, 503)]]);
+    const r = repairLine(gap(at(0, 400), at(-100, 503)), "trail", crossing);
+    expect(Math.abs((r?.addedM ?? NaN) - 203)).toBeLessThan(6);
+    // It keeps to the trail: up to the crossing, then along the other leg.
+    for (const p of r?.line ?? []) expect(progress(p, crossing, null).offM).toBeLessThan(0.1);
+    expect(r?.line.length).toBeLessThan(6);
+  });
+  it("steps across to a leg within 10 m, but not to one further away", () => {
+    // The second leg runs on 400 m past the start, so this isn't a loop.
+    const legs = (apart: number) => trailOf([[at(0, 0), at(0, 1000), at(apart, 1000), at(apart, -400)]]);
+    const across = (apart: number) => repairLine(gap(at(-30, 300), at(apart + 30, 500)), "trail", legs(apart))?.addedM;
+    expect(across(9)).toBeLessThan(215);
+    expect(across(12)).toBeCloseTo(1212, 0);
+  });
+  it("doesn't cut the corners of a winding trail", () => {
+    const zigzag = trailOf([range(0, 400, 8).map((n, k) => at(k % 2 ? 6 : 0, n))]);
+    const whole = multiLineLengthM(zigzag.lines);
+    expect(repairLine(gap(at(0, 0), at(0, 400)), "trail", zigzag)?.addedM).toBeCloseTo(whole, 0);
+    // Nor when it comes back over the same line.
+    const there = zigzag.lines[0] as Position[];
+    const back = trailOf([[...there, ...[...there].reverse()]]);
+    expect(repairLine(gap(at(0, 0), at(0, 400)), "trail", back)?.addedM).toBeCloseTo(whole, 0);
+  });
   it("counts breaks when it picks the shortest way", () => {
     // From the end of the first piece, the hiker's next point is 130 m on across the 90 m break (only 40 m of it on the
     // trail), or 101 m back along the second piece, which passes 5 m from where they were.
