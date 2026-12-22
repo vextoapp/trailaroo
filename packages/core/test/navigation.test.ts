@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { distanceM, lineLengthM, multiLineLengthM, nearestOnLines, type Position } from "../src/geo";
-import { bearingDeg, type FollowTrail, nearestOnTrail, OFF_ROUTE, type OffRoute, offRoute, progress, repairLine, sunset, timeToGoS, toDms } from "../src/navigation";
+import { bearingDeg, type FollowTrail, nearestOnTrail, OFF_ROUTE, type OffRoute, offRoute, progress, repairer, repairLine, sunset, timeToGoS, toDms } from "../src/navigation";
 import type { Gap } from "../src/recording";
 
 /** A position `east` and `north` metres from a point near Canberra, on the same sphere as geo.ts. */
@@ -383,6 +383,16 @@ describe("repairLine", () => {
   it("is null along a trail with no line, or with no trail", () => {
     expect(repairLine(gap(at(0, 0), at(0, 100)), "trail")).toBeNull();
     expect(repairLine(gap(at(0, 0), at(0, 100)), "trail", trailOf([]))).toBeNull();
+  });
+  it("mends many gaps from one network, each as if it were the only one", () => {
+    const trail = trailOf([[at(0, -877), at(0, 0), at(-1100, 0), at(-1100, 1100), at(0, 1100), at(0, 0)]]);
+    const repair = repairer(trail);
+    const spots = [at(-20, 0), at(0, 21), at(0, -100), at(-1103, 500), at(-1101, 502), at(-500, 1140), at(300, 300)];
+    for (const from of spots) for (const to of spots) expect(repair(gap(from, to))).toEqual(repairLine(gap(from, to), "trail", trail));
+    expect(repair(gap(at(-20, 0), at(0, 21)))?.addedM).toBeCloseTo(41, 0);
+    // Both ends inside one 5 m step of the network.
+    expect(repair(gap(at(-1101, 501), at(-1101, 503)))?.addedM).toBeCloseTo(2, 1);
+    expect(repair(gap(at(-1101, 503), at(-1101, 501)))?.addedM).toBeCloseTo(2, 1);
   });
   it("joins the ends with a straight line", () => {
     const g = gap(at(0, 0), at(300, 400));
