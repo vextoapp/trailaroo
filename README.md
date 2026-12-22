@@ -19,6 +19,8 @@ pnpm dev
 
 Then open http://localhost:3000. That's all. Trail data and the ACT map are in the repo. The API (http://localhost:3200, OpenAPI at `/v1/openapi.json`) runs on PGlite, an in-process Postgres with PostGIS kept in `apps/api/.data/`, so you don't need Docker or a Postgres install. Production and CI use real Postgres 16 + PostGIS. Set `DATABASE_URL=postgres://…` to use one locally, then run `pnpm db:setup` once (and after pulling new migrations) to create the tables and import the trails.
 
+To try recording without going for a walk, open http://localhost:3000/record?gps=replay: in the dev server it walks a track instead of reading GPS (add `&trail=<slug>` to follow that trail). Production builds don't have it.
+
 Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build && pnpm e2e` for the browser tests (the first run needs `pnpm --filter @trailaroo/web exec playwright install chromium`).
 
 Maintainers refresh the trail data with `pnpm data:trails` (needs `osmium-tool` and the Geofabrik Australia extract in `.data/`; see the script header).
