@@ -146,9 +146,9 @@ describe("@trailaroo/core/client", () => {
     expect(existsSync(join(CORE_SRC, "client.ts"))).toBe(true);
     expect(problems([join(CORE_SRC, "client.ts")], core, isFullZod)).toEqual([]);
   });
-  it("recording.ts and record-i18n.ts reach no full Zod, so the browser recorder can import them", () => {
+  it("recording.ts, record-i18n.ts and navigation.ts reach no full Zod, so the browser recorder can import them", () => {
     const core = load(CORE_SRC);
-    for (const f of ["recording.ts", "record-i18n.ts"]) {
+    for (const f of ["recording.ts", "record-i18n.ts", "navigation.ts"]) {
       expect(existsSync(join(CORE_SRC, f))).toBe(true);
       expect(problems([join(CORE_SRC, f)], core, isFullZod)).toEqual([]);
     }

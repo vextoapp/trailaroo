@@ -1,4 +1,194 @@
-import type { Position } from "./geo";
+import { distanceM, lineLengthM, nearestOnLines, type Position, type Projection, projectOnSegments } from "./geo";
+import type { Gap } from "./recording";
 
 /** The trail a recording follows: what navigation needs, carried on the recording so it works offline. */
 export type FollowTrail = { slug: string; name: string; lines: Position[][]; lengthM: number; routeType: "loop" | "one-way"; start: Position };
+
+/** How far from the last position along the trail the next one may be. */
+export const WINDOW = { behindM: 300, aheadM: 500 };
+export const OFF_ROUTE = { triggerM: 25, clearM: 15, maxAccuracyM: 20, streak: 2 };
+
+/** Two parts of the trail whose distances from a fix differ by less than this are equally good matches: it's GPS noise. */
+const SAME_DISTANCE_M = 10;
+/**
+ * How much nearer (along the trail) a match behind the last position must be to win over one ahead. At the turnaround
+ * of an out-and-back trail both legs match, one just behind and one just ahead, and this picks the way back, even when
+ * GPS noise makes the furthest fix up to about 20 m short of the turnaround. The cost: it can switch legs that much
+ * too early on the way out, which corrects itself by the turnaround.
+ */
+const PREFER_AHEAD_M = 40;
+const REPAIR_WITHIN_M = 50;
+const PACE_AFTER_M = 200;
+
+/**
+ * Every place where the trail passes closest to `p`: one per leg, however many vertices each leg has. `distM` is to
+ * the nearest of them (Infinity with no line) and `totalM` is the length of the lines, on the same scale as `atM`.
+ */
+function passes(p: Position, lines: Position[][]): { all: Projection[]; distM: number; totalM: number } {
+  const all: Projection[] = [];
+  let distM = Infinity;
+  // A segment's nearest point at its end vertex only counts if the next segment is also nearest at that vertex.
+  let atEnd: Projection | undefined, prev: Projection | undefined;
+  const totalM = projectOnSegments(p, lines, (n) => {
+    distM = Math.min(distM, n.distM);
+    const a = lines[n.l]?.[n.i - 1], b = lines[n.l]?.[n.i];
+    if (a && b && a[0] === b[0] && a[1] === b[1]) return; // a repeated point is not a segment
+    const joined = prev?.l === n.l;
+    if (atEnd && (!joined || n.t === 0)) all.push(atEnd);
+    if (n.t > 0 && n.t < 1) all.push(n);
+    if (n.t === 0 && !joined) all.push(n);
+    atEnd = n.t === 1 ? n : undefined;
+    prev = n;
+  });
+  if (atEnd) all.push(atEnd);
+  return { all, distM, totalM };
+}
+
+/** Of the passes as near as `nearestM` (give or take GPS noise), the one that best continues from `lastM`. */
+function continuing(all: Projection[], nearestM: number, lastM: number): Projection | undefined {
+  const cost = (n: Projection) => (n.atM >= lastM ? n.atM - lastM : lastM - n.atM + PREFER_AHEAD_M);
+  return all.filter((n) => n.distM <= nearestM + SAME_DISTANCE_M).reduce<Projection | undefined>((a, b) => (a && cost(a) <= cost(b) ? a : b), undefined);
+}
+
+/**
+ * Where a fix is along the trail. Pass the last `atM` back in as `lastAtM` (null for the first fix), so a trail that
+ * doubles back or crosses itself doesn't jump to the wrong leg.
+ * `atM` (in and out), `doneM` and `toGoM` are on the scale of `trail.lengthM`; the display lines are simplified, so
+ * their own length differs a little. `offM` is a real distance, to the nearest point of the whole trail.
+ */
+export function progress(p: Position, trail: FollowTrail, lastAtM: number | null): { atM: number; offM: number; doneM: number; toGoM: number } {
+  const { all, distM, totalM } = passes(p, trail.lines);
+  if (!(totalM > 0)) return { atM: 0, offM: distanceM(p, trail.start), doneM: 0, toGoM: trail.lengthM };
+  const scale = trail.lengthM / totalM;
+  const atM = Math.min(1, Math.max(0, locate(p, trail.lines, all, distM, lastAtM === null || !(scale > 0) ? null : lastAtM / scale) / totalM)) * trail.lengthM;
+  return { atM, offM: distM, doneM: atM, toGoM: trail.lengthM - atM };
+}
+
+/** The position along the lines, in the lines' own metres. */
+function locate(p: Position, lines: Position[][], all: Projection[], distM: number, lastM: number | null): number {
+  if (lastM === null) {
+    // At a trailhead that is both start and finish, people are starting.
+    const first = lines.find((l) => l.length > 1)?.[0];
+    const atStart = first && distanceM(p, first) <= OFF_ROUTE.triggerM;
+    return atStart ? nearestOnLines(p, lines, { fromM: 0, toM: 2 * OFF_ROUTE.triggerM }).atM : (continuing(all, distM, 0)?.atM ?? 0);
+  }
+  const window = { fromM: lastM - WINDOW.behindM, toM: lastM + WINDOW.aheadM };
+  const near = nearestOnLines(p, lines, window);
+  // On the trail, but not near the last position: a shortcut or a long gap, so look along the whole trail.
+  if (near.distM > OFF_ROUTE.triggerM && distM <= OFF_ROUTE.triggerM) return continuing(all, distM, lastM)?.atM ?? near.atM;
+  const inWindow = all.filter((n) => n.atM >= window.fromM && n.atM <= window.toM);
+  return continuing(inWindow, near.distM, lastM)?.atM ?? near.atM;
+}
+
+export type OffRoute = { off: boolean; streak: number };
+
+/**
+ * The off-route alert: on after two good fixes in a row more than 25 m from the trail, off again after one within
+ * 15 m. Fixes with poor accuracy change nothing.
+ */
+export function offRoute(s: OffRoute, offM: number, accuracy: number): OffRoute {
+  if (accuracy > OFF_ROUTE.maxAccuracyM) return s;
+  if (offM > OFF_ROUTE.triggerM) return { off: s.off || s.streak + 1 >= OFF_ROUTE.streak, streak: s.streak + 1 };
+  return { off: s.off && offM > OFF_ROUTE.clearM, streak: 0 };
+}
+
+/** Seconds to go at the pace so far; null until 200 m are done, when that pace starts to mean something. */
+export function timeToGoS(toGoM: number, movingS: number, doneM: number): number | null {
+  return doneM < PACE_AFTER_M || movingS <= 0 ? null : (toGoM * movingS) / doneM;
+}
+
+const DAY_MS = 86_400_000;
+const rad = (d: number) => (d * Math.PI) / 180;
+const deg = (r: number) => (r * 180) / Math.PI;
+
+/** The sun's declination in degrees and the equation of time in minutes (NOAA solar calculator, after Meeus). */
+function sun(t: number): { declination: number; eqTimeMin: number } {
+  const c = (t / DAY_MS + 2_440_587.5 - 2_451_545) / 36_525; // Julian centuries since 2000
+  const meanLon = rad(280.46646 + c * (36_000.76983 + c * 0.0003032));
+  const anomaly = rad(357.52911 + c * (35_999.05029 - 0.0001537 * c));
+  const eccentricity = 0.016708634 - c * (0.000042037 + 0.0000001267 * c);
+  const centre = Math.sin(anomaly) * (1.914602 - c * (0.004817 + 0.000014 * c)) + Math.sin(2 * anomaly) * (0.019993 - 0.000101 * c) + Math.sin(3 * anomaly) * 0.000289;
+  const node = rad(125.04 - 1934.136 * c);
+  const apparentLon = meanLon + rad(centre - 0.00569 - 0.00478 * Math.sin(node));
+  const obliquity = rad(23.439291 - 0.0130042 * c + 0.00256 * Math.cos(node));
+  const y = Math.tan(obliquity / 2) ** 2;
+  const eq = y * Math.sin(2 * meanLon) - 2 * eccentricity * Math.sin(anomaly) + 4 * eccentricity * y * Math.sin(anomaly) * Math.cos(2 * meanLon)
+    - 0.5 * y * y * Math.sin(4 * meanLon) - 1.25 * eccentricity ** 2 * Math.sin(2 * anomaly);
+  return { declination: deg(Math.asin(Math.sin(obliquity) * Math.sin(apparentLon))), eqTimeMin: 4 * deg(eq) };
+}
+
+/**
+ * Sunset on the day `day` falls in at that place (by the sun, so midnight is within an hour or two of the clock's);
+ * null when the sun doesn't set, or doesn't rise. For a flat horizon: in a valley the sun goes sooner.
+ */
+export function sunset(day: Date, at: Position): Date | null {
+  const [lon, lat] = at;
+  const offsetMs = (lon / 360) * DAY_MS;
+  const noon = (Math.floor((day.getTime() + offsetMs) / DAY_MS) + 0.5) * DAY_MS - offsetMs;
+  let t = noon;
+  // The sun moves a little between noon and sunset, so work it out again at the time found.
+  for (let i = 0; i < 3; i++) {
+    const { declination, eqTimeMin } = sun(t);
+    // 90.833°: the sun's upper edge on the horizon, with refraction.
+    const cosHour = Math.cos(rad(90.833)) / (Math.cos(rad(lat)) * Math.cos(rad(declination))) - Math.tan(rad(lat)) * Math.tan(rad(declination));
+    if (!(Math.abs(cosHour) <= 1)) return null;
+    t = noon + (4 * deg(Math.acos(cosHour)) - eqTimeMin) * 60_000;
+  }
+  return new Date(t);
+}
+
+/** Compass bearing from one point to another, in degrees: 0 is north, clockwise. */
+export function bearingDeg(a: Position, b: Position): number {
+  const dLon = rad(b[0] - a[0]), latA = rad(a[1]), latB = rad(b[1]);
+  const east = Math.sin(dLon) * Math.cos(latB);
+  const north = Math.cos(latA) * Math.sin(latB) - Math.sin(latA) * Math.cos(latB) * Math.cos(dLon);
+  return (deg(Math.atan2(east, north)) + 360) % 360;
+}
+
+function pointOf(n: Projection, lines: Position[][]): Position {
+  const a = lines[n.l]?.[n.i - 1] as Position, b = lines[n.l]?.[n.i] as Position;
+  return [a[0] + (b[0] - a[0]) * n.t, a[1] + (b[1] - a[1]) * n.t];
+}
+
+/** The nearest point of the trail; its start if the trail has no line. */
+export function nearestOnTrail(p: Position, trail: FollowTrail): Position {
+  const nearest = passes(p, trail.lines).all.reduce<Projection | undefined>((a, b) => (a && a.distM <= b.distM ? a : b), undefined);
+  return nearest ? pointOf(nearest, trail.lines) : trail.start;
+}
+
+/**
+ * The line that fills a gap, and its length. "trail" follows the trail between the points nearest the gap's two ends,
+ * and is null unless both ends are within 50 m of it. Where the trail passes an end more than once (two legs, or a
+ * loop's start and finish) it takes the shortest way, so a repair never adds distance the hiker may not have walked.
+ */
+export function repairLine(gap: Gap, mode: "trail" | "straight", trail?: FollowTrail): { line: Position[]; addedM: number } | null {
+  if (mode === "straight") return { line: [gap.fromAt, gap.toAt], addedM: distanceM(gap.fromAt, gap.toAt) };
+  if (!trail) return null;
+  const { lines } = trail;
+  const ends = [gap.fromAt, gap.toAt].map((p) => {
+    const { all, distM } = passes(p, lines);
+    return distM <= REPAIR_WITHIN_M ? all.filter((n) => n.distM <= Math.min(distM + SAME_DISTANCE_M, REPAIR_WITHIN_M)) : [];
+  });
+  let best: { from: Projection; to: Projection } | undefined;
+  for (const from of ends[0] ?? []) for (const to of ends[1] ?? []) {
+    if (!best || Math.abs(to.atM - from.atM) < Math.abs(best.to.atM - best.from.atM)) best = { from, to };
+  }
+  if (!best) return null;
+  const back = best.to.atM < best.from.atM;
+  const [a, b] = back ? [best.to, best.from] : [best.from, best.to];
+  // Vertices between the two points: from the end of a's segment to the start of b's.
+  const between = lines.slice(a.l, b.l + 1).flatMap((line, k) => line.slice(k === 0 ? a.i : 0, a.l + k === b.l ? b.i : undefined));
+  const line = [pointOf(a, lines), ...between, pointOf(b, lines)];
+  if (back) line.reverse();
+  return { line, addedM: lineLengthM(line) };
+}
+
+/** A position in degrees, minutes and seconds, to read out to emergency services: 35°16′51″ S 149°07′48″ E. */
+export function toDms(lat: number, lon: number): string {
+  const part = (d: number, positive: string, negative: string) => {
+    const s = Math.round(Math.abs(d) * 3600);
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${Math.floor(s / 3600)}°${two(Math.floor(s / 60) % 60)}′${two(s % 60)}″ ${d < 0 ? negative : positive}`;
+  };
+  return `${part(lat, "N", "S")} ${part(lon, "E", "W")}`;
+}
