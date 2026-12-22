@@ -97,11 +97,11 @@ function onTrail(r: Recording, f: Fix, joined: boolean): Pick<Recording, "armed"
   // One weak fix (trees, a gully) doesn't, as it can land there from a car park 55 m away, so weak ones have to stay on
   // the trail for 100 m. That's measured straight from the first of them, so wobble while standing still doesn't add up.
   if (!r.armed) {
-    const near = offM <= OFF_ROUTE.triggerM, counts = countsForDistance(f.accuracy);
-    let armFrom = joined ? r.armFrom : undefined;
-    if (counts) armFrom = near ? (armFrom ?? at(f)) : undefined;
-    const good = f.accuracy <= OFF_ROUTE.maxAccuracyM;
-    if (!(near && counts && (good || (armFrom && distanceM(armFrom, at(f)) >= ARM_AFTER_M)))) return { armFrom };
+    const began = joined ? r.armFrom : undefined;
+    if (!countsForDistance(f.accuracy)) return { armFrom: began };
+    if (offM > OFF_ROUTE.triggerM) return { armFrom: undefined };
+    const armFrom = began ?? at(f);
+    if (f.accuracy > OFF_ROUTE.maxAccuracyM && distanceM(armFrom, at(f)) < ARM_AFTER_M) return { armFrom };
   }
   const off = offRoute(r.offRoute ?? { off: false, streak: 0 }, offM, f.accuracy);
   return { armed: true, armFrom: undefined, following, offRoute: off, onPurpose: r.onPurpose === true && off.off };

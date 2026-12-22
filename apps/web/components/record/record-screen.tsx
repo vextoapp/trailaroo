@@ -235,8 +235,7 @@ export default function RecordScreen() {
   }, [rec, recId, trackTry]);
 
   // Where they are: the last fix, or after a reload the last point saved, until GPS answers.
-  const lastPoint = track.at(-1);
-  const here = snap?.lastFix ?? lastPoint;
+  const here = snap?.lastFix ?? track.at(-1);
   const at: Position | undefined = here && [here.lon, here.lat];
   const start0 = track[0];
   const ways = useWays({ on: active, here: at, trail: open?.trail, off: open?.offRoute?.off === true, start: start0 && [start0.lon, start0.lat] });

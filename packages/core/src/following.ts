@@ -75,7 +75,7 @@ export function follow(s: Following | undefined, p: Position, accuracy: number, 
   if (Math.abs(movedM) > 2 * distanceM(s.p, p) + TURN_M) {
     if (Math.max(Math.abs(s.netM), Math.abs(s.peakM)) < JUST_JOINED_M) return { following: join(p, atM, trail), offM };
     next.peakM = next.netM;
-    if (loop) Object.assign(next, { clear: false, back: false });
+    if (loop) next.clear = next.back = false;
     return { following: next, offM };
   }
   const way = s.reversed ? -1 : 1;
@@ -91,7 +91,7 @@ export function follow(s: Following | undefined, p: Position, accuracy: number, 
   else if (aheadM <= -TURN_M) {
     next.reversed = !s.reversed;
     next.peakM = next.netM;
-    next.back = -way * next.netM < 0;
+    next.back = way * next.netM > 0;
   }
   const outM = (next.reversed ? -1 : 1) * next.netM;
   // Back past where they joined, by more than wobble: that's going on to the other end.

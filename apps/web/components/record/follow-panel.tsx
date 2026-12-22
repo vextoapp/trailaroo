@@ -31,12 +31,13 @@ function SunLine({ backS, now, at, andBack }: { backS: number; now: number; at: 
   const sun = sunset(new Date(now), at)?.getTime();
   if (sun === undefined) return null;
   const spareS = (sun - now) / 1000 - backS;
+  const late = spareS < 0;
   const duration = durationText(Math.abs(spareS));
   return (
-    <p className={spareS < 0 ? "sun-late" : undefined}>
+    <p className={late ? "sun-late" : undefined}>
       <Icon small id="i-sunset" />{" "}
-      <strong>{spareS < 0 ? rt("record.sun.after.title", { duration }) : rt("record.sun.before.title")}</strong>{" "}
-      {spareS < 0
+      <strong>{late ? rt("record.sun.after.title", { duration }) : rt("record.sun.before.title")}</strong>{" "}
+      {late
         ? rt(andBack ? "record.sun.after.return" : "record.sun.after.body", { time: timeText(sun) })
         : rt(andBack ? "record.sun.before.return" : "record.sun.before.body", { duration })}
     </p>

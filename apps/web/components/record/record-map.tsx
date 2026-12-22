@@ -123,8 +123,6 @@ export default function RecordMap(props: Props) {
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(node);
     map.on("load", () => setReady(true));
-    // Dragging or zooming by hand ends "follow me": the screen's Centre on me button turns it back on.
-    // Only events with an originalEvent came from the person (wheel, pinch, the zoom buttons); easeTo below has none.
     map.on("click", (ev) => latest.current.onPick?.([ev.lngLat.lng, ev.lngLat.lat]));
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Enter" || ev.target !== map.getCanvas()) return;
@@ -132,6 +130,8 @@ export default function RecordMap(props: Props) {
       latest.current.onPick?.([c.lng, c.lat]);
     };
     node.addEventListener("keydown", onKey);
+    // Dragging or zooming by hand ends "follow me": the screen's Centre on me button turns it back on.
+    // Only events with an originalEvent came from the person (wheel, pinch, the zoom buttons); easeTo below has none.
     map.on("dragstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("zoomstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("error", (ev) => {

@@ -118,7 +118,7 @@ export function GapRepairChips({ gap, n, trail, onChoose }: { gap: Gap; n: numbe
     <>
       {/* biome-ignore lint/a11y/useSemanticElements: a row of toggle chips, as in the mock-up, not a form's fieldset */}
       <div className="chips wrap" role="group" aria-label={rt("gap.choose", { n })} aria-describedby={noTrail ? why : undefined}>
-        {trail && (adds.trail === undefined ? chip("trail", rt("gap.trail.off"), undefined, true) : chip("trail", rt("gap.trail", { distance: formatDistance(adds.trail) }), adds.trail))}
+        {trail && chip("trail", adds.trail === undefined ? rt("gap.trail.off") : rt("gap.trail", { distance: formatDistance(adds.trail) }), adds.trail, noTrail)}
         {chip("straight", rt("gap.straight", { distance: formatDistance(adds.straight) }), adds.straight)}
         {chip("none", rt("gap.none"))}
       </div>
