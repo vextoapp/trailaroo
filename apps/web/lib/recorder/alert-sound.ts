@@ -12,6 +12,12 @@ export function unlockAudio(): void {
   }
 }
 
+/** Call when the recording ends, so the phone doesn't keep its sound hardware awake for nothing. */
+export function closeAudio(): void {
+  void audio?.close().catch(() => {});
+  audio = undefined;
+}
+
 /** One tone: `freq` Hz, `at` seconds from now. The short fades stop it clicking. */
 function tone(ctx: AudioContext, freq: number, at: number) {
   const start = ctx.currentTime + at;

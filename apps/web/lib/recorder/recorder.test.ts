@@ -44,10 +44,10 @@ const granted = (_: string, fn: () => Promise<void>) => fn().then(() => true);
 const START = { activity: "hiking", batterySaver: false, autoPauseOn: false, offRouteOn: true } as const;
 
 let n = 0;
-function setup(db: RecorderDb = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `rec${n++}` }), o: { lock?: typeof granted; flag?: (on: boolean) => boolean; alert?: () => void } = {}) {
+function setup(db: RecorderDb = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `rec${n++}` }), o: { lock?: typeof granted; flag?: (on: boolean) => boolean; alert?: () => void; silence?: () => void } = {}) {
   const clock = { now: 0 };
   const gps = fakeSource();
-  const r = createRecorder({ db, source: gps.source, now: () => clock.now, lock: o.lock ?? granted, flag: o.flag ?? (() => true), alert: o.alert });
+  const r = createRecorder({ db, source: gps.source, now: () => clock.now, lock: o.lock ?? granted, flag: o.flag ?? (() => true), alert: o.alert, silence: o.silence });
   const snaps: LiveSnapshot[] = [];
   r.subscribe((s) => snaps.push(s));
   const last = () => snaps.at(-1) as LiveSnapshot;
@@ -617,6 +617,45 @@ describe("following a trail", () => {
     expect(f.now()?.offRoute?.off).toBe(false);
     await f.go(30, 30);
     expect(f.alerts()).toBe(2);
+  });
+
+  it("arms the alert only once they've been on the trail: walking to it from 200 m away is quiet", async () => {
+    const f = await following();
+    await f.go(200, 170, 140, 110, 80, 50, 30);
+    expect(f.now()?.offRoute?.off ?? false).toBe(false);
+    expect(f.now()?.following).toBeUndefined();
+    await f.go(10, 0, 0);
+    expect(f.alerts()).toBe(0);
+    await f.go(30, 40, 60, 80);
+    expect(f.now()?.offRoute?.off).toBe(true);
+    expect(f.alerts()).toBe(1);
+  });
+
+  it("keeps knowing the trail's break was crossed after a reload", async () => {
+    // The second piece starts 150 m on from the first one's end.
+    const pieces: [number, number][][] = [[[149.1, -35.3], [149.10005, -35.3]], [[149.1017, -35.3], [149.111, -35.3]]];
+    const a = await following({ trail: { ...trail, lines: pieces } });
+    await a.go(0, 0);
+    expect(a.now()?.following?.broken).toBe(false);
+    a.clock.now = 200_000;
+    a.gps.emit(fix(200_000, 175));
+    await a.r.points(a.rec.id);
+    expect(a.now()?.following?.broken).toBe(true);
+    const b = setup(a.db);
+    b.clock.now = 210_000;
+    expect((await b.r.resume())?.following?.broken).toBe(true);
+  });
+
+  it("lets the sound go when the recording is finished or discarded", async () => {
+    const silence = vi.fn();
+    const s = setup(undefined, { silence });
+    await s.r.start({ ...START, trail });
+    expect(silence).not.toHaveBeenCalled();
+    await s.r.finish();
+    expect(silence).toHaveBeenCalledTimes(1);
+    const second = await s.r.start({ ...START, trail });
+    await s.r.discard(second.id);
+    expect(silence).toHaveBeenCalledTimes(2);
   });
 
   it("stays quiet when leaving on purpose, until back on the trail", async () => {

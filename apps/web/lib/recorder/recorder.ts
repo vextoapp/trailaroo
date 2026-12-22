@@ -26,7 +26,7 @@ import { forgetAccount, lastAccount, signedInAccount } from "../account";
 import { browserLocation, type LocationError, type LocationSource } from "../location";
 import { outbox } from "../outbox";
 import { isSignedIn, SIGNED_IN_EVENT, sessionEpoch, sessionShared } from "../signed-in";
-import { offRouteAlert } from "./alert-sound";
+import { closeAudio, offRouteAlert } from "./alert-sound";
 import { openRecorderDb, type RecorderDb, type Recording, type Waypoint } from "./db";
 import { setRecordingFlag } from "./recording-flag";
 import { createUploader, type Uploader } from "./upload";
@@ -87,6 +87,8 @@ const gapFrom = (r: Recording) => Math.max(r.lastFixAt ?? 0, r.pauses.at(-1)?.to
 function onTrail(r: Recording, f: Fix): Pick<Recording, "following" | "offRoute" | "onPurpose"> {
   if (!r.trail) return {};
   const { following, offM } = follow(r.following, at(f), f.accuracy, r.trail);
+  // Until they've been on the trail they can't have left it: they're walking to it.
+  if (!following) return {};
   const off = offRoute(r.offRoute ?? { off: false, streak: 0 }, offM, f.accuracy);
   return { following, offRoute: off, onPurpose: r.onPurpose === true && off.off };
 }
@@ -100,6 +102,7 @@ export function createRecorder({
   flag = setRecordingFlag,
   session,
   alert,
+  silence,
 }: {
   db: RecorderDb;
   source: LocationSource;
@@ -110,6 +113,8 @@ export function createRecorder({
   session?: () => { signedIn: boolean; epoch: string };
   /** The sound and buzz for leaving the trail. Here, not on the screen, so it's heard on any page of the app. */
   alert?: () => void;
+  /** Lets go of what `alert` needs, once a recording has ended. */
+  silence?: () => void;
 }) {
   let rec: Recording | undefined;
   let pts: Point[] = [];
@@ -489,6 +494,7 @@ export function createRecorder({
         const done = await save(next);
         stopGps();
         letGo();
+        silence?.();
         auto = { paused: false };
         gapOpen = false;
         publish();
@@ -509,6 +515,7 @@ export function createRecorder({
         if (rec?.id !== id) return;
         stopGps();
         letGo();
+        silence?.();
         rec = undefined;
         pts = [];
         lastFix = undefined;
@@ -632,7 +639,7 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
   if (!shared) {
     const db = openRecorderDb();
     sharedDb = db;
-    const r = createRecorder({ db, source, alert: offRouteAlert, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch() }) });
+    const r = createRecorder({ db, source, alert: offRouteAlert, silence: closeAudio, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch() }) });
     shared = r;
     const box = outbox();
     const up = createUploader({ db, outbox: box, account: signedInAccount, lastAccount, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch(), shared: sessionShared() }), save: (id, patch) => r.update(id, patch) });
