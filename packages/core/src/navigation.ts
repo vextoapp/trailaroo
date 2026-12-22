@@ -1,4 +1,4 @@
-import { distanceM, lineLengthM, nearestOnLines, type Position, type Projection, projectOnSegments } from "./geo";
+import { distanceM, lineLengthM, nearestOnLines, nearestProjection, type Position, type Projection, projectOnSegments } from "./geo";
 import type { Gap } from "./recording";
 
 /** The trail a recording follows: what navigation needs, carried on the recording so it works offline. */
@@ -14,10 +14,19 @@ const SAME_DISTANCE_M = 10;
  * How much nearer (along the trail) a match behind the last position must be to win over one ahead. At the turnaround
  * of an out-and-back trail both legs match, one just behind and one just ahead, and this picks the way back, even when
  * GPS noise makes the furthest fix up to about 20 m short of the turnaround. The cost: it can switch legs that much
- * too early on the way out, which corrects itself by the turnaround.
+ * too early on the way out, which corrects itself by the turnaround. Someone who turns back more than about 20 m early
+ * while the legs overlap looks the same as someone retracing the way out, so their distance done counts back down.
  */
 const PREFER_AHEAD_M = 40;
 const REPAIR_WITHIN_M = 50;
+/**
+ * The widest break in the mapped trail that a repair crosses. A break is filled with a straight link nobody mapped, so
+ * it gets the same slack as the gap's two ends together (50 m each): enough for a road or car park, but not for pieces
+ * that are stored in an odd order or kilometres apart.
+ */
+const MAX_BREAK_M = 2 * REPAIR_WITHIN_M;
+/** A trail whose two ends are this close is a loop, as in routeType(): many start and finish at different corners of a car park. */
+const LOOP_ENDS_M = 300;
 const PACE_AFTER_M = 200;
 
 /**
@@ -73,7 +82,7 @@ function locate(p: Position, lines: Position[][], all: Projection[], distM: numb
     return atStart ? nearestOnLines(p, lines, { fromM: 0, toM: 2 * OFF_ROUTE.triggerM }).atM : (continuing(all, distM, 0)?.atM ?? 0);
   }
   const window = { fromM: lastM - WINDOW.behindM, toM: lastM + WINDOW.aheadM };
-  const near = nearestOnLines(p, lines, window);
+  const near = nearestProjection(p, lines, window) ?? { distM: Infinity, atM: lastM };
   // On the trail, but not near the last position: a shortcut or a long gap, so look along the whole trail.
   if (near.distM > OFF_ROUTE.triggerM && distM <= OFF_ROUTE.triggerM) return continuing(all, distM, lastM)?.atM ?? near.atM;
   const inWindow = all.filter((n) => n.atM >= window.fromM && n.atM <= window.toM);
@@ -152,35 +161,54 @@ function pointOf(n: Projection, lines: Position[][]): Position {
 
 /** The nearest point of the trail; its start if the trail has no line. */
 export function nearestOnTrail(p: Position, trail: FollowTrail): Position {
-  const nearest = passes(p, trail.lines).all.reduce<Projection | undefined>((a, b) => (a && a.distM <= b.distM ? a : b), undefined);
+  const nearest = nearestProjection(p, trail.lines);
   return nearest ? pointOf(nearest, trail.lines) : trail.start;
 }
 
 /**
- * The line that fills a gap, and its length. "trail" follows the trail between the points nearest the gap's two ends,
- * and is null unless both ends are within 50 m of it. Where the trail passes an end more than once (two legs, or a
- * loop's start and finish) it takes the shortest way, so a repair never adds distance the hiker may not have walked.
+ * The ways along the trail between two of its points, `a` before `b`: straight there and, when the trail's ends meet,
+ * the other way round through the start. Each is a list of pieces, split where the mapped trail has a break.
+ */
+function waysBetween(a: Projection, b: Projection, lines: Position[][]): Position[][][] {
+  const upTo = (n: Projection) => [...(lines[n.l] ?? []).slice(0, n.i), pointOf(n, lines)];
+  const onFrom = (n: Projection) => [pointOf(n, lines), ...(lines[n.l] ?? []).slice(n.i)];
+  const direct = a.l === b.l
+    ? [[pointOf(a, lines), ...(lines[a.l] ?? []).slice(a.i, b.i), pointOf(b, lines)]]
+    : [onFrom(a), ...lines.slice(a.l + 1, b.l), upTo(b)];
+  const points = lines.flat();
+  const loop = distanceM(points[0] as Position, points.at(-1) as Position) <= LOOP_ENDS_M;
+  return loop ? [direct, [onFrom(b), ...lines.slice(b.l + 1), ...lines.slice(0, a.l), upTo(a)].reverse().map((l) => l.reverse())] : [direct];
+}
+
+/**
+ * The line that fills a gap, and its length. "trail" follows the trail between the points nearest the gap's two ends.
+ * Where there is more than one way (overlapping legs, or either way round a loop) it takes the shortest, counting any
+ * breaks between the trail's pieces, so it can fall short of what was walked: a gap that hid a whole lap adds none of
+ * it. Apart from a loop's start it doesn't take short cuts where the trail meets itself, so a gap across the junction
+ * of a loop on a stem comes out as the whole loop. Null unless both ends are within 50 m of the trail, and null when
+ * the shortest way crosses a break of more than 100 m.
  */
 export function repairLine(gap: Gap, mode: "trail" | "straight", trail?: FollowTrail): { line: Position[]; addedM: number } | null {
   if (mode === "straight") return { line: [gap.fromAt, gap.toAt], addedM: distanceM(gap.fromAt, gap.toAt) };
   if (!trail) return null;
   const { lines } = trail;
-  const ends = [gap.fromAt, gap.toAt].map((p) => {
+  const [starts = [], finishes = []] = [gap.fromAt, gap.toAt].map((p) => {
     const { all, distM } = passes(p, lines);
-    return distM <= REPAIR_WITHIN_M ? all.filter((n) => n.distM <= Math.min(distM + SAME_DISTANCE_M, REPAIR_WITHIN_M)) : [];
+    return all.filter((n) => n.distM <= Math.min(distM + SAME_DISTANCE_M, REPAIR_WITHIN_M));
   });
-  let best: { from: Projection; to: Projection } | undefined;
-  for (const from of ends[0] ?? []) for (const to of ends[1] ?? []) {
-    if (!best || Math.abs(to.atM - from.atM) < Math.abs(best.to.atM - best.from.atM)) best = { from, to };
+  let best: { line: Position[]; addedM: number; breakM: number } | undefined;
+  for (const from of starts) for (const to of finishes) {
+    const back = (from.l - to.l || from.i - to.i || from.t - to.t) > 0;
+    for (const way of back ? waysBetween(to, from, lines) : waysBetween(from, to, lines)) {
+      const pieces = way.filter((l) => l.length > 0);
+      const line = pieces.flat();
+      const addedM = lineLengthM(line);
+      if (best && best.addedM <= addedM) continue;
+      const breakM = Math.max(0, ...pieces.slice(1).map((l, k) => distanceM(pieces[k]?.at(-1) as Position, l[0] as Position)));
+      best = { line: back ? line.reverse() : line, addedM, breakM };
+    }
   }
-  if (!best) return null;
-  const back = best.to.atM < best.from.atM;
-  const [a, b] = back ? [best.to, best.from] : [best.from, best.to];
-  // Vertices between the two points: from the end of a's segment to the start of b's.
-  const between = lines.slice(a.l, b.l + 1).flatMap((line, k) => line.slice(k === 0 ? a.i : 0, a.l + k === b.l ? b.i : undefined));
-  const line = [pointOf(a, lines), ...between, pointOf(b, lines)];
-  if (back) line.reverse();
-  return { line, addedM: lineLengthM(line) };
+  return best && best.breakM <= MAX_BREAK_M ? { line: best.line, addedM: best.addedM } : null;
 }
 
 /** A position in degrees, minutes and seconds, to read out to emergency services: 35°16′51″ S 149°07′48″ E. */

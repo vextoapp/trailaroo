@@ -224,17 +224,23 @@ export function projectOnSegments(p: Position, lines: Position[][], visit: (n: P
   return along;
 }
 
+/** The nearest point of a multi-line to `p`, unrounded; with `window`, of the part from `fromM` to `toM` along it. */
+export function nearestProjection(p: Position, lines: Position[][], window?: { fromM: number; toM: number }): Projection | undefined {
+  let best: Projection | undefined;
+  projectOnSegments(p, lines, (n) => {
+    if (n.distM < (best?.distM ?? Infinity)) best = n;
+  }, window);
+  return best;
+}
+
 /**
  * Distance from a point to the nearest point on a multi-line, and how far along the route (across
  * the lines in order) that nearest point is. Whole metres. With `window`, only the part of the route
  * from `fromM` to `toM` along it is searched (`distM` is Infinity when the window misses the route).
  */
 export function nearestOnLines(p: Position, lines: Position[][], window?: { fromM: number; toM: number }): { distM: number; atM: number } {
-  let best = Infinity, bestAt = 0;
-  projectOnSegments(p, lines, (n) => {
-    if (n.distM < best) { best = n.distM; bestAt = n.atM; }
-  }, window);
-  return { distM: Math.round(best), atM: Math.round(bestAt) };
+  const best = nearestProjection(p, lines, window);
+  return { distM: Math.round(best?.distM ?? Infinity), atM: Math.round(best?.atM ?? 0) };
 }
 
 /** The part of a line between `fromM` and `toM` along it, with the cut points interpolated. */

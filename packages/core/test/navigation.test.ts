@@ -128,6 +128,12 @@ describe("progress", () => {
     const trail = trailOf([[at(-200, 50), at(0, 50), at(0, 2000)]]);
     expect(progress(at(0, 460), trail, 100).atM).toBeCloseTo(600, 0);
   });
+  it("compares exact distances with the 25 m limit", () => {
+    // 25.4 m from the part in the window (25 when rounded), and right on a later leg outside it.
+    const trail = trailOf([[at(0, 0), at(0, 1000), at(25.4, 1000), at(25.4, 0)]]);
+    expect(progress(at(25.4, 200), trail, 200).atM).toBeCloseTo(1825.4, 0);
+    expect(progress(at(24.6, 200), trail, 200).atM).toBeCloseTo(200, 0);
+  });
   it("keeps its place while the hiker is off the trail everywhere", () => {
     const r = progress(at(-60, 300), bigSquare, 290);
     expect(r.atM).toBeCloseTo(300, 0);
@@ -289,8 +295,40 @@ describe("repairLine", () => {
   });
   it("takes the shortest way when legs overlap, so it never adds a trip to the far end", () => {
     expect(repairLine(gap(at(0, 300), at(5, 500)), "trail", outAndBack(5))?.addedM).toBeCloseTo(200, 0);
-    // Finishing a loop: the finish is also the start, 3,900 m away the long way round.
-    expect(repairLine(gap(at(100, 0), at(0, 0)), "trail", bigSquare)?.addedM).toBeCloseTo(100, 0);
+  });
+  it("goes through a loop's start, in either direction", () => {
+    const before = at(50, 0), after = at(0, 50); // 50 m before the finish, 50 m after the start
+    for (const [from, to] of [[before, after], [after, before]] as const) {
+      const r = repairLine(gap(from, to), "trail", bigSquare);
+      expect(r?.addedM).toBeCloseTo(100, 0);
+      expect(distanceM(r?.line[0] as Position, from)).toBeLessThan(0.1);
+      expect(distanceM(r?.line.at(-1) as Position, to)).toBeLessThan(0.1);
+      expect(r?.line.some((p) => distanceM(p, at(0, 0)) < 0.1)).toBe(true);
+    }
+    // Still the direct way when that is shorter.
+    expect(repairLine(gap(at(0, 500), at(500, 1000)), "trail", bigSquare)?.addedM).toBeCloseTo(1000, 0);
+  });
+  it("goes through a loop's start when it finishes at the other corner of the car park, but not across a wide one", () => {
+    const loop = (short: number) => trailOf([[at(0, 0), at(0, 1000), at(1000, 1000), at(1000, 0), at(short, 0)]], { routeType: "loop" });
+    expect(repairLine(gap(at(150, 0), at(0, 50)), "trail", loop(80))?.addedM).toBeCloseTo(200, 0);
+    expect(repairLine(gap(at(250, 0), at(0, 50)), "trail", loop(200))).toBeNull();
+  });
+  it("never joins the ends of a trail that isn't a loop", () => {
+    const horseshoe = trailOf([[at(0, 0), at(0, 1000), at(400, 1000), at(400, 0)]]);
+    expect(repairLine(gap(at(0, 100), at(400, 100)), "trail", horseshoe)?.addedM).toBeCloseTo(2200, 0);
+  });
+  it("is null across a large break between pieces, but still repairs a small one or a gap inside one piece", () => {
+    const pieces = (breakM: number) => trailOf([[at(0, 0), at(0, 200)], [at(0, 200 + breakM), at(0, 400 + breakM)]]);
+    expect(repairLine(gap(at(0, 190), at(0, 3210)), "trail", pieces(3000))).toBeNull();
+    expect(repairLine(gap(at(0, 3210), at(0, 190)), "trail", pieces(3000))).toBeNull();
+    expect(repairLine(gap(at(0, 190), at(0, 300)), "trail", pieces(90))?.addedM).toBeCloseTo(110, 0);
+    expect(repairLine(gap(at(0, 50), at(0, 150)), "trail", pieces(3000))?.addedM).toBeCloseTo(100, 0);
+  });
+  it("counts breaks when it picks the shortest way", () => {
+    // From the end of the first piece, the hiker's next point is 130 m on across the 90 m break (only 40 m of it on the
+    // trail), or 101 m back along the second piece, which passes 5 m from where they were.
+    const trail = trailOf([[at(0, 0), at(0, 100)], [at(90, 100), at(90, 60), at(0, 105), at(-60, 105)]]);
+    expect(repairLine(gap(at(0, 100), at(90, 60)), "trail", trail)?.addedM).toBeLessThan(105);
   });
   it("is null along a trail with no line, or with no trail", () => {
     expect(repairLine(gap(at(0, 0), at(0, 100)), "trail")).toBeNull();
