@@ -54,11 +54,12 @@ const seeded = (seed: number) => () => {
   return seed / 2_147_483_648;
 };
 
-async function trailLine(page: Page): Promise<Position[]> {
-  const res = await page.request.get(`/v1/trails/${FIXTURE_SLUG}`);
+async function trailLines(page: Page, slug: string): Promise<Position[][]> {
+  const res = await page.request.get(`/v1/trails/${slug}`);
   expect(res.ok()).toBe(true);
-  return trailSchema.parse(await res.json()).lines[0] as Position[];
+  return trailSchema.parse(await res.json()).lines;
 }
+const trailLine = async (page: Page) => (await trailLines(page, FIXTURE_SLUG))[0] as Position[];
 const serious = async (page: Page) =>
   (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations.filter((v) => v.impact === "serious" || v.impact === "critical");
 
@@ -240,15 +241,121 @@ test("the emergency sheet works offline and shows the position", async ({ page, 
   expect(sms).toMatch(/^sms:\?&body=/);
   expect(sms).toContain(`${end[1].toFixed(5)}, ${end[0].toFixed(5)}`);
   await expect(sheet.getByText("At the trail start, 100 m back along the trail")).toBeVisible();
-  // No newer reading: it says how old the position is.
+  expect(sms).toMatch(/&body=My position: /);
+  // No newer reading: it says how old the position is, here and in the text.
   await page.clock.runFor(120_000);
   await expect(sheet.getByText(/This is from 2\smin ago/)).toBeVisible();
+  const oldSms = decodeURIComponent((await sheet.getByRole("link", { name: /Send my position by text/ }).getAttribute("href")) ?? "");
+  expect(oldSms).toMatch(/&body=My last known position: -33\.\d{5}, 151\.\d{5} \(accurate to 5 m, from \d+:\d\d\s[ap]m, 2\smin ago\)$/);
   await page.keyboard.press("Escape");
   await expect(button).toBeFocused();
   // After a reload with no signal, the last saved position is still there.
   await page.reload();
   await page.getByRole("button", { name: "Emergency" }).click();
   await expect(sheet.locator(".coords")).toHaveText(/^-33\.\d{5}, 151\.\d{5}$/);
+});
+
+/** What the emergency sheet says about the trail's start. */
+async function roadAccess(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Emergency" }).click();
+  const text = await page.getByRole("dialog", { name: "Emergency" }).getByText(/^At the trail start/).innerText();
+  await page.keyboard.press("Escape");
+  return text;
+}
+const MOVED = "You've moved since GPS last placed you on the trail, so what's left isn't shown.";
+
+test("leaving the trail with poor GPS never shows the old place on it as where they are", async ({ page, context }) => {
+  const { line, end } = await follow(context, page, STRAIGHT_M);
+  expect(await roadAccess(page)).toContain("back along the trail");
+  await walk(context, page, [end, aside(line, end, 120)], { speedMps: 1, accuracy: 30 });
+  await expect(banner(page)).toHaveCount(0); // too inaccurate to say they've left it
+  await expect(progress(page)).toHaveText(MOVED);
+  expect(await roadAccess(page)).toMatch(/in a straight line, bearing \d+°/);
+  await page.getByRole("button", { name: "Pocket" }).click();
+  await expect(page.getByRole("dialog", { name: "Pocket screen" })).toBeVisible();
+  await expect(page.getByText(/to go$/)).toHaveCount(0);
+});
+
+test("leaving the trail during a pause never shows the old place on it as where they are", async ({ page, context }) => {
+  const { line, end } = await follow(context, page, STRAIGHT_M);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(page.getByText("Paused. Until you resume, your track isn't being recorded and wrong-turn alerts are off.")).toBeVisible();
+  const far = aside(line, end, 120);
+  await leave(context, page, end, far);
+  await expect(banner(page)).toHaveCount(0);
+  await expect(progress(page)).toHaveText(MOVED);
+  expect(await roadAccess(page)).toMatch(/in a straight line, bearing \d+°/);
+  // Checking starts again with Resume.
+  await page.getByRole("button", { name: "Resume" }).click();
+  await leave(context, page, far, aside(line, end, 124));
+  await expect(banner(page)).toHaveText("You're 120 m off the trail");
+});
+
+test("pausing off the trail leaves the distance out of the banner", async ({ page, context }) => {
+  const { line, end } = await follow(context, page, STRAIGHT_M);
+  const off = aside(line, end, 40);
+  await leave(context, page, end, off);
+  await expect(banner(page)).toHaveText("You're 40 m off the trail");
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  const paused = page.getByRole("heading", { name: "You were off the trail when you paused" });
+  await expect(paused).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  expect(await serious(page)).toEqual([]);
+  await leave(context, page, off, end);
+  await expect(paused).toBeVisible();
+  await page.getByRole("button", { name: "Pocket" }).click();
+  await expect(page.getByText("You're off the trail. Unlock to see the way back.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Tap to show the map" }).click();
+  await page.getByRole("button", { name: "Resume" }).click();
+  await leave(context, page, end, aside(line, end, 3));
+  await expect(paused).toHaveCount(0);
+  await expect(banner(page)).toHaveCount(0);
+});
+
+test("walking to the trail is quiet; leaving it after raises one alert", async ({ page, context }) => {
+  await page.addInitScript(() => {
+    let buzzes = 0;
+    navigator.vibrate = () => {
+      document.documentElement.dataset.buzzes = String(++buzzes);
+      return true;
+    };
+  });
+  const buzzes = () => page.evaluate(() => document.documentElement.dataset.buzzes);
+  const line = await trailLine(page);
+  const start = line[0] as Position, away = aside(line, start, 200);
+  await startGps(context, page, away);
+  await page.goto(`/record?trail=${FIXTURE_SLUG}`);
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await leave(context, page, away, aside(line, start, 190));
+  await expect(progress(page)).toHaveText(/^The trail is 190 m away, to the [a-z-]+\. Progress shows once you're on it\.$/);
+  await expect(page.getByText(/You've left the trail/)).toHaveCount(0);
+  await expect(banner(page)).toHaveCount(0);
+  await walk(context, page, [aside(line, start, 190), start], { speedMps: 2 });
+  await walk(context, page, stretch(line, 0, STRAIGHT_M), { speedMps: 3 });
+  await expect(progress(page).locator(".stat", { hasText: "done" })).toBeVisible();
+  expect(await buzzes()).toBeUndefined();
+  const end = stretch(line, 0, STRAIGHT_M).at(-1) as Position;
+  await leave(context, page, end, aside(line, end, 60));
+  await expect(banner(page)).toBeVisible();
+  expect(await buzzes()).toBe("1");
+});
+
+test("a trail mapped in pieces stops counting to go once a wide break is crossed", async ({ page, context }) => {
+  // Two pieces, 158 m apart, in order.
+  const slug = "tenil-beach-walk-13614132";
+  const [first, second] = (await trailLines(page, slug)) as [Position[], Position[]];
+  const near = first.slice(-6);
+  await startGps(context, page, near[0] as Position);
+  await page.goto(`/record?trail=${slug}`);
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await walk(context, page, near, { speedMps: 3 });
+  await expect(progress(page).locator(".stat", { hasText: "to go" }).first()).toBeVisible();
+  await walk(context, page, [first.at(-1) as Position, ...second.slice(0, 6)], { speedMps: 3 });
+  const why = "This trail is mapped in pieces with breaks between them, so what's left can't be worked out.";
+  await expect(progress(page)).toHaveText(why);
+  expect(await roadAccess(page)).toMatch(/in a straight line/);
+  await page.reload();
+  await expect(progress(page)).toHaveText(why);
 });
 
 test("a gap can be filled along the trail, and its distance is marked estimated", async ({ page, context }) => {
@@ -310,6 +417,13 @@ test("a hike that's only in the account can have its gap filled, and the account
   await page.goto("/record");
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   await walk(context, page, second, { speedMps: 3 });
+  // A second gap, 60 m along.
+  await page.goto("about:blank");
+  const third = stretch(line, 260, 300);
+  await context.setGeolocation({ longitude: (third[0] as Position)[0], latitude: (third[0] as Position)[1], accuracy: 5 });
+  await page.goto("/record");
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await walk(context, page, third, { speedMps: 3 });
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Finish" }).click();
   await expect(page.locator(".save-status .status-line")).toHaveText("Saved to your account", { timeout: 30_000 });
@@ -327,4 +441,13 @@ test("a hike that's only in the account can have its gap filled, and the account
   const estimated = async () => z.object({ estimatedM: z.number().nullable() }).parse(await (await page.request.get(`/v1/activities/${id}`)).json()).estimatedM ?? 0;
   await expect.poll(estimated, { timeout: 30_000 }).toBeGreaterThan(90);
   expect(await estimated()).toBeLessThan(110);
+  // Two choices one straight after the other: both are kept.
+  const other = page.getByRole("group", { name: "How to fill gap 2" }).getByRole("button", { name: /^Follow the trail, / });
+  const straight = page.getByRole("group", { name: "How to fill gap 1" }).getByRole("button", { name: /^Straight line/ });
+  const [a, b] = await Promise.all([other.elementHandle(), straight.elementHandle()]);
+  await page.evaluate((chips) => { for (const c of chips) (c as HTMLElement).click(); }, [a, b]);
+  await expect(straight).toHaveAttribute("aria-pressed", "true");
+  await expect(other).toHaveAttribute("aria-pressed", "true");
+  const repairs = async () => z.object({ gaps: z.array(z.object({ repair: z.string().optional() })) }).parse(await (await page.request.get(`/v1/activities/${id}`)).json()).gaps.map((g) => g.repair);
+  await expect.poll(repairs, { timeout: 30_000 }).toEqual(["straight", "trail"]);
 });
