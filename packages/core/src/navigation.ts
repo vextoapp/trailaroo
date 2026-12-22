@@ -204,10 +204,12 @@ function network(lines: Position[][]): { nodes: Node[]; firstOf: (l: number, i: 
     const before = nodes.length - 1;
     const first = add(start, l, at, true);
     if (before >= 0) link(before, first, distanceM(nodes[before]?.p as Position, start));
+    const mine: number[] = [];
+    firsts[l] = mine;
     for (let i = 1; i < line.length; i++) {
       const segM = distanceM(line[i - 1] as Position, line[i] as Position);
       const parts = partsOf(segM);
-      (firsts[l] ??= [])[i] = nodes.length;
+      mine[i] = nodes.length;
       for (let k = 1; k <= parts; k++) {
         const n = add(pointOf({ l, i, t: k / parts }, lines), l, at + (k / parts) * segM, k === parts);
         link(n - 1, n, segM / parts);
@@ -296,7 +298,8 @@ export function repairer(trail: FollowTrail): (gap: Pick<Gap, "fromAt" | "toAt">
       return all.filter((n) => n.distM <= Math.min(distM + SAME_DISTANCE_M, REPAIR_WITHIN_M));
     });
     if (!starts.length || !finishes.length) return null;
-    const { nodes, firstOf } = (built ??= network(trail.lines));
+    built ??= network(trail.lines);
+    const { nodes, firstOf } = built;
     const size = nodes.length;
     // The gap's ends join the network for this repair only: each between the two nodes beside it, and to the other
     // ends in the same step. The nodes beside them only gain links to the ends, which are taken off again after.

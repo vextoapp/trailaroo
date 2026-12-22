@@ -131,6 +131,18 @@ const overlapS = (spans: Span[], from: number, to: number) =>
   disjoint(spans).reduce((sum, s) => sum + Math.max(0, Math.min(s.to, to) - Math.max(s.from, from)), 0) / 1000;
 
 /**
+ * Seconds in gaps, beyond what pauses already cover. Moving time counts them (nobody knows if the person moved), but
+ * the recorded distance doesn't, so a pace over the recorded distance has to leave them out.
+ */
+export const unrecordedS = (o: { pauses: Span[]; autoPauses: Span[]; gaps: Gap[] }): number => {
+  const paused = [...o.pauses, ...o.autoPauses];
+  return overlapS([...paused, ...o.gaps], 0, Number.POSITIVE_INFINITY) - overlapS(paused, 0, Number.POSITIVE_INFINITY);
+};
+
+/** What repaired gaps add, in metres. Always shown apart from the recorded distance, as estimated. */
+export const estimatedM = (gaps: Gap[]): number => gaps.reduce((sum, g) => sum + (g.repair && g.repair !== "none" ? (g.addedM ?? 0) : 0), 0);
+
+/**
  * Distance, climb and times for a recording. Distance sums consecutive points that both count for distance inside
  * one piece, so it never bridges a manual pause or any gap (a repaired gap's length is in `estimatedM` instead);
  * it does bridge an auto-pause. Moving time is duration minus manual pauses and auto-pauses.
@@ -151,7 +163,7 @@ export function trackStats(points: Point[], o: { startedAt: number; endedAt: num
   const stopped = overlapS([...o.pauses, ...o.autoPauses], o.startedAt, o.endedAt);
   return {
     distanceM: dist,
-    estimatedM: o.gaps.reduce((sum, g) => sum + (g.repair && g.repair !== "none" ? (g.addedM ?? 0) : 0), 0),
+    estimatedM: estimatedM(o.gaps),
     durationS,
     movingS: Math.max(0, durationS - stopped),
     gainM, lossM,
