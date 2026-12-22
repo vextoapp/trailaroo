@@ -2,7 +2,7 @@
 // fix is written to IndexedDB (with its seq, in one transaction with the recording's nextSeq) before anything else
 // hears about it; a reload resumes the open recording with a gap for the time away; and a Web Lock lets only one
 // tab record at a time. Load only from lazy chunks: Dexie stays out of first-load JS.
-import type { Position } from "@trailaroo/core/client";
+import { distanceM, type Position } from "@trailaroo/core/client";
 import { follow } from "@trailaroo/core/following";
 import { type FollowTrail, OFF_ROUTE, offRoute } from "@trailaroo/core/navigation";
 import {
@@ -84,16 +84,27 @@ const isOpen = (r: Recording | undefined): r is Recording => r !== undefined && 
 const endLast = <S extends Span>(spans: S[], to: number): S[] => spans.map((s, i) => (i === spans.length - 1 ? { ...s, to } : s));
 /** Where a gap after the last fix starts: time paused by hand isn't a gap, so count from when recording carried on. */
 const gapFrom = (r: Recording) => Math.max(r.lastFixAt ?? 0, r.pauses.at(-1)?.to ?? 0);
-/** Where a stored fix leaves the hiker on the trail they follow. */
-function onTrail(r: Recording, f: Fix): Pick<Recording, "armed" | "following" | "offRoute" | "onPurpose"> {
+/** With weak GPS, how far they have to get while staying on the trail before they count as having been on it. */
+const ARM_AFTER_M = 100;
+/**
+ * Where a stored fix leaves the hiker on the trail they follow. `joined`: it carries on from the fix before, with no
+ * pause or gap between.
+ */
+function onTrail(r: Recording, f: Fix, joined: boolean): Pick<Recording, "armed" | "armFrom" | "following" | "offRoute" | "onPurpose"> {
   if (!r.trail) return {};
   const { following, offM } = follow(r.following, at(f), f.accuracy, r.trail);
-  // Until they've been on the trail they can't have left it: they're walking to it. Weak GPS (trees, a gully) is enough to
-  // say they've been on it, though not to follow their progress or to say they've left.
-  const armed = r.armed === true || (offM <= OFF_ROUTE.triggerM && countsForDistance(f.accuracy));
-  if (!armed) return {};
+  // Until they've been on the trail they can't have left it: they're walking to it. One good fix on it says they have.
+  // One weak fix (trees, a gully) doesn't, as it can land there from a car park 55 m away, so weak ones have to stay on
+  // the trail for 100 m. That's measured straight from the first of them, so wobble while standing still doesn't add up.
+  if (!r.armed) {
+    const near = offM <= OFF_ROUTE.triggerM, counts = countsForDistance(f.accuracy);
+    let armFrom = joined ? r.armFrom : undefined;
+    if (counts) armFrom = near ? (armFrom ?? at(f)) : undefined;
+    const good = f.accuracy <= OFF_ROUTE.maxAccuracyM;
+    if (!(near && counts && (good || (armFrom && distanceM(armFrom, at(f)) >= ARM_AFTER_M)))) return { armFrom };
+  }
   const off = offRoute(r.offRoute ?? { off: false, streak: 0 }, offM, f.accuracy);
-  return { armed, following, offRoute: off, onPurpose: r.onPurpose === true && off.off };
+  return { armed: true, armFrom: undefined, following, offRoute: off, onPurpose: r.onPurpose === true && off.off };
 }
 const NOT_HERE = "this tab isn't the one recording";
 
@@ -294,8 +305,9 @@ export function createRecorder({
     if (nextAuto.paused && !auto.paused) autoPauses = [...autoPauses, { from: nextAuto.slowSince ?? f.t, to: f.t }];
     else if (auto.paused) autoPauses = endLast(autoPauses, f.t);
 
+    const joined = gaps === r.gaps && gapFrom(r) === r.lastFixAt;
     const point: Point = { seq: r.nextSeq, t: f.t, lon: f.lon, lat: f.lat, ele: f.ele, accuracy: f.accuracy, speed: f.speed };
-    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses, ...onTrail(r, f) };
+    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses, ...onTrail(r, f, joined) };
     try {
       next = await db.transaction("rw", db.points, db.recordings, async () => {
         await db.points.add({ ...point, recordingId: r.id });

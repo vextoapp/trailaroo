@@ -360,6 +360,7 @@ test("weak GPS on the trail is enough for the alert when they leave it", async (
   await expect(progress(page)).toHaveText("Progress shows once GPS is accurate enough to place you on the trail.");
   await walk(context, page, [aside(line, end, 26), aside(line, end, 60)], { speedMps: 2, accuracy: 8 });
   await expect(banner(page)).toBeVisible();
+  await expect(progress(page)).toHaveText("Progress shows once you're on the trail."); // GPS is fine now: they've left it
 });
 
 test("a trail with a part not mapped never says how far is left, and the rest still works", async ({ page, context }) => {

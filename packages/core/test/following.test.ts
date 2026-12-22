@@ -261,7 +261,9 @@ describe("a trail with a part not mapped", () => {
       if (wide(t) ? shown > 0 : shown < fixes / 2) wrong.push(`${t.slug}: ${shown} of ${fixes}`);
     }
     expect(wrong).toEqual([]);
-    expect(all.filter(partlyMapped)).toHaveLength(65);
+    const unmapped = all.filter(partlyMapped).map((t) => t.slug);
+    expect(unmapped).toEqual(all.filter(wide).map((t) => t.slug));
+    expect(unmapped.length).toBeGreaterThan(0);
   }, 60_000);
 });
 

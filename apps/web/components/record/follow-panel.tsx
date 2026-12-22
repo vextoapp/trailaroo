@@ -61,7 +61,10 @@ export function FollowPanel({ rec, trail, movingS, distanceM, now, at }: Props) 
   };
   const body = () => {
     if (unmapped) return <>{!rec.armed && at && away(at)}<p>{rt("record.progress.unmapped")}</p></>;
-    if (!p) return rec.armed ? <p>{rt("record.progress.weak")}</p> : at ? away(at) : <p>{rt("record.progress.notYet")}</p>;
+    if (!p) {
+      if (!rec.armed && at) return away(at);
+      return <p>{rt(rec.armed && !rec.offRoute?.off ? "record.progress.weak" : "record.progress.notYet")}</p>;
+    }
     if (p.finished) return <p><strong>{rt("record.progress.finished")}</strong></p>;
     if (!onTrailAt(rec.following, at)) return <p>{rt("record.progress.moved")}</p>;
     if (p.toGoM === null || p.returnM === null) return <p>{rt("record.progress.unclear")}</p>;

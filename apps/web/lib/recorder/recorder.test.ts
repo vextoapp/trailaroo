@@ -585,16 +585,25 @@ describe("following a trail", () => {
     let i = 0;
     /** One fix every 10 s (so moving 30 m sideways isn't a glitch), each `m` metres off the trail. */
     const go = async (...off: number[]) => goAt(5, ...off);
+    let east = 0;
     const goAt = async (accuracy: number, ...off: number[]) => {
       for (const m of off) {
         i++;
+        east++;
         s.clock.now = i * 10_000;
-        s.gps.emit(fix(i * 10_000, i, { ...offBy(m), accuracy }));
+        s.gps.emit(fix(i * 10_000, east, { ...offBy(m), accuracy }));
       }
       await s.r.points(rec.id);
     };
+    /** Walks `m` metres east in 10 m steps, `off` metres from the trail. */
+    const walk = async (accuracy: number, m: number, off = 0) => {
+      for (let k = 0; k < m / 10; k++) {
+        east += 10; // 11 fix() steps are 10 m
+        await goAt(accuracy, off);
+      }
+    };
     const alerts = () => alert.mock.calls.length;
-    return { ...s, rec, go, goAt, alerts, now: () => s.last().recording };
+    return { ...s, rec, go, goAt, walk, alerts, now: () => s.last().recording };
   }
 
   it("keeps the place on the trail with each point, and carries on from it after a reload", async () => {
@@ -632,9 +641,62 @@ describe("following a trail", () => {
     expect(f.alerts()).toBe(1);
   });
 
-  it("arms on the trail with weak GPS, then alerts once when they leave it", async () => {
+  it("doesn't arm on one weak fix that lands on the trail: standing 55 m away stays quiet", async () => {
     const f = await following();
-    await f.goAt(25, 0, 0, 0);
+    await f.go(55, 55);
+    await f.goAt(45, 10);
+    await f.go(55, 55, 55, 55);
+    expect(f.now()?.armed).toBeUndefined();
+    expect(f.alerts()).toBe(0);
+  });
+
+  it("doesn't arm on weak fixes that wander near the trail without getting anywhere", async () => {
+    const f = await following();
+    await f.goAt(25, ...Array.from({ length: 30 }, (_, k) => (k % 2 ? 20 : 0))); // 600 m of wobble, 27 m of trail
+    expect(f.now()?.armed).toBeUndefined();
+    await f.go(55, 55, 55);
+    expect(f.alerts()).toBe(0);
+  });
+
+  it("starts the weak-GPS count again after a fix away from the trail, a pause, a reload or a hidden page", async () => {
+    const f = await following();
+    await f.walk(25, 80);
+    await f.goAt(25, 30);
+    await f.walk(25, 80);
+    expect(f.now()?.armed).toBeUndefined();
+    await f.r.pause();
+    f.clock.now += 5000;
+    await f.r.unpause();
+    await f.walk(25, 80);
+    expect(f.now()?.armed).toBeUndefined();
+    f.r.pageHidden();
+    f.r.pageVisible();
+    await f.walk(25, 80);
+    expect(f.now()?.armed).toBeUndefined();
+    const b = setup(f.db);
+    b.clock.now = f.clock.now + 5000;
+    await b.r.resume();
+    // One weak fix on the trail 300 m further on: they could have driven there.
+    b.clock.now += 295_000;
+    b.gps.emit(fix(b.clock.now, 700, { accuracy: 25 }));
+    await b.r.points(f.rec.id);
+    expect(b.last().recording?.nextSeq).toBe((f.now()?.nextSeq ?? 0) + 1);
+    expect(b.last().recording?.armed).toBeUndefined();
+  });
+
+  it("isn't put off the weak-GPS count by a fix too inaccurate to count", async () => {
+    const f = await following();
+    await f.walk(25, 60);
+    await f.goAt(80, 60);
+    await f.walk(25, 60);
+    expect(f.now()).toMatchObject({ armed: true });
+  });
+
+  it("arms after 100 m on the trail with weak GPS, then alerts once when they leave it", async () => {
+    const f = await following();
+    await f.walk(25, 80);
+    expect(f.now()?.armed).toBeUndefined();
+    await f.walk(25, 220);
     expect(f.now()).toMatchObject({ armed: true });
     expect(f.now()?.following).toBeUndefined();
     // Weak fixes away from the trail still raise nothing.
@@ -646,7 +708,7 @@ describe("following a trail", () => {
 
   it("stays armed after a reload", async () => {
     const a = await following();
-    await a.goAt(50, 0, 0, 0, 0, 0); // a poor first fix is only kept after waiting 20 s for a better one
+    await a.go(0, 0, 0, 0, 0);
     expect(a.now()).toMatchObject({ armed: true });
     const alert = vi.fn();
     const b = setup(a.db, { alert });
