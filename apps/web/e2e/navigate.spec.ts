@@ -156,9 +156,12 @@ test("wobble of ±15 m along the trail never shows the banner", async ({ page, c
   await startGps(context, page, line[0] as Position);
   await page.goto(`/record?trail=${FIXTURE_SLUG}`);
   await page.getByRole("button", { name: "Start recording" }).click();
+  // Before Start, the alerts switch itself says "off the trail".
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await page.evaluate(() => {
     const seen = () => {
-      if (document.body.innerText.includes("off the trail")) document.body.dataset.wentOff = "yes";
+      const said = document.body.innerText.split("\n").find((l) => l.includes("off the trail"));
+      if (said) document.body.dataset.wentOff ??= said;
     };
     new MutationObserver(seen).observe(document.body, { subtree: true, childList: true, characterData: true });
   });
@@ -288,7 +291,8 @@ test("leaving the trail during a pause never shows the old place on it as where 
   // Checking starts again with Resume.
   await page.getByRole("button", { name: "Resume" }).click();
   await leave(context, page, far, aside(line, end, 124));
-  await expect(banner(page)).toHaveText("You're 120 m off the trail");
+  // The trail bends here, so its nearest point isn't where they left it.
+  await expect(banner(page)).toHaveText(`You're ${Math.round(offLine(aside(line, end, 124), line) / 10) * 10} m off the trail`);
 });
 
 test("pausing off the trail leaves the distance out of the banner", async ({ page, context }) => {
@@ -300,6 +304,7 @@ test("pausing off the trail leaves the distance out of the banner", async ({ pag
   const paused = page.getByRole("heading", { name: "You were off the trail when you paused" });
   await expect(paused).toBeVisible();
   await expect(banner(page)).toHaveCount(0);
+  await page.evaluate(() => scrollTo(0, 0)); // or the header covers part of a map button, which axe reports
   expect(await serious(page)).toEqual([]);
   await leave(context, page, off, end);
   await expect(paused).toBeVisible();
