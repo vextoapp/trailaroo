@@ -1,24 +1,33 @@
 "use client";
-import { formatDistance, KEEP_OPEN_SEEN_KEY } from "@trailaroo/core/client";
+import { formatDistance, KEEP_OPEN_SEEN_KEY, type Position } from "@trailaroo/core/client";
 import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { type Point, presetFor } from "@trailaroo/core/recording";
 import dynamic from "next/dynamic";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as z from "zod/mini";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
 import { readStored, writeStored } from "@/lib/device-store";
 import type { LocationSource } from "@/lib/location";
+import { alertNote } from "@/lib/recorder/alert-note";
+import { unlockAudio, unlockOnTap } from "@/lib/recorder/alert-sound";
 import { watchBattery } from "@/lib/recorder/battery";
+import { loadFollowTrail } from "@/lib/recorder/follow-trail";
 import { clock } from "@/lib/recorder/format";
-import { type LiveSnapshot, type Recorder, recorder } from "@/lib/recorder/recorder";
+import { type LiveSnapshot, type Recorder, recorder, uploader } from "@/lib/recorder/recorder";
 import { setRecordingFlag } from "@/lib/recorder/recording-flag";
 import { awakeHeld, keepAwake, retryAwake, subscribeAwake, wakeLockSupported } from "@/lib/recorder/wake-lock";
 import { RecordAlerts } from "./alerts";
+import { EmergencySheet } from "./emergency-sheet";
+import { FollowPanel, toGoText } from "./follow-panel";
+import { GapNotice, GapStatus, gapToAsk, type RepairChoice } from "./gap-repair";
 import { LiveStats, liveNumbers } from "./live-stats";
+import { OffRouteBanner } from "./offroute-banner";
 import { PocketScreen, pocketAlert } from "./pocket-screen";
 import { ElsewherePanel, ReadyPanel, type StartOptions } from "./ready-panel";
+import { RouteBack, useWays, type Way, wayText } from "./route-back";
 import { LocalSummary } from "./summary";
 
 const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
@@ -28,12 +37,31 @@ const seenSchema = z.literal(true);
 let leftSummary: string | undefined;
 
 /** Dev builds only: `/record?gps=replay` walks a track instead of reading GPS. The import is cut from production builds. */
-async function devSource(trail?: FollowTrail): Promise<LocationSource | undefined> {
+async function devSource(slug: string | null): Promise<LocationSource | undefined> {
   if (process.env.NODE_ENV !== "production" && new URLSearchParams(location.search).get("gps") === "replay") {
     const [{ replaySource }, { REPLAY_TRACK }] = await Promise.all([import("@/lib/replay-location"), import("@/lib/dev/replay-track")]);
+    const trail = slug ? await loadFollowTrail(slug) : undefined;
     return replaySource(trail ? trail.lines.flat() : REPLAY_TRACK, { speedMps: 3 });
   }
   return undefined;
+}
+
+/** The trail in `/record?trail=…`, read in the browser so the page stays static and opens offline. */
+function useFollowTrail(slug: string | null) {
+  const [got, setGot] = useState<{ slug: string; trail?: FollowTrail }>();
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    void attempt; // Try again loads it again
+    setGot(undefined);
+    if (!slug) return;
+    let live = true;
+    void loadFollowTrail(slug).then((trail) => live && setGot({ slug, trail }));
+    return () => {
+      live = false;
+    };
+  }, [slug, attempt]);
+  const mine = slug !== null && got?.slug === slug;
+  return { trail: mine ? got.trail : undefined, loading: slug !== null && !mine, failed: mine && !got.trail, retry: () => setAttempt((n) => n + 1) };
 }
 
 /** The current time, moving on every second while `on`. */
@@ -53,7 +81,9 @@ function useNow(on: boolean): number {
  * a black pocket screen, and the alerts that say when the track isn't being kept. The recorder is a module singleton, so
  * leaving this page doesn't stop a recording; coming back picks it up. Loaded lazily (lazy-record.tsx).
  */
-export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
+export default function RecordScreen() {
+  const slug = useSearchParams().get("trail") || null; // `?trail=` with nothing after it is no trail
+  const following = useFollowTrail(slug);
   const [rec, setRec] = useState<Recorder>();
   const [snap, setSnap] = useState<LiveSnapshot>();
   const [opened, setOpened] = useState<"loading" | "ok" | "failed">("loading");
@@ -61,7 +91,11 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   const [startFailed, setStartFailed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [pocket, setPocket] = useState(false);
+  const [emergency, setEmergency] = useState(false);
+  const [frame, setFrame] = useState<[Position, Position]>();
   const [follow, setFollow] = useState(true);
+  // "Start this trail" was tapped while something else is recording: said until they close it.
+  const [otherSeen, setOtherSeen] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; n: number }>();
   const [dismissed, setDismissed] = useState(() => leftSummary);
   const [keepOpenSeen] = useState(() => readStored(KEEP_OPEN_SEEN_KEY, seenSchema) === true);
@@ -112,10 +146,10 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
       setOpened("failed");
     }
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per visit; the trail only picks a dev replay track
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per visit; the slug only picks a dev replay track
   useEffect(() => {
     let live = true;
-    void devSource(trail).then((source) => {
+    void devSource(slug).then((source) => {
       if (!live) return;
       const r = recorder(source);
       setRec(r);
@@ -148,12 +182,15 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   useEffect(() => {
     if (opened === "ok") setFlagBlocked(!setRecordingFlag(isOpen));
   }, [opened, isOpen]);
-  // Normally the RecordingKeeper (in the layout) holds the screen lock. If storage blocked the flag it never mounts, so hold it here.
+  const alerting = active && open?.trail !== undefined && open.offRouteOn;
+  // Normally the RecordingKeeper (in the layout) holds the screen lock, and lets the alert sound after a reload. If storage
+  // blocked the flag it never mounts, so do both here.
   useEffect(() => {
     if (!active || !flagBlocked) return;
     const lock = keepAwake();
     return () => lock.release();
   }, [active, flagBlocked]);
+  useEffect(() => (alerting && flagBlocked ? unlockOnTap() : undefined), [alerting, flagBlocked]);
 
   // The screen is kept on by the RecordingKeeper in the layout (so it also holds on other pages); the battery is watched here.
   useEffect(() => {
@@ -203,13 +240,21 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
     };
   }, [rec, recId, trackTry]);
 
+  // Where they are: the last fix, or after a reload the last point saved, until GPS answers.
+  const here = snap?.lastFix ?? track.at(-1);
+  const at: Position | undefined = here && [here.lon, here.lat];
+  const start0 = track[0];
+  const ways = useWays({ on: active && !pocket, here: at, trail: open?.trail, off: open?.offRoute?.off === true, start: start0 && [start0.lon, start0.lat] });
+
   const tryAgain = () => rec && void rec.resume().catch(console.error);
   const start = async (o: StartOptions) => {
     if (!rec) return;
+    if (following.trail && o.offRouteOn) unlockAudio(); // first, while this is still the tap
     setStarting(true);
     setStartFailed(false);
+    setOtherSeen(slug); // started from here, with the trail or knowing it couldn't be loaded
     try {
-      await rec.start({ ...o, trail });
+      await rec.start({ ...o, trail: following.trail });
       writeStored(KEEP_OPEN_SEEN_KEY, true);
     } catch (e) {
       console.error(e);
@@ -233,6 +278,23 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   const waypoint = async () => {
     const ok = await command(async () => (await rec?.addWaypoint()) ?? null);
     if (ok !== undefined) setNote({ text: rt(ok ? "record.waypoint.saved" : "record.waypoint.noFix"), n: Date.now() });
+  };
+  /** Shows a line back on the map: both ends in view, so the map stops following. */
+  const showWay = (way: Way) => {
+    if (!at) return;
+    setFollow(false);
+    setFrame([at, way.to]);
+    document.querySelector(".live-map")?.scrollIntoView({ block: "nearest" });
+  };
+  /** The choice is also told to the uploader: made just as Finish saves, it may miss the finish that went up. */
+  const repairGap = async (id: string, from: number, choice: RepairChoice) => {
+    const saved = await rec?.repairGap(id, from, choice);
+    if (saved) void uploader().edited(saved).catch(() => {}); // logged by the uploader
+  };
+  /** For a choice whose buttons go away: focus moves to the heading rather than being lost. */
+  const settle = async (fn: () => Promise<unknown>) => {
+    await command(fn);
+    document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
   };
   // The sheet stays open until the recorder has saved the finish; if it can't, it says so and Finish tries again.
   const finish = async () => {
@@ -290,7 +352,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
     return (
       <>
         {startFailed && <p className="notice" data-severity="danger" role="alert">{rt("record.error.start")}</p>}
-        <ReadyPanel trail={trail} starting={starting} keepOpenSeen={keepOpenSeen} onStart={(o) => void start(o)} />
+        <ReadyPanel trail={following.trail} loading={following.loading} failed={following.failed} onRetry={following.retry} starting={starting} keepOpenSeen={keepOpenSeen} onStart={(o) => void start(o)} />
       </>
     );
   }
@@ -300,12 +362,24 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
   const numbers = liveNumbers(r, snap.stats, statsAt, snap.autoPaused, now);
 
   const paused = r.state === "paused";
+  const gap = gapToAsk(r.gaps);
+  const alerts = alertNote(r, { ...snap, accuracy: snap.lastFix?.accuracy });
   const level = battery ? Math.round(battery.level * 100) : undefined;
   return (
     <div className="live">
       {h1}
       <div className="banner-slot">
         <RecordAlerts snap={snap} onTryAgain={tryAgain} />
+        {slug && slug !== r.trail?.slug && slug !== otherSeen && (
+          <div className="notice loud" data-severity="warning" role="alert">
+            <Icon id="i-alert" />
+            <div>
+              <h2>{rt("record.otherTrail.title")}</h2>
+              <p>{rt("record.otherTrail.body")}</p>
+            </div>
+            <div className="actions"><button type="button" className="btn" onClick={() => void settle(async () => setOtherSeen(slug))}>{rt("record.otherTrail.ok")}</button></div>
+          </div>
+        )}
         {trackFailed && (
           <div className="notice" data-severity="warning" role="alert">
             <Icon id="i-alert" />
@@ -319,20 +393,68 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
             <div><p>{rt(failed === "finish" ? "record.error.finish" : "record.error.command")}</p></div>
           </div>
         )}
+        {r.trail && r.offRouteOn && (
+          <OffRouteBanner
+            way={r.offRoute?.off ? ways.ways.trail : undefined}
+            quiet={r.onPurpose === true}
+            paused={paused}
+            heading={ways.heading}
+            onRouteBack={() => {
+              if (ways.ways.trail) showWay(ways.ways.trail);
+              ways.show("trail");
+            }}
+            onPurpose={() => void settle(async () => rec?.leaveOnPurpose())}
+          />
+        )}
+        <GapStatus gap={gap} />
+        {gap && <GapNotice key={gap.from} gap={gap} trail={r.trail} onChoose={(c) => void settle(() => repairGap(r.id, gap.from, c))} />}
       </div>
-      <div className="map live-map">
-        <RecordMap trail={r.trail} points={track} pauses={r.pauses} gaps={r.gaps} here={snap.lastFix} followMe={follow} onUserMove={() => setFollow(false)} />
-        <div className="map-controls">
-          <button type="button" className="btn btn-icon" aria-pressed={follow} aria-label={rt("record.map.centre")} onClick={() => setFollow(true)}>
-            <Icon id="i-locate" />
-          </button>
+      <div className="map-col">
+        <div className="map live-map">
+          <RecordMap
+            trail={r.trail} points={track} pauses={r.pauses} gaps={r.gaps} here={snap.lastFix} followMe={follow} onUserMove={() => setFollow(false)}
+            back={ways.lines} point={ways.point} heading={ways.heading} frame={frame} onPick={ways.picking ? ways.pick : undefined}
+          />
+          <div className="map-controls">
+            <button type="button" className="btn btn-icon" aria-pressed={follow} aria-label={rt("record.map.centre")} onClick={() => setFollow(true)}>
+              <Icon id="i-locate" />
+            </button>
+            <button
+              type="button" className="btn btn-icon" aria-pressed={ways.picking} aria-label={rt("record.compass.button")}
+              onClick={() => {
+                if (!ways.picking) setFollow(false); // so the map holds still to be tapped
+                ways.togglePicking();
+              }}
+            >
+              <Icon id="i-compass" />
+            </button>
+          </div>
         </div>
+        {ways.picking && (
+          <p className="meta">
+            {ways.picked && ways.ways.point ? <><strong>{rt("record.compass.picked")}</strong> {wayText(ways.ways.point, ways.heading)}</> : rt("record.compass.help")}
+          </p>
+        )}
+        {/* Always mounted, so what's added to it is read out: the help, then each point picked, once. */}
+        <p className="visually-hidden" role="status" aria-atomic="false">
+          <span>{ways.picking && (ways.picked ? `${rt("record.compass.picked")} ${wayText(ways.picked)}` : rt("record.compass.help"))}</span>{" "}
+          <span>{ways.noCompass && rt("record.compass.noCompass")}</span>
+        </p>
       </div>
       <LiveStats rec={r} stats={snap.stats} statsAt={statsAt} preset={presetFor(r.activity)} points={points.current} lastFix={snap.lastFix} autoPaused={snap.autoPaused} now={now}>
+        {r.trail && <FollowPanel rec={r} trail={r.trail} movingS={numbers.movingS} distanceM={numbers.distanceM} now={now} at={at} note={alerts} />}
+        <div className="ways">
+          {ways.noCompass && <p className="meta">{rt("record.compass.noCompass")}</p>}
+          <RouteBack ways={ways} onShow={showWay} />
+        </div>
         <div className="controls">
           <button type="button" className="btn btn-primary pause" onClick={() => void command(async () => (paused ? rec?.unpause() : rec?.pause()))}>
             <Icon id={paused ? "i-play" : "i-pause"} />
             {rt(paused ? "record.resume" : "record.pause")}
+          </button>
+          <button type="button" className="btn" onClick={() => { setFailed(undefined); setConfirming(true); }}>
+            <Icon id="i-stop" />
+            {rt("record.finish")}
           </button>
           <button type="button" className="btn" onClick={() => void waypoint()}>
             <Icon id="i-pin" />
@@ -342,9 +464,9 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
             <Icon id="i-lock" />
             {rt("record.pocket")}
           </button>
-          <button type="button" className="btn btn-danger" onClick={() => { setFailed(undefined); setConfirming(true); }}>
-            <Icon id="i-stop" />
-            {rt("record.finish")}
+          <button type="button" className="btn btn-danger emergency" onClick={() => setEmergency(true)}>
+            <Icon id="i-sos" />
+            {rt("record.emergency")}
           </button>
         </div>
         <div className="meta">
@@ -358,7 +480,8 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
           </p>
         </div>
       </LiveStats>
-      {pocket && <PocketScreen time={clock(numbers.elapsedS)} distance={formatDistance(numbers.distanceM)} alert={pocketAlert(snap)} onClose={() => setPocket(false)} />}
+      {pocket && <PocketScreen time={clock(numbers.elapsedS)} distance={formatDistance(numbers.distanceM)} toGo={toGoText(r, at)} alert={pocketAlert(snap)} note={alerts && rt(alerts)} onClose={() => setPocket(false)} />}
+      <EmergencySheet open={emergency} onClose={() => setEmergency(false)} rec={r} here={here} now={now} />
       <Sheet
         open={confirming}
         busy={finishing && !slow}
@@ -371,7 +494,7 @@ export default function RecordScreen({ trail }: { trail?: FollowTrail }) {
           </>
         }
       >
-        <p>{rt("record.finish.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
+        <p>{rt(r.upload.gone ? "record.finish.gone" : "record.finish.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
         {finishing && slow && <p className="meta" role="status">{rt("record.finish.slow")}</p>}
         {failed === "finish" && (
           <div className="notice loud" data-severity="danger" role="alert">

@@ -15,17 +15,28 @@
   body[data-state="gap"] [data-in]:not([data-in~="gap"]),
   body[data-state="autopaused"] [data-in]:not([data-in~="autopaused"]),
   body[data-state="othertab"] [data-in]:not([data-in~="othertab"]),
+  body[data-state="paused"] [data-in]:not([data-in~="paused"]),
+  body[data-state="pausedoff"] [data-in]:not([data-in~="pausedoff"]),
   body[data-state="pocket"] [data-in]:not([data-in~="pocket"]) { display: none !important; }
   /* The nav stays on in every state except Pocket, so a hiker can switch tabs mid-recording. Its Record item says Recording. */
   body[data-state="pocket"] .nav { display: none; }
-  body[data-state="recording"] .nav .rec-live, body[data-state="autopaused"] .nav .rec-live, body[data-state="offroute"] .nav .rec-live, body[data-state="gap"] .nav .rec-live, body[data-state="othertab"] .nav .rec-live { display: inline-flex; }
-  body[data-state="recording"] .nav .nav-record .lbl, body[data-state="autopaused"] .nav .nav-record .lbl, body[data-state="offroute"] .nav .nav-record .lbl, body[data-state="gap"] .nav .nav-record .lbl, body[data-state="othertab"] .nav .nav-record .lbl { display: none; }
+  body[data-state="recording"] .nav .rec-live, body[data-state="autopaused"] .nav .rec-live, body[data-state="offroute"] .nav .rec-live, body[data-state="gap"] .nav .rec-live, body[data-state="othertab"] .nav .rec-live, body[data-state^="paused"] .nav .rec-live { display: inline-flex; }
+  body[data-state="recording"] .nav .nav-record .lbl, body[data-state="autopaused"] .nav .nav-record .lbl, body[data-state="offroute"] .nav .nav-record .lbl, body[data-state="gap"] .nav .nav-record .lbl, body[data-state="othertab"] .nav .nav-record .lbl, body[data-state^="paused"] .nav .nav-record .lbl { display: none; }
 
   /* Mock-up switches: whether the screen was opened with a trail, whether Wake Lock exists, before or after sunset. */
   body[data-trail="none"] .when-trail, body:not([data-trail="none"]) .no-trail { display: none !important; }
   body:not([data-wake="no"]) .no-wake { display: none; }
   body[data-wake="no"] .has-wake { display: none; }
   body[data-sun="late"] .sun-ok, body:not([data-sun="late"]) .sun-late { display: none; }
+
+  /* Which way along the trail, how good the position is, and whether the trail to follow could be loaded. */
+  body[data-way="back"] .way:not(.way-back), body[data-way="unsure"] .way:not(.way-unsure), body[data-way="done"] .way:not(.way-done), body[data-way="notyet"] .way:not(.way-notyet), body[data-way="moved"] .way:not(.way-moved), body[data-way="close"] .way:not(.way-close), body[data-way="weak"] .way:not(.way-weak), body[data-way="pieces"] .way:not(.way-pieces), body:not([data-way]) .way:not(.way-out), body[data-way="out"] .way:not(.way-out) { display: none; }
+  /* What the wrong-turn alerts are doing, picking a point, and "Start this trail" while something else is recording. */
+  body:not([data-alerts="weak"]) .alerts-weak, body:not([data-alerts="held"]) .alerts-held, body:not([data-alerts="off"]) .alerts-off, body:not([data-alerts="notyet"]) .alerts-notyet, body:not([data-alerts="waiting"]) .alerts-waiting, body:not([data-alerts="stopped"]) .alerts-stopped { display: none; }
+  body:not([data-pick="help"]) .pick-help, body:not([data-pick="done"]) .pick-done { display: none; }
+  body:not([data-other="yes"]) .other-trail { display: none; }
+  body[data-pos="old"] .pos:not(.pos-old), body[data-pos="none"] .pos:not(.pos-none), body:not([data-pos]) .pos:not(.pos-ok), body[data-pos="ok"] .pos:not(.pos-ok) { display: none; }
+  body:not([data-load="failed"]) .load-failed, body:not([data-load="loading"]) .load-loading, body[data-load="failed"] .load-ok, body[data-load="loading"] .load-ok { display: none; }
 
   .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); border: 1.5px dashed var(--border); border-radius: var(--radius-m); font-size: var(--step--1); }
   .demo .segmented { flex-wrap: wrap; }
@@ -38,9 +49,13 @@
   .start:disabled { background: var(--surface-2); border-color: var(--border); color: var(--text-muted); cursor: not-allowed; }
   .start { min-height: 72px; font-size: var(--step-2); border-radius: var(--radius-l); }
 
-  .live { display: grid; gap: var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100dvh - 120px); }
-  @media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .live-map { grid-row: 2; grid-column: 1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; } }
-  .live-map { min-height: 300px; }
+  .live { display: grid; gap: 0 var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100dvh - 120px); }
+  .live .panel { margin-top: var(--space-3); }
+  @media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .map-col { grid-row: 2; grid-column: 1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; margin-top: 0; } }
+  .live .banner-slot > * { margin-bottom: var(--space-3); }
+  .map-col { display: flex; flex-direction: column; gap: var(--space-2); }
+  .live-map { flex: 1; min-height: 300px; }
+  .live .notice .btn { white-space: normal; padding-block: var(--space-2); } /* long choices wrap, so nothing overflows at 320 px */
   .panel { background: var(--surface); border-radius: var(--radius-l); padding: var(--space-4); display: grid; gap: var(--space-4); }
   .big { --cols: 3; text-align: center; }
   .big .value { font-size: clamp(2rem, 9vw, var(--step-4)); }
@@ -52,7 +67,7 @@
   .progress .track-bar i { display: block; height: 100%; width: 56%; background: var(--accent); }
   .controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) ; gap: var(--space-2); }
   .controls .btn { min-height: var(--tap-trail); flex-direction: column; gap: 2px; font-size: 0.75rem; padding: var(--space-2) 0; white-space: normal; }
-  .controls .pause { grid-column: 1 / -1; flex-direction: row; font-size: var(--step-1); min-height: 64px; }
+  .controls .pause { grid-column: span 3; flex-direction: row; font-size: var(--step-1); min-height: 64px; }
   .notice.loud { border-left-width: 8px; }
   .notice.loud h2, .notice.loud h3 { font-size: var(--step-1); }
 
@@ -60,6 +75,7 @@
   .pocket .value { font-size: var(--step-5); font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
   .pocket .label { color: #A8B8B2; font-size: var(--step-1); }
   .pocket .alert { justify-self: center; max-width: 28rem; margin: 0; padding: var(--space-3) var(--space-4); border: 2px solid #FF8A80; border-radius: var(--radius-m); color: #FFB4AB; font-weight: 700; font-size: var(--step-0); }
+  .pocket .note { justify-self: center; max-width: 28rem; margin: 0; color: #A8B8B2; }
   .pocket .unlock { justify-self: center; min-height: var(--tap-trail); padding: 0 var(--space-6); border-radius: 999px; border: 2px solid #6A7F78; background: none; color: #E9F0ED; font-weight: 700; font-size: var(--step-0); cursor: pointer; }
   .picker { display: grid; gap: var(--space-3); }
   .picker .fam-name { font-size: var(--step--1); color: var(--text-muted); font-weight: 650; margin-bottom: var(--space-1); }
@@ -76,12 +92,14 @@
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
 
-  <div class="demo" data-in="ready recording autopaused offroute gap othertab">
+  <div class="demo" data-in="ready recording autopaused paused pausedoff offroute gap othertab">
     <span class="meta">Mock-up only. Show:</span>
     <div class="segmented" role="group" aria-label="Recording state">
       <button type="button" data-set="state=ready" aria-pressed="true">Before</button>
       <button type="button" data-set="state=recording" aria-pressed="false">Recording</button>
       <button type="button" data-set="state=autopaused" aria-pressed="false">Auto-paused</button>
+      <button type="button" data-set="state=paused" aria-pressed="false">Paused</button>
+      <button type="button" data-set="state=pausedoff" aria-pressed="false">Paused off route</button>
       <button type="button" data-set="state=offroute" aria-pressed="false">Off route</button>
       <button type="button" data-set="state=gap" aria-pressed="false">Gap</button>
       <button type="button" data-set="state=othertab" aria-pressed="false">Other tab</button>
@@ -98,6 +116,45 @@
     <div class="segmented" role="group" aria-label="Time of day">
       <button type="button" data-set="sun=ok" aria-pressed="true">Before sunset</button>
       <button type="button" data-set="sun=late" aria-pressed="false">After sunset</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Way along the trail">
+      <button type="button" data-set="way=out" aria-pressed="true">Going out</button>
+      <button type="button" data-set="way=back" aria-pressed="false">Turned back</button>
+      <button type="button" data-set="way=unsure" aria-pressed="false">Not clear yet</button>
+      <button type="button" data-set="way=done" aria-pressed="false">Finished</button>
+      <button type="button" data-set="way=notyet" aria-pressed="false">Not on it yet</button>
+      <button type="button" data-set="way=moved" aria-pressed="false">Moved since</button>
+      <button type="button" data-set="way=close" aria-pressed="false">GPS not sure yet</button>
+      <button type="button" data-set="way=weak" aria-pressed="false">No good fix yet</button>
+      <button type="button" data-set="way=pieces" aria-pressed="false">Map in pieces</button>
+    </div>
+    <div class="segmented" role="group" aria-label="What the wrong-turn alerts are doing">
+      <button type="button" data-set="alerts=on" aria-pressed="true">Alerts on</button>
+      <button type="button" data-set="alerts=weak" aria-pressed="false">GPS weak now</button>
+      <button type="button" data-set="alerts=held" aria-pressed="false">Held at a break</button>
+      <button type="button" data-set="alerts=off" aria-pressed="false">Switched off</button>
+      <button type="button" data-set="alerts=notyet" aria-pressed="false">Not started</button>
+      <button type="button" data-set="alerts=waiting" aria-pressed="false">No GPS signal</button>
+      <button type="button" data-set="alerts=stopped" aria-pressed="false">Recording stopped</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Compass bearing to a point">
+      <button type="button" data-set="pick=no" aria-pressed="true">Not picking</button>
+      <button type="button" data-set="pick=help" aria-pressed="false">Picking a point</button>
+      <button type="button" data-set="pick=done" aria-pressed="false">Point picked</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Opened from another trail while recording">
+      <button type="button" data-set="other=no" aria-pressed="true">Same trail</button>
+      <button type="button" data-set="other=yes" aria-pressed="false">Start this trail while recording</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Position in the emergency sheet">
+      <button type="button" data-set="pos=ok" aria-pressed="true">Position now</button>
+      <button type="button" data-set="pos=old" aria-pressed="false">Old position</button>
+      <button type="button" data-set="pos=none" aria-pressed="false">No position</button>
+    </div>
+    <div class="segmented" role="group" aria-label="Loading the trail">
+      <button type="button" data-set="load=ok" aria-pressed="true">Trail loaded</button>
+      <button type="button" data-set="load=loading" aria-pressed="false">Loading it</button>
+      <button type="button" data-set="load=failed" aria-pressed="false">Couldn't load it</button>
     </div>
   </div>
 
@@ -160,7 +217,13 @@
       </div>
     </section>
 
-    <ul class="rows">
+    <p class="meta when-trail load-loading" role="status">Loading the trail…</p>
+    <div class="notice when-trail load-failed" data-severity="warning" role="alert">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+      <div><strong>Couldn't load the trail.</strong> You can still record, but without the trail on the map or wrong-turn alerts. To follow it, try again when you have signal.</div>
+      <div class="actions"><button type="button" class="btn">Try again</button></div>
+    </div>
+    <ul class="rows load-ok">
       <li class="when-trail"><a class="row" href="trail.html"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg></span><span class="grow"><span class="meta">Follow a trail</span><strong>Gibraltar Peak</strong><span class="meta">8.2 km out and back, downloaded for offline use</span></span><span class="end">Change</span></a></li>
       <li class="no-trail"><a class="row" href="explore.html"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg></span><span class="grow"><span class="meta">Follow a trail</span><strong>No trail chosen</strong><span class="meta">Pick a trail in Explore to follow it, or just record</span></span><span class="end">Find a trail</span></a></li>
     </ul>
@@ -183,7 +246,7 @@
     <ul class="rows settings-rows">
       <li class="row" id="row-auto"><label for="s-auto"><strong>Auto-pause</strong><span class="meta" id="auto-meta">Pauses when you're slower than 1 km/h for 30 seconds, and carries on when you move.</span></label><input id="s-auto" class="switch" type="checkbox" role="switch" checked></li>
       <li class="row"><label for="s-batt"><strong>Battery saver</strong><span class="meta">Keeps one GPS reading in five. Off-route alerts may come up to about 35 m off.</span></label><input id="s-batt" class="switch" type="checkbox" role="switch"></li>
-      <li class="row when-trail"><label for="s-alert"><strong>Wrong-turn alerts</strong><span class="meta">Sound and a banner if you're more than 25 m off the trail.</span></label><input id="s-alert" class="switch" type="checkbox" role="switch" checked></li>
+      <li class="row when-trail"><label for="s-alert"><strong>Wrong-turn alerts</strong><span class="meta">Sound and a banner if you're more than 25 m off the trail. On an iPhone, turn silent mode off to hear it.</span></label><input id="s-alert" class="switch" type="checkbox" role="switch" checked></li>
     </ul>
 
     <button type="button" class="btn btn-primary start" data-set="state=recording"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start recording</button>
@@ -203,25 +266,42 @@
   </div>
 
   <!-- While recording -->
-  <div class="live" data-in="recording autopaused offroute gap">
+  <div class="live" data-in="recording autopaused paused pausedoff offroute gap">
+    <!-- With nothing to show the slot takes no space, gap included. -->
     <div class="banner-slot">
+      <!-- "Start this trail" on another trail's page while this one records. Switching trails part way isn't offered. -->
+      <div class="notice loud other-trail" data-severity="warning" role="alert">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+        <div><h2>You're already recording</h2><p>So the trail you just picked isn't being followed. To follow it, finish this recording first.</p></div>
+        <div class="actions"><button type="button" class="btn" data-set="other=no">OK</button></div>
+      </div>
       <div class="notice loud" data-severity="warning" role="status" data-in="autopaused">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>
         <div><h2>Paused: not moving</h2><p>Auto-pause stopped the clock at 1:12. It starts again as soon as you move.</p></div>
       </div>
-      <div class="notice loud" data-severity="danger" role="alert" data-in="offroute">
+      <div class="notice loud" data-severity="danger" role="status" data-in="offroute">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
-        <div><h2>You're 40 m off the trail</h2><p>The trail is to your south-west, bearing 215°. The map draws a line back to it.</p></div>
+        <div><h2>You're 40 m off the trail</h2><p>The trail is to your left, bearing 215° from true north (south-west). The map draws a line back to it.</p></div>
         <div class="actions"><button type="button" class="btn btn-primary">Route back to trail</button><button type="button" class="btn" data-set="state=recording">I'm going this way on purpose</button></div>
       </div>
-      <div class="notice loud" data-severity="warning" role="alert" data-in="gap">
+      <!-- Paused by hand while off the trail: nothing checks the trail until they resume, so no distance or direction here. The row below still gives them. -->
+      <div class="notice loud" data-severity="danger" role="status" data-in="pausedoff">
+        <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+        <div><h2>You were off the trail when you paused</h2><p>Wrong-turn alerts are off until you resume.</p></div>
+        <div class="actions"><button type="button" class="btn btn-primary">Route back to trail</button></div>
+      </div>
+      <!-- Alerts start once they've been on the trail. Walking to it from the car park, the panel just says how far away it is. One fix on it accurate to 20 m starts them; weaker GPS (up to 50 m) has to stay on it for 100 m. After that a weak fix counts only when it's further off the trail than its accuracy can explain. -->
+      <!-- After "on purpose", in place of the banner until back on the trail: "Off the trail on purpose. No alerts until you're back on it." -->
+      <!-- The gap is read out by a hidden status that is always there, so the box itself has no role. -->
+      <div class="notice loud" data-severity="warning" data-in="gap">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud-off"/></svg>
-        <div><h2>4 minutes weren't recorded</h2><p>The app was closed from 2:14 to 2:18 pm. How should we fill the gap?</p></div>
-        <div class="actions"><button type="button" class="btn btn-primary" data-set="state=recording">Follow the trail</button><button type="button" class="btn" data-set="state=recording">Straight line</button><button type="button" class="btn btn-quiet" data-set="state=recording">Leave the gap</button></div>
-        <p class="src">Filled distance is marked as estimated in your summary.</p>
+        <div><h2>4 min not recorded</h2><p>There's no track from 2:14 to 2:18 pm. How should we fill the gap?</p></div>
+        <div class="actions"><button type="button" class="btn btn-primary" data-set="state=recording">Follow the trail, 240 m</button><button type="button" class="btn" data-set="state=recording">Straight line, 180 m</button><button type="button" class="btn btn-quiet" data-set="state=recording">Leave the gap</button></div>
+        <p class="src">These distances are estimated, and marked as estimated in your summary.</p>
       </div>
     </div>
 
+    <div class="map-col">
     <div class="map live-map" role="region" aria-label="Live map: your recorded track so far, with any gaps drawn dashed. The stats panel gives the same information as text.">
       <svg viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <use href="icons.svg#terrain" class="terrain"/>
@@ -229,21 +309,25 @@
         <path class="route-casing" d="M110 520 C190 500 230 470 300 450 S380 380 430 340 S520 300 560 250 S600 210 610 200"/>
         <path class="route" d="M110 520 C190 500 230 470 300 450 S380 380 430 340 S520 300 560 250 S600 210 610 200" style="opacity: 0.45"/>
         <path class="track" d="M110 520 C190 500 230 470 300 450"/>
-        <path class="track" d="M300 450 S380 380 430 340" data-in="recording autopaused offroute"/>
+        <path class="track" d="M300 450 S380 380 430 340" data-in="recording autopaused paused pausedoff offroute"/>
         <path class="track-gap" d="M300 450 C330 430 360 400 380 385" data-in="gap"/>
         <path class="track" d="M380 385 C400 370 415 352 430 340" data-in="gap"/>
-        <path class="track" d="M430 340 C450 330 470 310 470 300" data-in="offroute"/>
+        <path class="track" d="M430 340 C450 330 470 310 470 300" data-in="offroute pausedoff"/>
         <circle class="pin-start" cx="110" cy="520" r="14"/>
-        <g data-in="recording autopaused gap"><circle class="me-accuracy" cx="430" cy="340" r="34"/><circle class="me" cx="430" cy="340" r="11"/></g>
-        <path class="route-back" d="M470 300 L452 326" data-in="offroute"/>
-        <g data-in="offroute"><circle class="me-accuracy" cx="470" cy="300" r="34"/><circle class="me" cx="470" cy="300" r="11"/></g>
+        <g data-in="recording autopaused paused gap"><circle class="me-accuracy" cx="430" cy="340" r="34"/><circle class="me" cx="430" cy="340" r="11"/></g>
+        <path class="route-back" d="M470 300 L452 326" data-in="offroute pausedoff"/>
+        <g data-in="offroute pausedoff"><circle class="me-accuracy" cx="470" cy="300" r="34"/><circle class="me" cx="470" cy="300" r="11"/></g>
       </svg>
       <div class="map-controls">
         <button type="button" class="btn btn-icon" aria-label="Map layers"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-layers"/></svg></button>
         <button type="button" class="btn btn-icon" aria-label="Centre on me"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-locate"/></svg></button>
-        <button type="button" class="btn btn-icon" aria-label="Compass bearing"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-compass"/></svg></button>
+        <button type="button" class="btn btn-icon" aria-label="Compass bearing to a point" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-compass"/></svg></button>
       </div>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps, Mapterhorn</p>
+    </div>
+    <!-- Beside the map while a point is being picked. A hidden status that is always there reads out the help, then each result once. -->
+    <p class="meta pick-help">Tap the map for the distance and bearing to that point. With a keyboard, move the map and press Enter for its centre.</p>
+    <p class="meta pick-done"><strong>The point you picked:</strong> 1.2 km in a straight line, to your right, bearing 312° from true north (north-west)</p>
     </div>
 
     <section class="panel" aria-labelledby="live-h" data-text-version>
@@ -260,23 +344,54 @@
         <div class="stat"><span class="value">1,002</span><span class="label">m high</span></div>
       </div>
       <p class="paused-note" data-in="autopaused"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused: not moving. The clock is stopped.</p>
+      <!-- Not following a trail, or with alerts off: "Paused. Your track isn't being recorded until you resume." -->
+      <p class="paused-note" data-in="paused pausedoff"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Until you resume, your track isn't being recorded and wrong-turn alerts are off.</p>
       <div class="progress when-trail">
-        <div class="stats small" style="--cols: 3">
+        <div class="stats small way way-out" style="--cols: 3">
           <div class="stat"><span class="value">4.6 km</span><span class="label">done</span></div>
           <div class="stat"><span class="value">3.6 km</span><span class="label">to go</span></div>
           <div class="stat"><span class="value">55 min</span><span class="label">time to go</span></div>
         </div>
-        <div class="track-bar" aria-hidden="true"><i></i></div>
+        <div class="track-bar way way-out" aria-hidden="true"><i></i></div>
+        <!-- Turned round before the end: only the way back means anything now. -->
+        <div class="stats small way way-back" style="--cols: 2">
+          <div class="stat"><span class="value">2.1 km</span><span class="label">back to where you started</span></div>
+          <div class="stat"><span class="value">33 min</span><span class="label">time to go</span></div>
+        </div>
+        <p class="way way-back">You've turned back, so this counts to where you joined the trail.</p>
+        <p class="way way-unsure">Working out which way you're going. What's left shows after about 60 m on the trail.</p>
+        <p class="way way-notyet">The trail is 200 m away, to the north-east. Progress and wrong-turn alerts start once GPS is sure you're on it.</p>
+        <!-- With alerts off: "... Progress shows once GPS is sure you're on it." On a trail whose map is in separate pieces: "... Wrong-turn alerts start once GPS is sure you're on it.", above the line about that. The same after the next one. -->
+        <p class="way way-close">You're close to the trail, but GPS isn't accurate enough yet. Progress and wrong-turn alerts start once GPS is sure you're on it.</p>
+        <!-- On the trail for 100 m by weak GPS, so alerts are on, but no reading good enough to count from yet. -->
+        <p class="way way-weak">Progress shows once GPS is accurate enough to place you on the trail.</p>
+        <!-- More than 50 m from the last place on the trail, with GPS too poor to place them on it again, or paused. -->
+        <p class="way way-moved">You've moved since GPS last placed you on the trail, so what's left isn't shown.</p>
+        <!-- A trail with a break of over 100 m between its pieces: from the start of the recording to its end. -->
+        <p class="way way-pieces">This trail's map is in separate pieces, so the app can't work out how far is left.</p>
+        <p class="way way-done"><strong>You've been all the way round.</strong></p>
+        <!-- Under any of these, one line whenever a wrong turn might not raise the alert, and why. -->
+        <p class="alerts-weak">GPS is weak here, so a wrong-turn alert may come late.</p>
+        <p class="alerts-held">The trail map may have a break near here, so wrong-turn alerts are paused. They start again once you're back on the trail or further from the break.</p>
+        <p class="alerts-off">Wrong-turn alerts are off.</p>
+        <p class="alerts-waiting">Waiting for GPS, so wrong-turn alerts aren't working yet.</p>
+        <p class="alerts-stopped">Wrong-turn alerts aren't working while recording is stopped.</p>
+        <p data-in="autopaused">Wrong-turn alerts are paused until you move on.</p>
+        <div class="way way-out way-back">
         <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset.</strong> At this pace you finish 2 h 20 min before it.</p>
         <p class="sun-late"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>About 40 min after sunset.</strong> Sunset is at 8:02 pm. Take a headlamp.</p>
+        </div>
       </div>
       <ul class="rows back">
-        <li class="when-trail" data-in="offroute"><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><span class="grow"><strong>Route back to trail</strong><span class="meta">40 m, bearing 215° (south-west). A straight line, not a route.</span></span></button></li>
-        <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow"><strong>Back to start</strong><span class="meta">3.1 km in a straight line, bearing 241° (south-west)</span></span></button></li>
+        <li class="when-trail" data-in="offroute pausedoff"><button type="button" class="row" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><span class="grow"><strong>Route back to trail</strong><span class="meta">40 m in a straight line, to your left, bearing 215° from true north (south-west)</span></span><span class="end">On the map</span></button></li>
+        <!-- The way back to the trail is drawn whenever they're off it, so that row is always pressed. The start's and the picked point's are drawn when asked for. -->
+        <li><button type="button" class="row" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow"><strong>Back to start</strong><span class="meta">3.1 km in a straight line, behind you, bearing 241° from true north (south-west)</span></span></button></li>
       </ul>
       <div class="controls">
         <button type="button" class="btn btn-primary pause" data-in="recording offroute gap"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Pause</button>
         <button type="button" class="btn btn-primary pause" data-in="autopaused" data-set="state=recording"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Resume now</button>
+        <button type="button" class="btn btn-primary pause" data-in="paused pausedoff" data-set="state=recording"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Resume</button>
+        <button type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-stop"/></svg>Finish</button>
         <button type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-pin"/></svg>Waypoint</button>
         <button type="button" class="btn"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-camera"/></svg>Photo</button>
         <button type="button" class="btn" data-set="state=pocket"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-lock"/></svg>Pocket</button>
@@ -290,8 +405,16 @@
   <div class="pocket" data-in="pocket">
     <!-- Only while the track isn't being kept (no GPS signal, phone full, a failed save): never hidden behind the black screen. -->
     <p class="alert" role="alert">No GPS signal. Nothing is being recorded right now.</p>
+    <!-- Off route while the pocket screen is on: the same place, "You're off the trail. Unlock to see the way back." -->
+    <!-- With no alert to show, why a wrong turn might not raise one. Also "Wrong-turn alerts are off until you resume.", "Wrong-turn alerts are paused until you move on." and "Off the trail on purpose. No alerts until you're back on it." -->
     <div><p class="value">1:12</p><p class="label">time</p></div>
     <div><p class="value">4.6 km</p><p class="label"><span class="when-trail">3.6 km to go</span></p></div>
+    <p class="note alerts-weak">GPS is weak here, so a wrong-turn alert may come late.</p>
+    <p class="note alerts-held">The trail map may have a break near here, so wrong-turn alerts are paused. They start again once you're back on the trail or further from the break.</p>
+    <p class="note alerts-off">Wrong-turn alerts are off.</p>
+    <p class="note alerts-waiting">Waiting for GPS, so wrong-turn alerts aren't working yet.</p>
+    <p class="note alerts-stopped">Wrong-turn alerts aren't working while recording is stopped.</p>
+    <p class="note alerts-notyet">Wrong-turn alerts haven't started: GPS hasn't placed you on the trail yet.</p>
     <button type="button" class="unlock" data-set="state=recording">Tap to show the map</button>
   </div>
 </main>
@@ -316,14 +439,22 @@
     <a class="btn btn-danger btn-block" href="tel:000" style="min-height: var(--tap-trail); font-size: var(--step-1)"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-phone"/></svg>Call 000</a>
     <p class="meta">No signal? 112 works on any mobile network that reaches you. A personal locator beacon works with no network at all.</p>
     <section aria-labelledby="pos-h" style="display: grid; gap: var(--space-2)">
-      <h3 id="pos-h" style="font-size: var(--step-0)">Your position, accurate to 8 m</h3>
+      <h3 id="pos-h" class="pos pos-ok" style="font-size: var(--step-0)">Your position now, accurate to 8 m</h3>
+      <p class="meta pos pos-ok">Taken 4 s ago, at 2:26 pm.</p>
+      <h3 class="pos pos-old" style="font-size: var(--step-0)">Your last position, accurate to 8 m</h3>
+      <h3 class="pos pos-none" style="font-size: var(--step-0)">Your position</h3>
+      <p class="notice pos pos-old" data-severity="warning"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg><span><strong>This is from 12 min ago, at 2:14 pm.</strong> There's no newer GPS reading. If you've moved since, tell the operator.</span></p>
+      <p class="notice pos pos-none" data-severity="danger"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg><span><strong>No position yet.</strong> Your phone hasn't found you. Move to open sky if it's safe, and tell the operator the trail name and what you can see.</span></p>
+      <div class="pos pos-ok pos-old" style="display: grid; gap: var(--space-2)">
       <div><p class="meta">Decimal degrees</p><p class="coords">-35.3901, 148.9512</p></div>
-      <div><p class="meta">Degrees, minutes, seconds</p><p class="num" style="font-weight: 700">35° 23′ 24″ S, 148° 57′ 04″ E</p></div>
+      <div><p class="meta">Degrees, minutes, seconds</p><p class="num" style="font-weight: 700">35°23′24″ S 148°57′04″ E</p></div>
       <p class="meta">Read these out to the 000 operator. This screen works with no signal.</p>
+      </div>
     </section>
     <ul class="rows">
-      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-car"/></svg><span class="grow"><strong>Nearest road access</strong><span class="meta">Dalsetta car park at the trail start, 4.6 km back along the trail</span></span></div></li>
-      <li><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-share"/></svg><span class="grow"><strong>Send my position by text</strong><span class="meta">Opens your messages app with the coordinates filled in</span></span></button></li>
+      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow"><strong>Trail start</strong><span class="meta way way-out way-back way-unsure way-done">4.6 km back along the trail</span><!-- Anywhere the way back along the trail isn't known for sure --><span class="meta way way-notyet way-moved way-close way-weak way-pieces">3.1 km in a straight line, bearing 241° from true north (south-west)</span></span></div></li>
+      <!-- The text says "My position: ... (accurate to 8 m, at 2:26 pm)", or for an old one "My last known position: ... (accurate to 8 m, from 2:14 pm, 12 min ago)". -->
+      <li class="pos pos-ok pos-old"><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-share"/></svg><span class="grow"><strong>Send my position by text</strong><span class="meta">Opens your messages app with the coordinates filled in</span></span></button></li>
     </ul>
   </div>
 </dialog>

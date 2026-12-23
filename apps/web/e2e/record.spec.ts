@@ -165,6 +165,44 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
   expect(walked).toBeLessThan(315);
 });
 
+test("a new fix redraws only what moved on the map, and only for a frame or two", async ({ page, context }) => {
+  const path = stretch(await trailLine(page), 0, 20);
+  // MapLibre hands each changed map source to its worker as an "LD" message, and then draws every tile in view again.
+  // Each frame it draws clears the canvas.
+  await page.addInitScript(() => {
+    const w = window as unknown as { drawn: { sources: number; frames: number } };
+    w.drawn = { sources: 0, frames: 0 };
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...a: unknown[]) {
+      if ((a[0] as { type?: string } | null)?.type === "LD") w.drawn.sources++;
+      return (post as (...x: unknown[]) => void).apply(this, a);
+    };
+    const clear = WebGL2RenderingContext.prototype.clear;
+    WebGL2RenderingContext.prototype.clear = function (this: WebGL2RenderingContext, mask: number) {
+      w.drawn.frames++;
+      clear.call(this, mask);
+    };
+  });
+  const drawn = () => page.evaluate(() => ({ ...(window as unknown as { drawn: { sources: number; frames: number } }).drawn }));
+  await startGps(context, page, path[0] as Position);
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    expect((await drawn()).sources).toBeGreaterThan(0);
+  }).toPass();
+  await walk(context, page, path, { speedMps: 1 });
+  const before = await drawn();
+  await walk(context, page, path.toReversed(), { speedMps: 1 });
+  const after = await drawn();
+  // 21 fixes: where they are each time, and the track every other second.
+  const sources = (after.sources - before.sources) / 21, frames = (after.frames - before.frames) / 21;
+  expect(sources).toBeGreaterThan(1);
+  expect(sources).toBeLessThan(2);
+  expect(frames).toBeGreaterThan(0);
+  expect(frames).toBeLessThan(6);
+});
+
 test("auto-pauses when you stop, and moving time leaves the stop out", async ({ page, context }) => {
   const line = await trailLine(page);
   const path = stretch(line, 0, 60);

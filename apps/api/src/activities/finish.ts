@@ -1,9 +1,11 @@
 import { climb as climbOf, sampleLine } from "@trailaroo/core/elevation";
 import { lineLengthM, type Position } from "@trailaroo/core/geo";
+import { followTrailOf, type Repaired, repairer, repairLine } from "@trailaroo/core/navigation";
 import { countsForDistance, type Gap, type Point, pieces, type Span, trackStats } from "@trailaroo/core/recording";
 import { gapSchema, spanSchema } from "@trailaroo/core/recording-schemas";
-import { activities, activityPoints, and, asc, type Db, eq, gt, isNull, sql } from "@trailaroo/db";
+import { activities, activityPoints, and, asc, type Db, eq, gt, isNull, sql, trails } from "@trailaroo/db";
 import { z } from "zod";
+import { getTrail } from "../trails";
 import type { Terrain } from "./terrain";
 
 /** How far apart the ground heights are read along a track, and how long all of them may take for one finish. */
@@ -57,8 +59,51 @@ async function terrainClimb(lines: Point[][], terrain: Terrain, timeoutMs: numbe
   }
 }
 
-/** Where a track is broken: manual pauses and gaps nobody repaired (a repaired gap is drawn straight across). */
-export const breaksOf = (pauses: Span[], gaps: Gap[]): Span[] => [...pauses, ...gaps.filter((g) => !g.repair || g.repair === "none")];
+/** The largest number a Postgres `integer` holds. Only a made-up upload has gaps that add up to more (2 million km). */
+const INTEGER_MAX = 2_147_483_647;
+
+/** Where a track is broken: manual pauses and gaps nobody repaired, or that couldn't be (a finish gives every repair its length). */
+export const breaksOf = (pauses: Span[], gaps: Gap[]): Span[] => [...pauses, ...gaps.filter((g) => !g.repair || g.repair === "none" || g.addedM === undefined)];
+
+/** Gaps as the hiker chose to repair them, without the lengths: those are worked out here, never taken from the phone. `repairs` are applied over them. */
+export function choices(gaps: unknown, repairs: Required<Pick<Gap, "from" | "repair">>[] = []): unknown {
+  if (!Array.isArray(gaps)) return gaps;
+  const chosen = new Map(repairs.map((r) => [r.from, r.repair]));
+  return gaps.map(({ addedM: _, ...g }: Gap) => ({ ...g, ...(chosen.has(g.from) && { repair: chosen.get(g.from) }) }));
+}
+
+/** The most repairing done in one go before other requests get a turn. */
+const REPAIR_SLICE_MS = 20;
+
+/**
+ * Each gap with the length its repair adds, and the lines that fill the ones repaired along the trail. A repair along
+ * the trail that can't be made keeps the hiker's choice but gets no length, so it counts as a gap left open.
+ */
+async function repairGaps(db: Db, gaps: Gap[], slug: string | null): Promise<{ gaps: Gap[]; fills: { gap: Gap; line: Position[] }[] }> {
+  const onTrail = gaps.some((g) => g.repair === "trail");
+  const trail = onTrail && slug ? await getTrail(db, slug) : undefined;
+  const alongTrail = trail && repairer(followTrailOf(trail));
+  const out: Gap[] = [], fills: { gap: Gap; line: Position[] }[] = [];
+  let since = performance.now();
+  for (const { addedM: _, ...gap } of gaps) {
+    let made: Repaired | null | undefined;
+    if (gap.repair === "straight") made = repairLine(gap, "straight");
+    else if (gap.repair === "trail") made = alongTrail?.(gap);
+    if (gap.repair === "trail" && made) fills.push({ gap, line: made.line });
+    out.push(made ? { ...gap, addedM: made.addedM } : gap);
+    if (performance.now() - since > REPAIR_SLICE_MS) {
+      await new Promise((resolve) => setImmediate(resolve));
+      since = performance.now();
+    }
+  }
+  return { gaps: out, fills };
+}
+
+/** The points of the lines that fill gaps, at times spread over each gap, so they fall in place between the recorded ones. */
+const fillPoints = (fills: { gap: Gap; line: Position[] }[]): Point[] =>
+  fills.flatMap(({ gap, line }) =>
+    line.map(([lon, lat], k) => ({ seq: -1, t: gap.from + ((gap.to - gap.from) * (k + 1)) / (line.length + 1), lon, lat, ele: null, accuracy: 0, speed: null })),
+  );
 
 /**
  * Erases a recording the way a delete does: points, track, last position, stats, notes and marks go; the row stays
@@ -103,7 +148,7 @@ type Inputs = { endedAt: Date | null; pauses: unknown; autoPauses: unknown; gaps
 const sameInputs = (a: Inputs, b: Inputs) => a.endedAt?.getTime() === b.endedAt?.getTime() && sameJson(a.pauses, b.pauses) && sameJson(a.autoPauses, b.autoPauses) && sameJson(a.gaps, b.gaps);
 const pointTotal = sql<number>`(select count(*)::int from ${activityPoints} where ${activityPoints.activityId} = ${activities.id})`;
 
-/** A finish that keeps meeting newer changes gives up after this many tries; the request that made the change finishes it. */
+/** A finish that keeps meeting newer changes gives up after this many tries. */
 const FINISH_TRIES = 3;
 
 /**
@@ -111,25 +156,28 @@ const FINISH_TRIES = 3;
  * the terrain) runs without holding the row; the result is written under the row lock only if the recording, its
  * points and its pauses are still what it was worked out from, and it isn't deleted. If the terrain can't be read
  * now, a climb measured on the terrain before is kept rather than swapped for the phone's heights.
+ * False when it gave up: the stats are still marked out of date, and the request has to be sent again.
  */
-export async function finishActivity(db: Db, id: string, terrain?: Terrain, terrainTimeoutMs = TERRAIN_TIMEOUT_MS): Promise<void> {
+export async function finishActivity(db: Db, id: string, terrain?: Terrain, terrainTimeoutMs = TERRAIN_TIMEOUT_MS): Promise<boolean> {
   for (let attempt = 0; attempt < FINISH_TRIES; attempt++) {
     const [row] = await db
-      .select({ ...inputs, startedAt: activities.startedAt, climbSource: activities.climbSource, gainM: activities.gainM, lossM: activities.lossM, n: pointTotal })
+      .select({ ...inputs, startedAt: activities.startedAt, climbSource: activities.climbSource, gainM: activities.gainM, lossM: activities.lossM, n: pointTotal, slug: trails.slug })
       .from(activities)
+      .leftJoin(trails, eq(trails.id, activities.trailId))
       .where(and(eq(activities.id, id), isNull(activities.deletedAt)));
-    if (!row?.startedAt || !row.endedAt) return;
+    if (!row?.startedAt || !row.endedAt) return true; // deleted, or not finished: nothing to write
     const points: Point[] = [];
     for await (const page of pointPages(db, id)) points.push(...page);
 
     const pauses = z.array(spanSchema).parse(row.pauses);
     const autoPauses = z.array(spanSchema).parse(row.autoPauses);
-    const gaps: Gap[] = z.array(gapSchema).parse(row.gaps);
+    const { gaps, fills } = await repairGaps(db, z.array(gapSchema).parse(row.gaps), row.slug);
     const stats = trackStats(points, { startedAt: row.startedAt.getTime(), endedAt: row.endedAt.getTime(), pauses, autoPauses, gaps });
 
     const breaks = breaksOf(pauses, gaps);
     // Fixes too inaccurate to count for distance are left out of the track and the terrain climb alike.
-    const counted = points.filter((p) => countsForDistance(p.accuracy));
+    const recorded = points.filter((p) => countsForDistance(p.accuracy));
+    const counted = fills.length ? [...recorded, ...fillPoints(fills)].sort((a, b) => a.t - b.t) : recorded;
     const lines = pieces(counted, breaks).filter((piece) => piece.length >= 2);
     const geom = lines.length
       ? sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify({ type: "MultiLineString", coordinates: lines.map((piece) => piece.map((p) => [p.lon, p.lat, p.ele ?? 0])) })}), 4326)`
@@ -159,16 +207,18 @@ export async function finishActivity(db: Db, id: string, terrain?: Terrain, terr
           durationS: Math.round(stats.durationS),
           movingS: Math.round(stats.movingS),
           distanceM: Math.round(stats.distanceM),
-          estimatedM: Math.round(stats.estimatedM),
+          estimatedM: Math.min(INTEGER_MAX, Math.round(stats.estimatedM)),
           gainM: climb && Math.round(climb.gainM),
           lossM: climb && Math.round(climb.lossM),
           climbSource,
+          gaps,
           geom,
           updatedAt: sql`now()`,
         })
         .where(eq(activities.id, id));
       return true;
     });
-    if (written) return;
+    if (written) return true;
   }
+  return false;
 }

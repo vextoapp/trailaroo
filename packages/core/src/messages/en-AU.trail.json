@@ -51,6 +51,7 @@
   "trail.untagged.wheelchair": "wheelchair access",
   "trail.untagged.noteOne": "{list} isn't tagged for this trail, so we don't say either way.",
   "trail.untagged.note": "{list} aren't tagged for this trail, so we don't say either way.",
+  "trail.startThis": "Start this trail",
   "trail.directionsShort": "Directions",
   "trail.exportGpx": "Export GPX",
   "trail.exportKml": "Export KML",

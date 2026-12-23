@@ -193,29 +193,54 @@ export function pointAlong(lines: Position[][], fraction: number): Position | un
   return lines.at(-1)?.at(-1);
 }
 
+/** The nearest point to `p` on one segment of a multi-line: segment `i - 1` to `i` of line `l`, `t` (0–1) along it. */
+export type Projection = { distM: number; atM: number; l: number; i: number; t: number };
+
 /**
- * Distance from a point to the nearest point on a multi-line, and how far along the route (across
- * the lines in order) that nearest point is. Whole metres. Flat projection around the point, which
- * is accurate to well under a metre at the few hundred metres this is used for.
+ * Call `visit` with the nearest point on each segment of a multi-line, in order, and return the total length.
+ * Flat projection around the point, which is accurate to well under a metre at the few hundred metres this is used for.
  */
-export function nearestOnLines(p: Position, lines: Position[][]): { distM: number; atM: number } {
+export function projectOnSegments(p: Position, lines: Position[][], visit: (n: Projection) => void, window?: { fromM: number; toM: number }): number {
   const ky = (Math.PI / 180) * EARTH_RADIUS_M;
   const kx = ky * Math.cos(rad(p[1]));
-  let best = Infinity, bestAt = 0, along = 0;
-  for (const line of lines) {
+  let along = 0;
+  for (const [l, line] of lines.entries()) {
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1] as Position, b = line[i] as Position;
       const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * ky;
       const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky;
       const len2 = dx * dx + dy * dy;
-      const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-      const d = Math.hypot(ax + t * dx, ay + t * dy);
       const seg = Math.sqrt(len2);
-      if (d < best) { best = d; bestAt = along + t * seg; }
+      if (!window || (along <= window.toM && along + seg >= window.fromM)) {
+        // The part of the segment inside the window, as fractions of it.
+        const lo = window && seg ? Math.max(0, (window.fromM - along) / seg) : 0;
+        const hi = window && seg ? Math.min(1, (window.toM - along) / seg) : 1;
+        const t = len2 ? Math.max(lo, Math.min(hi, -(ax * dx + ay * dy) / len2)) : 0;
+        visit({ distM: Math.hypot(ax + t * dx, ay + t * dy), atM: along + t * seg, l, i, t });
+      }
       along += seg;
     }
   }
-  return { distM: Math.round(best), atM: Math.round(bestAt) };
+  return along;
+}
+
+/** The nearest point of a multi-line to `p`, unrounded; with `window`, of the part from `fromM` to `toM` along it. */
+export function nearestProjection(p: Position, lines: Position[][], window?: { fromM: number; toM: number }): Projection | undefined {
+  let best: Projection | undefined;
+  projectOnSegments(p, lines, (n) => {
+    if (n.distM < (best?.distM ?? Infinity)) best = n;
+  }, window);
+  return best;
+}
+
+/**
+ * Distance from a point to the nearest point on a multi-line, and how far along the route (across
+ * the lines in order) that nearest point is. Whole metres. With `window`, only the part of the route
+ * from `fromM` to `toM` along it is searched (`distM` is Infinity when the window misses the route).
+ */
+export function nearestOnLines(p: Position, lines: Position[][], window?: { fromM: number; toM: number }): { distM: number; atM: number } {
+  const best = nearestProjection(p, lines, window);
+  return { distM: Math.round(best?.distM ?? Infinity), atM: Math.round(best?.atM ?? 0) };
 }
 
 /** The part of a line between `fromM` and `toM` along it, with the cut points interpolated. */

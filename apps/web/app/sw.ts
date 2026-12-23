@@ -22,8 +22,12 @@ const failOnBadStatus: SerwistPlugin = {
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
   precacheOptions: {
-    // A hike's page is /activities?id=…: one precached page for every hike (the id is read in the browser).
-    urlManipulation: ({ url }) => (url.pathname === "/activities" && [...url.searchParams.keys()].every((k) => k === "id") ? [new URL("/activities", url.origin)] : []),
+    // A hike's page is /activities?id=… and "Start this trail" opens /record?trail=…: one precached page each, whatever
+    // the value (it's read in the browser).
+    urlManipulation: ({ url }) => {
+      const param = { "/activities": "id", "/record": "trail" }[url.pathname];
+      return param && [...url.searchParams.keys()].every((k) => k === param) ? [new URL(url.pathname, url.origin)] : [];
+    },
   },
   skipWaiting: true,
   clientsClaim: true,

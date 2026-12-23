@@ -192,6 +192,41 @@ describe("climb from terrain", () => {
     expect((await rowOf(id))?.climbSource).toBe("terrain");
   });
 
+  it("asks to try again, not success, when the hike keeps changing as it's worked out, and the same request then finishes it", async () => {
+    const db = api.database.db;
+    const tile = createTerrain(loadTile);
+    const id = await walkAndFinish();
+    let end = 0;
+    /** Every try to work it out meets another change. */
+    const churn: Terrain = {
+      elevationAt: async (p) => {
+        await db.update(activities).set({ autoPauses: [{ from: T0, to: T0 + ++end }] }).where(eq(activities.id, id));
+        return tile.elevationAt(p);
+      },
+    };
+    const send = (method: string, path: string, body: object, key: string) => api.app.request(path, { method, headers: browser({ cookie, "Idempotency-Key": key }), body: JSON.stringify(body) });
+    for (const [method, path, body] of [
+      ["PATCH", `/v1/activities/${id}`, { endedAt: T0 + 390_000 }],
+      ["POST", `/v1/activities/${id}/points`, { points: [[41, T0 + 385_000, lonOfPixel(226), LAT, 641, 5, 1]] }],
+    ] as const) {
+      const key = uuidv7();
+      swapped = churn;
+      try {
+        const res = await send(method, path, body, key);
+        expect(res.status).toBe(409);
+        expect(await res.json()).toEqual({ error: "try_again" });
+      } finally {
+        swapped = undefined;
+      }
+      expect((await rowOf(id))?.durationS).toBeNull();
+      // The outbox sends the same request, with the same key, again.
+      const res = await send(method, path, body, key);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Idempotent-Replay")).toBeNull();
+      expect((await rowOf(id))?.durationS).toBe(390);
+    }
+  });
+
   it("doesn't read the terrain for a track too long to sample, so one finish can't tie up the API", async () => {
     // 600 points back and forth across the tile: about 4,800 km, which would be some 190,000 terrain reads.
     const points = Array.from({ length: 600 }, (_, i) => [i, T0 + i * 1000, lonOfPixel(i % 2 ? 250 : 5), LAT, 600 + (i % 2), 5, 1]);

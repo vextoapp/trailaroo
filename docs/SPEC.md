@@ -119,23 +119,23 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 - [x] Weather: 7-day and hourly forecast, sunrise and sunset, UV, wind, rain in the last 72 hours, fire danger, official warnings (M2: forecast done in plan 4; fire danger and official warnings done in plan 5, 30 Nov 2026)
 - [ ] Conditions: computed (wet terrain, heat, wind) plus community reports that expire and official park alerts and closures (M2: computed done in plan 4; official alerts and closures done in plan 5, 30 Nov 2026; community reports M3)
 - [ ] Reviews: AI summary that cites its sources, search, filters, likes, the reviewer's linked recording
-- [ ] Actions: download offline, save to a list, share, start navigation, customise route, directions (drive, public transport, walk), report a problem, suggest an edit, export GPX, KML or FIT (M2: share, directions, suggest an edit, GPX and KML done; FIT M4, download M5, save M3, start navigation M4, customise M6, report M3)
+- [ ] Actions: download offline, save to a list, share, start navigation, customise route, directions (drive, public transport, walk), report a problem, suggest an edit, export GPX, KML or FIT (M2: share, directions, suggest an edit, GPX and KML done; start navigation done in M4 part 1, 23 Dec 2026; FIT of a trail M4 (FIT of your own recordings is done), download M5, save M3, customise M6, report M3)
 - [x] Nearby and similar trails
 - [x] Data sources and attribution, and the date data was last updated
 
 ### 3. Navigate and record
 
-- [ ] Live map with position, heading and accuracy circle
-- [ ] Follow a trail, with progress, distance and time left, and arrival before sunset
-- [ ] Off-route (wrong-turn) alerts by vibration, sound and notification
-- [ ] Record freely without a trail: pause, resume, auto-pause
-- [ ] Live stats: time, moving time, distance, pace, elevation gain and loss, current altitude
-- [ ] Keep screen on (Wake Lock) and a battery saver mode with dim UI and lower GPS rate
-- [ ] Crash-safe recording: every point saved on the device as it comes in, so a crash or reload resumes the recording
-- [ ] Waypoints and photos taken during the hike, pinned to the track
-- [ ] Route back to start and a compass bearing to any point
+- [x] Live map with position, heading and accuracy circle (M4 part 1, 23 Dec 2026; the heading shows where the phone's compass is available)
+- [x] Follow a trail, with progress, distance and time left, and arrival before sunset (M4 part 1, 23 Dec 2026; no progress on trails whose map is in separate pieces, see Decisions made)
+- [ ] Off-route (wrong-turn) alerts by vibration, sound and notification (M4 part 1, 23 Dec 2026: sound, vibration where the phone has it, and a banner are done; notifications aren't)
+- [x] Record freely without a trail: pause, resume, auto-pause (M4 part 1, 23 Dec 2026)
+- [x] Live stats: time, moving time, distance, pace, elevation gain and loss, current altitude (M4 part 1, 23 Dec 2026)
+- [ ] Keep screen on (Wake Lock) and a battery saver mode with dim UI and lower GPS rate (M4 part 1, 23 Dec 2026: Wake Lock, the black pocket screen and a battery saver that keeps one GPS reading in five are done; a web app can't lower the GPS rate itself)
+- [x] Crash-safe recording: every point saved on the device as it comes in, so a crash or reload resumes the recording (M4 part 1, 23 Dec 2026)
+- [ ] Waypoints and photos taken during the hike, pinned to the track (M4 part 1, 23 Dec 2026: waypoints are saved with the hike, but not shown on its map yet; photos aren't built)
+- [x] Route back to start and a compass bearing to any point (M4 part 1, 23 Dec 2026: the way back is a straight line with its distance and bearing)
 - [ ] Map layers: outdoor, satellite, topo, hillshade, contours, terrain 3D, heatmap, trail difficulty, public land, fire danger
-- [ ] After the hike: summary, splits, elevation profile, edit, privacy setting, convert to a public trail or share
+- [ ] After the hike: summary, splits, elevation profile, edit, privacy setting, convert to a public trail or share (M4 part 1, 23 Dec 2026: summary, splits, elevation profile and edit are done, with GPX and FIT downloads; every hike is private until sharing arrives in M6)
 - [ ] Live location sharing with chosen contacts, plus an overdue alert if you don't finish by a set time (see safety)
 
 ### 4. Custom routes and planning
@@ -165,7 +165,7 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 - [ ] You: stats for the year and all time, personal records, calendar heatmap, monthly streak, park stamps, peak list (like a summit register), countries and regions
 - [ ] Community feed: recent activity and reviews near you
 - [ ] Following feed
-- [ ] Logbook: every activity, filterable, plus export
+- [ ] Logbook: every activity, filterable, plus export (M4 part 1, 23 Dec 2026: the list is done, with GPX and FIT for each hike and all of them in the data export; filters aren't)
 - [ ] Nature sightings (added 25 Nov 2026): log a plant, animal or fungus with a photo during a hike and, if you connect your iNaturalist account, send it there for identification by the iNaturalist community. No paid AI; the sighting's exact location follows your privacy zones
 - [ ] Goals: distance, elevation or number of trails per month or year
 
@@ -408,7 +408,7 @@ The phone reads map tiles straight from the CDN and keeps a copy for offline use
 
 ## Data model
 
-Postgres with PostGIS holds everything. Geometry is stored in WGS84 (`geometry(LineStringZ, 4326)` for tracks). Every user-generated table has `created_at`, `updated_at`, `deleted_at` (soft delete), `visibility` and `license`. IDs are UUIDv7, so they sort by time and can be created offline on the phone.
+Postgres with PostGIS holds everything. Geometry is stored in WGS84 (`geometry(MultiLineStringZ, 4326)` for tracks: one piece per stretch between manual pauses and unrepaired gaps, so a stretch we didn't record is never drawn or counted as a straight line). Every user-generated table has `created_at`, `updated_at`, `deleted_at` (soft delete), `visibility` and `license`. IDs are UUIDv7, so they sort by time and can be created offline on the phone.
 
 | Table | Key fields | Notes |
 | --- | --- | --- |
@@ -423,7 +423,7 @@ Postgres with PostGIS holds everything. Geometry is stored in WGS84 (`geometry(L
 | `condition_reports` | trail\_id, user\_id, type, note, photo\_id, point, expires\_at, confirmations | Expire automatically: mud after 3 days, closures until cleared |
 | `alerts` | source (npws, rfs, esa), external\_id, title, body, severity, geom, park\_id, valid\_from, valid\_to | Official feeds, matched to trails by geometry |
 | `activities` | user\_id, trail\_id (optional), type, started\_at, duration\_s, moving\_s, distance\_m, gain\_m, geom, gaps (jsonb), device, visibility | The recorded track; raw points stored in `activity_points` or as a compressed blob |
-| `activity_points` | activity\_id, t, lon, lat, ele, accuracy, speed | Partitioned by month; can be dropped after the track is simplified, if the user chooses |
+| `activity_points` | activity\_id, seq (the phone's own number for the point), t, lon, lat, ele, accuracy, speed | Not partitioned yet (planned: by month); can be dropped after the track is simplified, if the user chooses |
 | `routes` | owner\_id, name, geom, waypoints (jsonb), days (jsonb), stats | Custom routes from the planner |
 | `lists` / `list_items` | owner\_id, name, visibility (private, link, public), collaborative, cover\_photo; item = trail or route + note + order | Favourites is a system list |
 | `follows` | follower\_id, followee\_id | Users and public lists |
@@ -498,7 +498,7 @@ A community-run trail app lives or dies on data quality. Wrong closures or fake 
 - **Before you go:** daylight check ("you'll finish about 40 min after sunset at your pace"), fire danger and total fire bans, closures, heat warnings, and a short gear checklist for longer or harder trails.
 - **Trip plan and overdue alert:** share your route and expected finish time with chosen contacts by link, SMS or email. If you haven't finished by then plus a grace period, they get an alert with your last known position. The alert is sent by our server, so it works even if your phone dies.
 - **Live location sharing:** while recording, contacts can follow a live link. Because a PWA can't send location while backgrounded, the link shows the last update time clearly.
-- **On trail:** off-route alerts, route back to start, a compass bearing, and an emergency screen showing your coordinates in several formats, the nearest road access and local emergency numbers (000 and 112 in Australia).
+- **On trail:** off-route alerts, route back to start, a compass bearing, and an emergency screen showing your coordinates in several formats, how far it is to the trail's start and local emergency numbers (000 and 112 in Australia).
 - **Signal map (added 25 Nov 2026):** during recording, consenting users anonymously log where their phone gains or loses mobile data. Aggregated into a coarse "last known signal" layer on trail maps and the emergency screen ("signal was last seen 1.2 km back towards the car park"). Shown only once 5 or more people have contributed to a spot, never per person, and labelled as data signal, not a guarantee you can call 000.
 - **Honest limits:** a visible note that the app isn't a substitute for a map, compass, a personal locator beacon and telling someone your plans. The PLB recommendation is shown for remote trails.
 - **Liability:** terms of use say information is community-supplied, with clear warnings; official alerts are shown as official.
@@ -752,6 +752,28 @@ Your Raspberry Pi 3 B+ (1 GB RAM) runs one job: the conditions worker. The rest 
 | Community "closed" reports (2 Dec 2026) | Shown to everyone at once, marked "unconfirmed" and "community report, not official", always below official alerts, until a Trusted user or a Steward confirms or clears it. Warning early is safer than warning late. |
 | M3 and M6 split (2 Dec 2026) | M3 ships private, link-shared and public lists; collaborative lists, following lists and users, likes and comments ship with M6 "Plan and social". Account deletion and data export ship in M3, with accounts. |
 | Web build and the API (2 Dec 2026) | Railway builds can't reach private services, so `pnpm build` starts a throwaway API on in-memory PGlite filled from the repo's trails.json, prerenders every page from it, then stops it. The running site revalidates home, Explore, trail pages and their downloads from the real API (`API_URL`) every 5 minutes, and keeps serving the last good copy while the API is down (e2e `api-outage.spec.ts`). A trail added after a deploy renders on its first visit. |
+| FIT library (16 Dec 2026) | `@markw65/fit-file-writer` (MIT), not Garmin's `@garmin/fitsdk`, whose licence is non-sublicensable and for internal business purposes only, which doesn't fit an AGPL public repo. |
+| Recordings on the phone (16 Dec 2026) | They have their own IndexedDB database, `trailaroo-rec`, apart from the outbox's `trailaroo`, because two Dexie instances that declare different versions of one database block each other. |
+| Track points (16 Dec 2026) | Each point carries the phone's own sequence number and the server's key is `(activity_id, seq)`, so a chunk sent twice, or cut differently the second time, never stores a point twice. |
+| Track geometry (16 Dec 2026) | `MultiLineStringZ`, not `LineStringZ`: one piece per stretch between manual pauses and unrepaired gaps, so an unrepaired gap is never drawn or counted as a straight line. A repaired gap joins the pieces. |
+| Time of a GPS fix (16 Dec 2026) | The phone's clock when the browser hands the fix over, not the time the browser puts on it, so an old cached fix can't be filed in the past. |
+| Testing GPS (16 Dec 2026) | Browser tests use Playwright's own location and clock, so they run the real browser GPS code. `/record?gps=replay` walks a track in the dev server only and isn't in production builds. |
+| Horse riding (16 Dec 2026) | It records like a bike: auto-pause below 3 km/h, speed as the main number, off-route alerts on. It was the one activity missing from the recording presets. |
+| Choosing a trail to follow (16 Dec 2026) | "Start this trail" on the trail page opens `/record?trail=<slug>` and keeps the trail on the phone, so it works without signal however the link is opened. The last three stay, so picking another in a second tab doesn't lose the first. The record screen links to Explore instead of having its own picker. |
+| Waypoints (16 Dec 2026) | A list (`waypoints` jsonb) on the activity, sent when the hike is finished, because nothing needs to look them up one by one. |
+| Downloads of a recording (16 Dec 2026) | `/v1/activities/{id}/gpx` and `/v1/activities/{id}/fit`, because Hono can't cleanly match a `.gpx` ending after an id. |
+| Deleting a recording (16 Dec 2026) | Its points, track, position, stats, name, note, pauses, gaps and waypoints go at once, and so do those of every hike when an account is deleted. An emptied row stays (id, owner, activity, trail, start and end times, deleted date), so a late upload from the phone is refused with a 410 instead of bringing the hike back. |
+| Hike summary (16 Dec 2026) | After Finish it's a state of the record screen, not a new page, so finishing without signal still shows it. The logbook opens a hike at `/activities?id=<id>`, one page saved on the phone for every hike, so that works without signal too. |
+| Opening a saved hike (23 Dec 2026) | It opens from the phone's copy when there is one, so it's quick and works without signal. For now that copy isn't refreshed from the account when online, so a change made on another device doesn't show. |
+| When off-route alerts start (23 Dec 2026) | Only once you've been on the trail, so a car park or the walk in doesn't set them off. One GPS fix accurate to 20 m and within 25 m of the trail is enough; weaker fixes (up to 50 m) must stay within 25 m of it until you're 100 m, in a straight line, from the first of them, and that starts again after a fix further away, a pause or a gap. |
+| When off-route alerts fire (23 Dec 2026) | After two GPS fixes in a row more than 25 m from the trail. A weak fix (over 20 m) counts only when it's further off than its accuracy can explain (distance less accuracy over 25 m), and one worse than 50 m, as from phone masts, never counts; before, someone could be 120 m off with weak GPS and never be told. While auto-paused nothing changes, so drift while resting doesn't set them off again and again. Whenever a wrong turn might not raise an alert (not on the trail yet, no GPS since the page was reloaded or the signal was lost, location blocked, the phone full or not saving, weak GPS, resting, paused, switched off), the panel and the pocket screen say why. |
+| Following a trail whose map is in separate pieces (23 Dec 2026) | On 65 of 375 trails today one piece ends more than 100 m from where the next one starts. On 56 of them every piece joins another within 50 m, so they're only stored out of order; the other 9 have real gaps (14 in all). Either way the distance along the lines isn't the distance along the trail, so there's no distance done, to go, time to go or sunset, and the panel says why. Storing the pieces in walking order would bring these back for most of them. The way back and the emergency screen still work. |
+| Off-route alerts at a break in the map (23 Dec 2026) | At a gap in the map the right way looks like a wrong turn, so the alert is held there and the screen says so. It's held when you were last on the trail within 50 m of an end of a break of more than 50 m, unless another piece passes within 25 m of that end (the trail carries on there, so alerts work as usual). It's held until you're back on a mapped piece, or further from that end than the break is long plus 100 m, and never beyond 600 m. The costs: a wrong turn at such an end is told late, by up to 600 m; some of these ends are really where an out-of-order trail starts or finishes, not a gap; and an alert can still come wrongly when the way over a gap passes within 25 m of another part of the trail (7 of 24 straight crossings of the real gaps). |
+| Trail start in an emergency (23 Dec 2026) | The emergency screen says "Trail start" and how far it is, not "Nearest road access", because we don't know that a road is there. Along the trail and in a straight line are both measured to the same point, which on at least 16 trails isn't where the line begins. |
+| Bearings are from true north (23 Dec 2026) | Maps use true north and a phone's compass points to magnetic north, so the compass reading is corrected by one figure for the region (12.7° east for ACT and NSW, from Geoscience Australia, in `packages/core/src/regions.ts`). It's within about 1.5° for most trails and about 4° out in the far west. Bearings on screen say "from true north". |
+| Direction on a followed trail (23 Dec 2026) | Progress counts in the direction you walk, because people start at the far end, go round loops the other way and turn back early. It's hidden until the direction is clear, rather than guessed. |
+| Filling a gap along the trail (23 Dec 2026) | It takes the shortest route along the trail and isn't offered across a break of more than 100 m, so it can count too little (a lap or a longer way round) but shouldn't invent distance. The server works out the figure itself and never takes the phone's, and the summary then shows the server's figure. For a hike that's only in the account, each choice is sent on its own (`gapRepairs`) and applied to the gaps as they are when it arrives, so choices made on two phones, or while offline, don't undo each other. |
+| Gaps in GPX and FIT files (23 Dec 2026) | GPX starts a new piece at pauses and open gaps, and at gaps filled along the trail, because the fill has no recorded points and joining the ends would draw a line across country. FIT files still draw straight across gaps and pauses. |
 
 **Still open (sensible defaults so building isn't blocked)**
 

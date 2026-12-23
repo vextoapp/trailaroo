@@ -1,7 +1,9 @@
 // The recorder's database on the phone. Its own IndexedDB database ("trailaroo-rec"), not a new version of the
 // outbox's "trailaroo": two Dexie instances declaring different versions of one database block each other.
 // Load only from lazy chunks: Dexie stays out of first-load JS.
-import type { FollowTrail } from "@trailaroo/core/navigation";
+import type { Position } from "@trailaroo/core/client";
+import type { Following } from "@trailaroo/core/following";
+import type { FollowTrail, OffRoute } from "@trailaroo/core/navigation";
 import type { Activity, Gap, Point, Span } from "@trailaroo/core/recording";
 import Dexie, { type DexieOptions, type EntityTable, type Table } from "dexie";
 
@@ -25,6 +27,19 @@ export type Recording = {
   batterySaver: boolean;
   autoPauseOn: boolean;
   offRouteOn: boolean;
+  /** They've been on `trail`, by one good fix or 100 m of weak ones: from then on, leaving it raises the alert. */
+  armed?: boolean;
+  /** Until then: where the weak fixes on `trail` began. Starts again after a fix away from it, a pause or a gap. */
+  armFrom?: Position;
+  /** Following `trail`: the place on it and the way being walked, and whether they're off it. Kept so a reload carries on. */
+  following?: Following;
+  offRoute?: OffRoute;
+  /** Once armed: the last place they were within 25 m of `trail`, weak fixes included. */
+  lastOn?: Position;
+  /** They may be walking a part of `trail` that isn't mapped, so the alert is held (navigation.ts, inBreak). */
+  inBreak?: boolean;
+  /** Off the trail on purpose: no banner or sound until back on it. */
+  onPurpose?: boolean;
   name?: string;
   note?: string;
   /** The account this recording belongs to: the one signed in when it started, else the first to sign in. Only it gets the upload. */

@@ -4,6 +4,7 @@
 import { v5 as uuidv5 } from "uuid";
 import { dropRecordingWrites, type Outbox, type OutboxEntry, type OutboxEvent } from "../outbox";
 import type { RecorderDb, Recording } from "./db";
+import { hikeAnswer, withLengths } from "./gap-answers";
 
 /** While recording, a chunk goes up every 2 minutes or 120 points, whichever comes first. */
 export const CHUNK_MS = 120_000;
@@ -30,6 +31,11 @@ const isGone = (error: string) => error === "deleted";
 const REFUSED = ["invalid_request", "taken"];
 /** Whether nothing more goes up for a recording (a tombstone still sends its DELETE). */
 const stopped = (r: Recording) => !r.upload.deleted && (r.upload.saved || !!r.upload.gone || !!r.upload.refused);
+/**
+ * Deleted in the account while this phone was still recording it, and finished since: everything recorded is still here
+ * and has to go. A tombstone has nothing left on it (it ends when it starts, with no points).
+ */
+const toWipe = (r: Recording) => r.state === "finished" && !!r.upload.gone && (r.nextSeq > 0 || r.endedAt !== r.startedAt);
 /** Refusals that are about the session that sent the write, not the recording: drop it, keep everything, send again. */
 const WRONG_SESSION = ["wrong_account", "not_found"];
 
@@ -153,7 +159,9 @@ export function createUploader(d: {
   /** Queues whatever this recording needs next. `force` sends the points there are now, due or not. */
   async function step(id: string, force = false) {
     const r = await db.recordings.get(id);
-    if (!r || stopped(r)) return;
+    if (!r) return;
+    if (toWipe(r)) await gone(r);
+    if (stopped(r)) return;
     const me = await account();
     if (r.owner === undefined && !(await claim(r, me))) return;
     if (!me) return; // signed out (or offline): everything stays on the phone until it can go
@@ -238,8 +246,8 @@ export function createUploader(d: {
     waiting.delete(id);
   };
   /**
-   * Removes a recording's points and marks, and in the same transaction marks the row (`change`) or deletes it
-   * (undefined): a page closed part way leaves the whole hike, or the row that says what's still to do (a tombstone
+   * Removes a recording's points and marks, and in the same transaction turns the row into a tombstone marked with
+   * `change`, with nothing on it about where they went or what they wrote, or deletes it (undefined): a page closed part way leaves the whole hike, or the row that says what's still to do (a tombstone
    * still sends the account's DELETE), never a normal-looking hike with no points.
    */
   const wipe = (r: Recording, change?: Partial<Recording["upload"]>, still: (row: Recording | undefined) => boolean = () => true) =>
@@ -250,12 +258,17 @@ export function createUploader(d: {
       await db.waypoints.where("recordingId").equals(r.id).delete();
       if (!change) return db.recordings.delete(r.id);
       r.upload = { ...r.upload, ...change };
-      await db.recordings.update(r.id, { upload: r.upload });
+      // One still recording keeps its row: the recorder is writing to it, and a reload has to find it.
+      if (r.state === "finished") await db.recordings.put({ ...tombstone(r), upload: r.upload });
+      else await db.recordings.update(r.id, { upload: r.upload });
     });
 
   /** Deleted in the account (from another device, say): stop, and the phone's copy goes too. */
   async function gone(r: Recording, still?: (row: Recording | undefined) => boolean) {
     if ((await wipe(r, { gone: true }, still)) === false) return;
+    // Still being recorded: the recorder has to hear of it now, not with the next point (while paused there are none).
+    // After the removal's transaction, which the recorder's own write would otherwise wait for, and it for the recorder.
+    if (r.state !== "finished") await save(r.id, { upload: r.upload });
     await dropAll(r.id);
   }
 
@@ -268,7 +281,17 @@ export function createUploader(d: {
   /** The account's copy is gone: so is the tombstone. */
   const buried = (id: string) => db.recordings.delete(id);
 
-  async function onSent(key: string, w: Write) {
+  /** The account measured the filled gaps itself: its lengths go on the phone's copy, never over a choice made since. */
+  const measured = (id: string, body: unknown) => {
+    const answer = hikeAnswer(body, id);
+    if (!answer) return;
+    return db.transaction("rw", db.recordings, async () => {
+      const cur = await db.recordings.get(id);
+      if (cur) await db.recordings.update(id, { gaps: withLengths(cur.gaps, answer.gaps) });
+    });
+  };
+
+  async function onSent(key: string, w: Write, body: unknown) {
     const r = await db.recordings.get(w.id);
     if (!r) return;
     if (w.kind === "delete") return buried(w.id);
@@ -276,7 +299,10 @@ export function createUploader(d: {
     else if (w.kind === "points") {
       if (w.to > r.upload.sentSeq) await setUpload(r, { sentSeq: w.to });
       if (waiting.get(w.id)?.key === key) waiting.delete(w.id);
-    } else if (key === finishKey(r)) await setUpload(r, { saved: true });
+    } else if (key === finishKey(r)) {
+      await measured(w.id, body);
+      await setUpload(r, { saved: true });
+    }
     await step(w.id);
   }
 
@@ -316,7 +342,7 @@ export function createUploader(d: {
     answering.set(e.key, w.id);
     void serial(async () => {
       answering.delete(e.key);
-      if (e.type === "sent") await onSent(e.key, w);
+      if (e.type === "sent") await onSent(e.key, w, e.body);
       else if (e.type === "failed") await onFailed(e.key, w, e.error);
       else await step(w.id, true); // expired: dropped and sent again from the phone, with the points there are now
     });
@@ -357,7 +383,7 @@ export function createUploader(d: {
         } else {
           const owner = await account();
           if (!owner || !activity) throw new Error("can't tell whose hike this is");
-          await db.recordings.put(tombstone(id, owner, activity));
+          await db.recordings.put(tombstone({ id, owner, ...activity }));
         }
         await step(id);
       }),
@@ -379,9 +405,9 @@ export function createUploader(d: {
     },
     /** Sends a recording again from the phone: its create, every point not yet sent, then the finish. */
     replay: (r: Recording) => serial(() => step(r.id, true)),
-    /** After sign-in, coming back online or opening the app: carries on with every recording not yet saved. */
+    /** After sign-in, coming back online or opening the app: carries on with every recording not yet saved (or still to be removed). */
     async resume(): Promise<void> {
-      const open = await db.recordings.filter((r) => !stopped(r)).primaryKeys();
+      const open = await db.recordings.filter((r) => !stopped(r) || toWipe(r)).primaryKeys();
       for (const id of open) await serial(() => step(id, true));
       await outbox.flush(); // writes held back by a 401 go now
     },
@@ -389,9 +415,9 @@ export function createUploader(d: {
 }
 export type Uploader = ReturnType<typeof createUploader>;
 
-/** The row kept for a hike deleted here that's only in the account, until its DELETE has gone. */
-const tombstone = (id: string, owner: string, a: { activity: Recording["activity"]; startedAt: number }): Recording => ({
-  id, owner, activity: a.activity, state: "finished", startedAt: a.startedAt, endedAt: a.startedAt, pauses: [], autoPauses: [], gaps: [], nextSeq: 0,
+/** What's kept of a deleted hike until its DELETE has gone: whose it is, and nothing about where they went. */
+const tombstone = ({ id, owner, ownerPending, activity, startedAt }: Pick<Recording, "id" | "owner" | "ownerPending" | "activity" | "startedAt">): Recording => ({
+  id, owner, ownerPending, activity, state: "finished", startedAt, endedAt: startedAt, pauses: [], autoPauses: [], gaps: [], nextSeq: 0,
   batterySaver: false, autoPauseOn: false, offRouteOn: false, upload: { created: true, sentSeq: 0, finishQueued: true, saved: true, gone: true, deleted: true },
 });
 

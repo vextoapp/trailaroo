@@ -2,15 +2,18 @@
 // fix is written to IndexedDB (with its seq, in one transaction with the recording's nextSeq) before anything else
 // hears about it; a reload resumes the open recording with a gap for the time away; and a Web Lock lets only one
 // tab record at a time. Load only from lazy chunks: Dexie stays out of first-load JS.
-import type { Position } from "@trailaroo/core/client";
-import type { FollowTrail } from "@trailaroo/core/navigation";
+import { distanceM, type Position } from "@trailaroo/core/client";
+import { follow } from "@trailaroo/core/following";
+import { cantTell, type FollowTrail, inBreak, OFF_ROUTE, offRoute } from "@trailaroo/core/navigation";
 import {
   type Activity,
   type AutoPauseState,
   autoPause,
+  countsForDistance,
   type FilterState,
   type Fix,
   filterFix,
+  type Gap,
   isGap,
   type Point,
   presetFor,
@@ -24,6 +27,7 @@ import { forgetAccount, lastAccount, signedInAccount } from "../account";
 import { browserLocation, type LocationError, type LocationSource } from "../location";
 import { outbox } from "../outbox";
 import { isSignedIn, SIGNED_IN_EVENT, sessionEpoch, sessionShared } from "../signed-in";
+import { closeAudio, offRouteAlert } from "./alert-sound";
 import { openRecorderDb, type RecorderDb, type Recording, type Waypoint } from "./db";
 import { setRecordingFlag } from "./recording-flag";
 import { createUploader, type Uploader } from "./upload";
@@ -80,6 +84,37 @@ const isOpen = (r: Recording | undefined): r is Recording => r !== undefined && 
 const endLast = <S extends Span>(spans: S[], to: number): S[] => spans.map((s, i) => (i === spans.length - 1 ? { ...s, to } : s));
 /** Where a gap after the last fix starts: time paused by hand isn't a gap, so count from when recording carried on. */
 const gapFrom = (r: Recording) => Math.max(r.lastFixAt ?? 0, r.pauses.at(-1)?.to ?? 0);
+/** With weak GPS, how far they have to get while staying on the trail before they count as having been on it. */
+const ARM_AFTER_M = 100;
+/**
+ * Where a stored fix leaves the hiker on the trail they follow. `joined`: it carries on from the fix before, with no
+ * pause or gap between. `resting`: auto-paused.
+ */
+export function onTrail(r: Recording, f: Fix, joined: boolean, resting: boolean): Pick<Recording, "armed" | "armFrom" | "following" | "offRoute" | "onPurpose" | "lastOn" | "inBreak"> {
+  if (!r.trail) return {};
+  const { following, offM } = follow(r.following, at(f), f.accuracy, r.trail);
+  // Until they've been on the trail they can't have left it: they're walking to it. One good fix on it says they have.
+  // One weak fix (trees, a gully) doesn't, as it can land there from a car park 55 m away, so weak ones have to stay on
+  // the trail for 100 m. That's measured straight from the first of them, so wobble while standing still doesn't add up.
+  if (!r.armed) {
+    const began = joined ? r.armFrom : undefined;
+    if (!countsForDistance(f.accuracy)) return { armFrom: began };
+    if (offM > OFF_ROUTE.triggerM) return { armFrom: undefined };
+    const armFrom = began ?? at(f);
+    if (f.accuracy > OFF_ROUTE.maxAccuracyM && distanceM(armFrom, at(f)) < ARM_AFTER_M) return { armFrom };
+  }
+  const near = offM <= OFF_ROUTE.triggerM && countsForDistance(f.accuracy);
+  const lastOn = near ? at(f) : (r.lastOn ?? following?.p);
+  const on = { armed: true, armFrom: undefined, following, lastOn };
+  // While someone rests, GPS drifts on and off the trail. Off or not stays as it was until they walk.
+  if (resting) return on;
+  const was = r.offRoute ?? { off: false, streak: 0 };
+  // Over a break in the mapped trail the right way looks like leaving it, so the alert is held there. Someone already off stays off.
+  let held = r.inBreak === true && !near;
+  if (offM > OFF_ROUTE.triggerM && !cantTell(offM, f.accuracy)) held = !was.off && lastOn !== undefined && inBreak(lastOn, at(f), r.trail);
+  const off = held ? { off: false, streak: 0 } : offRoute(was, offM, f.accuracy);
+  return { ...on, inBreak: held, offRoute: off, onPurpose: r.onPurpose === true && off.off };
+}
 const NOT_HERE = "this tab isn't the one recording";
 
 export function createRecorder({
@@ -89,6 +124,8 @@ export function createRecorder({
   lock = webLock,
   flag = setRecordingFlag,
   session,
+  alert,
+  silence,
 }: {
   db: RecorderDb;
   source: LocationSource;
@@ -97,6 +134,10 @@ export function createRecorder({
   flag?: (on: boolean) => boolean;
   /** The browser's session hint as a hike starts: started signed in, the hike waits for that session's account (upload.ts). */
   session?: () => { signedIn: boolean; epoch: string };
+  /** The sound and buzz for leaving the trail. Here, not on the screen, so it's heard on any page of the app. */
+  alert?: () => void;
+  /** Lets go of what `alert` needs, once a recording has ended. */
+  silence?: () => void;
 }) {
   let rec: Recording | undefined;
   let pts: Point[] = [];
@@ -273,8 +314,9 @@ export function createRecorder({
     if (nextAuto.paused && !auto.paused) autoPauses = [...autoPauses, { from: nextAuto.slowSince ?? f.t, to: f.t }];
     else if (auto.paused) autoPauses = endLast(autoPauses, f.t);
 
+    const joined = gaps === r.gaps && gapFrom(r) === r.lastFixAt;
     const point: Point = { seq: r.nextSeq, t: f.t, lon: f.lon, lat: f.lat, ele: f.ele, accuracy: f.accuracy, speed: f.speed };
-    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses };
+    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses, ...onTrail(r, f, joined, nextAuto.paused) };
     try {
       next = await db.transaction("rw", db.points, db.recordings, async () => {
         await db.points.add({ ...point, recordingId: r.id });
@@ -302,6 +344,8 @@ export function createRecorder({
     writeFailures = 0;
     publish(autoChanged);
     tell({ type: "point", recording: next, point });
+    // Once each time they leave the trail; `onPurpose` is only ever set after that.
+    if (next.offRouteOn && next.offRoute?.off && !r.offRoute?.off) alert?.();
   }
 
   /** With the lock held: carries on with `open`, read after the lock was taken. Lets the lock go if it can't. */
@@ -474,6 +518,7 @@ export function createRecorder({
         const done = await save(next);
         stopGps();
         letGo();
+        silence?.();
         auto = { paused: false };
         gapOpen = false;
         publish();
@@ -494,6 +539,7 @@ export function createRecorder({
         if (rec?.id !== id) return;
         stopGps();
         letGo();
+        silence?.();
         rec = undefined;
         pts = [];
         lastFix = undefined;
@@ -535,6 +581,38 @@ export function createRecorder({
       });
     },
 
+    /** "I'm going this way on purpose": quiet until back on the trail. */
+    leaveOnPurpose(): Promise<void> {
+      return serial(async () => {
+        await save({ ...mine(), onPurpose: true });
+        publish();
+      });
+    },
+
+    /** How the gap that starts at `from` is filled. Only that gap changes, so one added meanwhile stays; points never change. */
+    repairGap(id: string, from: number, choice: Pick<Gap, "repair" | "addedM">): Promise<Recording> {
+      const filled = (gaps: Gap[]) => gaps.map((g) => (g.from === from ? { from: g.from, to: g.to, fromAt: g.fromAt, toAt: g.toAt, ...choice } : g));
+      return serial(async () => {
+        if (owns(id) && rec) {
+          const saved = await save({ ...rec, gaps: filled(rec.gaps) });
+          publish();
+          return saved;
+        }
+        const r = await db.transaction("rw", db.recordings, async () => {
+          const cur = await db.recordings.get(id);
+          if (!cur) throw new Error("no such recording");
+          const next = { ...cur, gaps: filled(cur.gaps) };
+          await db.recordings.put(next);
+          return next;
+        });
+        if (rec?.id === id) {
+          rec = r;
+          publish();
+        }
+        return r;
+      });
+    },
+
     pageHidden(): void {
       const t = now();
       void serial(async () => {
@@ -548,6 +626,8 @@ export function createRecorder({
       const t = now();
       void serial(async () => {
         if (!owns() || !rec || rec.hiddenSince === undefined) return;
+        // As after a reload: the first fix back is often a rough guess, and good ones after it would look like glitches.
+        filter = { started: false, sinceKept: 0 };
         const base: Recording = { ...rec, hiddenSince: undefined };
         const gap = base.state === "recording" ? withOpenGap(base, pts.at(-1), t) : { next: base, opened: false };
         await save(gap.next);
@@ -585,7 +665,7 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
   if (!shared) {
     const db = openRecorderDb();
     sharedDb = db;
-    const r = createRecorder({ db, source, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch() }) });
+    const r = createRecorder({ db, source, alert: offRouteAlert, silence: closeAudio, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch() }) });
     shared = r;
     const box = outbox();
     const up = createUploader({ db, outbox: box, account: signedInAccount, lastAccount, session: () => ({ signedIn: isSignedIn(), epoch: sessionEpoch(), shared: sessionShared() }), save: (id, patch) => r.update(id, patch) });

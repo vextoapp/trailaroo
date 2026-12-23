@@ -62,8 +62,9 @@ describe("outbox", () => {
   it("keeps an edit of a hike that's only in the account (no copy on the phone to send it again)", async () => {
     const { box } = make([]);
     await box.enqueue({ method: "PATCH", path: "/v1/activities/c", body: { name: "Renamed", activity: "hiking", note: "" } });
+    await box.enqueue({ method: "PATCH", path: "/v1/activities/d", body: { gapRepairs: [{ from: 1, repair: "trail" }] } });
     await dropRecordingWrites(box);
-    expect((await box.entries()).map((e) => `${e.method} ${e.path}`)).toEqual(["PATCH /v1/activities/c"]);
+    expect((await box.entries()).map((e) => `${e.method} ${e.path}`)).toEqual(["PATCH /v1/activities/c", "PATCH /v1/activities/d"]);
   });
 
   it("keeps a write and asks for sign-in on 401", async () => {

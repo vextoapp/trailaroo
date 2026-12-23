@@ -1,3 +1,4 @@
+import type { FollowTrail } from "@trailaroo/core/navigation";
 import type { Gap, Point } from "@trailaroo/core/recording";
 import { describe, expect, it } from "vitest";
 import { gapLines, trackLines } from "./track-lines";
@@ -28,5 +29,12 @@ describe("trackLines", () => {
 describe("gapLines", () => {
   it("draws closed gaps only", () => {
     expect(gapLines([gap(1, 2), gap(3, 3)])).toEqual([[P(1), P(2)]]);
+  });
+  it("draws a gap filled along the trail along it", () => {
+    const bend: [number, number][] = [P(-9), P(1), [149.0015, -35.001], P(2), P(9)];
+    const trail: FollowTrail = { slug: "t", name: "T", lines: [bend], lengthM: 1800, routeType: "one-way", start: P(-9) };
+    expect(gapLines([{ ...gap(1, 2), repair: "trail", addedM: 250 }], trail)[0]).toHaveLength(3);
+    expect(gapLines([{ ...gap(1, 2), repair: "straight", addedM: 91 }], trail)).toEqual([[P(1), P(2)]]);
+    expect(gapLines([{ ...gap(1, 2), repair: "trail", addedM: 250 }])).toEqual([[P(1), P(2)]]);
   });
 });

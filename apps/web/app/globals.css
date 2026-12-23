@@ -17,23 +17,24 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 /* On phones the booking bar is fixed at the bottom; focused elements scroll clear of it. */
 @media (max-width: 899px) { html { scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom)); } }
 .app-header .brand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; font: 600 var(--step-1) var(--font-display); font-variation-settings: "SOFT" 100; min-height: var(--tap); }
-.brand-mark { width: 36px; height: 36px; padding: 7px; border-radius: 50%; background: var(--wattle); color: var(--on-wattle); }
-/* Under 380px the full header (wordmark, nav, theme toggle) is wider than the screen: keep the mark, hide the wordmark visually (it stays the link's name). */
-@media (width < 440px) { .app-header .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+.brand-mark { flex: none; width: 36px; height: 36px; padding: 7px; border-radius: 50%; background: var(--wattle); color: var(--on-wattle); }
+/* Under 520px the full header (wordmark, nav with the Recording dot, theme toggle) is wider than the screen: keep the mark, hide the wordmark visually (it stays the link's name). */
+@media (width < 520px) { .app-header .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 .app-header nav { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
-.app-header nav a { padding: 10px 16px; border-radius: var(--radius-pill); color: var(--text-muted); text-decoration: none; font-weight: 600; }
+.app-header nav a { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); padding: 10px 16px; border-radius: var(--radius-pill); color: var(--text-muted); text-decoration: none; font-weight: 600; }
 /* Phones: Explore, Saved and You fit beside the mark; About is the mark itself (it links home). */
-@media (width < 560px) { .app-header nav a { padding: 10px 12px; } .app-header nav a[data-about] { display: none; } }
+@media (width < 700px) { .app-header nav a { padding: 10px 12px; } .app-header nav a[data-about] { display: none; } }
 .app-header nav a:hover, .app-header nav a[aria-current="page"] { background: var(--surface); color: var(--text); }
 /* Record: its icon in the route colour; while a recording is open the label becomes a red dot and "Recording" (mockups.css .rec-live). */
-.app-header nav .nav-record { display: inline-flex; align-items: center; gap: 6px; }
+.app-header nav .nav-record { gap: 6px; }
 .app-header nav .nav-record .icon { width: 20px; height: 20px; color: var(--route); }
 .app-header nav .rec-live { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); }
 .app-header nav .rec-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
-/* Very narrow phones (320 px): four links and the mark need tighter padding. */
-@media (width < 380px) { .app-header nav a { padding: 10px 8px; } }
+/* Four links, the Recording dot, the mark and the theme toggle, each at least 44 px to tap, need tighter spacing on most phones, and the sides too at 320 px. */
+@media (width < 420px) { .app-header { gap: var(--space-1); } .app-header nav { gap: 0; } .app-header nav a { padding: 10px 6px; } }
+@media (width < 360px) { .app-header { padding-left: calc(var(--space-2) + env(safe-area-inset-left)); padding-right: calc(var(--space-2) + env(safe-area-inset-right)); } .app-header nav a { padding: 10px 5px; } }
 /* Phones: the icon (and the dot) stand for the word, which stays as the link's name. */
-@media (width < 560px) { .app-header nav .nav-record .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+@media (width < 700px) { .app-header nav .nav-record .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 .app-main { padding: var(--space-4) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-8) calc(var(--space-4) + env(safe-area-inset-left)); max-width: 1440px; margin: 0 auto; }
 .preview-banner { margin-bottom: var(--space-4); }
 .map > .map-canvas { position: absolute; inset: 0; } /* beats .maplibregl-map { position: relative } */
@@ -98,6 +99,8 @@ html[data-seen-home] .newhere { display: none; }
 /* Trail page sections (mirror trail.html's page styles) */
 .trail .gh-body > div { min-width: 0; } /* lets the sights row scroll inside the column instead of widening the page */
 .trail .fact-actions { margin-bottom: var(--space-2); }
+.trail .start-trail { min-height: var(--tap-trail); font-size: var(--step-1); }
+@media (max-width: 639px) { .trail .start-trail { flex-basis: 100%; } }
 .share-status { align-self: center; }
 .share-status:empty { position: absolute; } /* out of the row's gaps until it has something to say */
 .trail .prose { max-width: 68ch; display: grid; gap: var(--space-3); }
@@ -195,11 +198,14 @@ html[data-seen-home] .newhere { display: none; }
 .picker { display: grid; gap: var(--space-3); }
 .picker .fam-name { font-size: var(--step--1); color: var(--text-muted); font-weight: 650; margin-bottom: var(--space-1); }
 .picker .chip { min-height: 40px; padding: 0 var(--space-3); font-size: var(--step--1); }
-.live { display: grid; gap: var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100dvh - 130px); }
-.live .banner-slot { display: grid; gap: var(--space-2); }
-.live .banner-slot:empty { display: none; }
-@media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .live-map { grid-row: 2; grid-column: 1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; } }
-.live-map { min-height: 300px; }
+/* Rows have no gap of their own: an empty banner slot then takes no space, though the hidden statuses in it stay mounted. */
+.live { display: grid; gap: 0 var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100dvh - 130px); }
+.live .banner-slot { display: grid; }
+.live .banner-slot > :not(.visually-hidden) { margin-bottom: var(--space-3); }
+.live .panel { margin-top: var(--space-3); }
+@media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .map-col { grid-row: 2; grid-column: 1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; margin-top: 0; } }
+.map-col { display: flex; flex-direction: column; gap: var(--space-2); }
+.live-map { flex: 1; min-height: 300px; }
 .live-map .map-controls { right: auto; left: var(--space-3); }
 .live-map .map-controls .btn { width: var(--tap-trail); min-height: var(--tap-trail); }
 .live-map .map-controls .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
@@ -209,9 +215,30 @@ html[data-seen-home] .newhere { display: none; }
 .big .label { font-size: var(--step-0); }
 .small { --cols: 4; text-align: center; }
 .small .value { font-size: var(--step-1); }
-.controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); }
 .controls .btn { min-height: var(--tap-trail); flex-direction: column; gap: 2px; font-size: 0.75rem; padding: var(--space-2) 0; white-space: normal; }
-.controls .pause { grid-column: 1 / -1; flex-direction: row; font-size: var(--step-1); min-height: 64px; }
+.controls .emergency { grid-column: span 2; }
+.controls .pause { grid-column: span 3; flex-direction: row; font-size: var(--step-1); min-height: 64px; }
+.progress { display: grid; gap: var(--space-1); font-size: var(--step--1); }
+.progress .stats { text-align: center; }
+.progress .track-bar { height: 10px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.progress .track-bar i { display: block; height: 100%; background: var(--accent); }
+.progress .sun-late { color: var(--warn); }
+.progress .icon-s { display: inline; vertical-align: -3px; }
+.ways { display: grid; gap: var(--space-2); }
+.ways:not(:has(*)) { display: none; }
+.ways .row { min-height: var(--tap-trail); }
+.live .notice .btn { min-height: var(--tap-trail); white-space: normal; padding-block: var(--space-2); } /* long choices wrap, so nothing overflows at 320 px */
+/* Picking a point: a cross marks the centre, which Enter picks. */
+.map-canvas[data-picking]::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); pointer-events: none; background: linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat, linear-gradient(var(--text), var(--text)) center / 100% 2px no-repeat; }
+.map-canvas[data-picking] canvas { cursor: crosshair; }
+/* Which way the phone points: a wedge above the blue dot, turned around the dot's centre. */
+.heading-arrow { width: 56px; height: 56px; pointer-events: none; }
+.heading-arrow::before { content: ""; display: block; margin: 0 auto; width: 22px; height: 16px; background: #2F80ED; clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); }
+.sheet .call { min-height: 64px; font-size: var(--step-1); }
+.sheet .position { display: grid; gap: var(--space-2); }
+.sheet .position h3 { font-size: var(--step-0); }
+.coords { font-size: var(--step-2); font-weight: 750; font-variant-numeric: tabular-nums; }
 .notice.loud { border-left-width: 8px; }
 .notice.loud h2, .notice.loud h3 { font-size: var(--step-1); }
 .paused-note { display: flex; align-items: center; gap: var(--space-2); font-weight: 700; }
@@ -221,6 +248,7 @@ html[data-seen-home] .newhere { display: none; }
 .pocket .value { font-size: var(--step-5); font-weight: 750; line-height: 1; font-variant-numeric: tabular-nums; }
 .pocket .label { color: #A8B8B2; font-size: var(--step-1); }
 .pocket .alert { justify-self: center; max-width: 28rem; margin: 0; padding: var(--space-3) var(--space-4); border: 2px solid #FF8A80; border-radius: var(--radius-m); color: #FFB4AB; font-weight: 700; font-size: var(--step-0); }
+.pocket .note { justify-self: center; max-width: 28rem; margin: 0; color: #A8B8B2; }
 .pocket .unlock { justify-self: center; min-height: var(--tap-trail); padding: 0 var(--space-6); border-radius: 999px; border: 2px solid #6A7F78; background: none; color: #E9F0ED; font-weight: 700; font-size: var(--step-0); cursor: pointer; }
 /* A button inside a line of meta text still gets a full-size touch target. */
 .meta .btn-quiet { min-height: var(--tap); min-width: var(--tap); }
@@ -238,6 +266,7 @@ html[data-seen-home] .newhere { display: none; }
 .summary .split-dist p { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); align-items: baseline; }
 .summary .summary-map { min-height: 280px; aspect-ratio: 4 / 3; }
 .summary .gap-item { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+.summary .gap-item .chips { padding: 0; }
 .summary .privacy { display: flex; align-items: center; gap: var(--space-2); }
 .summary table { border-collapse: collapse; width: 100%; font-size: var(--step--1); font-variant-numeric: tabular-nums; }
 .summary th, .summary td { text-align: left; padding: 6px var(--space-2); border-bottom: 1px solid var(--divider); }

@@ -20,11 +20,13 @@ export function readStored<T>(key: string, schema: ZodMiniType<T>): T | undefine
   }
 }
 
-export function writeStored(key: string, value: unknown): void {
+/** False when it couldn't be kept this time. */
+export function writeStored(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    /* not remembered this time */
+    return false;
   }
 }
 

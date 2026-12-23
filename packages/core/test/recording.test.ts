@@ -3,7 +3,7 @@ import { distanceM } from "../src/geo";
 import { rt } from "../src/record-i18n";
 import {
   ACTIVITIES,
-  type AutoPauseState, autoPause, countsForDistance, type FilterState, type Fix, filterFix, type Gap, isGap, type Point, pieces, presetFor, recentPaceSPerKm, splits, trackStats,
+  type AutoPauseState, autoPause, countsForDistance, type FilterState, type Fix, filterFix, type Gap, isGap, type Point, pieces, presetFor, recentPaceSPerKm, splits, trackStats, unrecordedS,
 } from "../src/recording";
 import { activitySchema, gapSchema, pointTupleSchema, spanSchema } from "../src/recording-schemas";
 
@@ -199,5 +199,13 @@ describe("splits and pace", () => {
     const ps = walk(600);
     expect(recentPaceSPerKm(ps, T0 + 600_000)).toBeCloseTo(1000, -1);
     expect(recentPaceSPerKm(ps.slice(0, 1), T0)).toBeNull();
+  });
+});
+
+describe("unrecordedS", () => {
+  const g = (from: number, to: number) => ({ from: from * 1000, to: to * 1000, fromAt: [149, -35] as [number, number], toAt: [149, -35] as [number, number] });
+  it("is the time in gaps, leaving out what a pause already covers", () => {
+    expect(unrecordedS({ pauses: [], autoPauses: [], gaps: [g(10, 40), g(60, 70)] })).toBe(40);
+    expect(unrecordedS({ pauses: [{ from: 20_000, to: 30_000 }], autoPauses: [{ from: 65_000, to: 90_000 }], gaps: [g(10, 40), g(60, 70)] })).toBe(25);
   });
 });

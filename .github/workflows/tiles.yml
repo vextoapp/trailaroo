@@ -1,6 +1,7 @@
 name: Map tiles
 # Rebuilds the basemap and terrain extracts (terrain-z12 is the API's, for the climb of a recording) and uploads them to R2 (served at tiles.trailaroo.com).
-# Monthly and on demand. Free for public repos; R2 storage stays inside the free tier (about 0.7 GB).
+# Monthly and on demand. Free for public repos; the three files take about 1.7 GB of R2's 10 GB free tier
+# (basemap 355 MB, terrain 332 MB, terrain-z12 965 MB; the run's log prints the current sizes).
 on:
   workflow_dispatch:
   schedule:

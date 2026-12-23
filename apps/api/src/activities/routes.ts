@@ -7,7 +7,7 @@ import type { AppEnv } from "../auth/session";
 import { requireUser } from "../auth/session";
 import { idempotent } from "../writes/idempotency";
 import { rateLimit } from "../writes/rate-limit";
-import { clearActivity, finishActivity, pointPages, sameJson } from "./finish";
+import { choices, clearActivity, finishActivity, pointPages, sameJson } from "./finish";
 import { activityToFit } from "./fit";
 import { activityFile, trackOf } from "./gpx";
 import type { Terrain } from "./terrain";
@@ -20,6 +20,8 @@ const ok = z.object({ ok: z.literal(true) });
 const err = (description: string) => ({ description, content: { "application/json": { schema: apiErrorSchema } } });
 const json = <T extends z.ZodType>(description: string, schema: T) => ({ description, content: { "application/json": { schema } } });
 const body = <T extends z.ZodType>(schema: T) => ({ content: { "application/json": { schema } } });
+/** Saved, but the hike kept changing while its stats were worked out: the same request sent again finishes the job (the outbox does). */
+const tryAgain = err("Saved, but its stats aren't worked out yet: send the same request again");
 
 const routes = {
   create: createRoute({
@@ -34,14 +36,14 @@ const routes = {
     path: "/v1/activities/{id}/points",
     summary: "Save a chunk of track points (a point sent twice is stored once)",
     request: { params: id, body: body(activityPointsSchema) },
-    responses: { 200: json("Saved", z.object({ ok: z.literal(true), pointCount: z.number().int() })), 404: err("Not yours"), 410: err("Deleted") },
+    responses: { 200: json("Saved", z.object({ ok: z.literal(true), pointCount: z.number().int() })), 404: err("Not yours"), 409: tryAgain, 410: err("Deleted") },
   }),
   patch: createRoute({
     method: "patch",
     path: "/v1/activities/{id}",
     summary: "Change a recording; once it has an end time the server works out its stats and track",
     request: { params: id, body: body(activityPatchSchema) },
-    responses: { 200: json("Saved", apiActivitySchema), 400: err("Ends before it starts"), 404: err("Not yours"), 410: err("Deleted") },
+    responses: { 200: json("Saved", apiActivitySchema), 400: err("Ends before it starts"), 404: err("Not yours"), 409: tryAgain, 410: err("Deleted") },
   }),
   remove: createRoute({
     method: "delete",
@@ -183,8 +185,9 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
         added += rows.length;
       }
       // New points for a finished hike change its track: its stats (and any terrain climb) are out of date until worked out again.
-      const refinish = added > 0 && row.endedAt !== null;
-      if (refinish) await tx.update(activities).set({ durationS: null, climbSource: null }).where(eq(activities.id, activityId));
+      // Also when they're out of date already: an earlier try of this request saved its points but couldn't finish.
+      const refinish = row.endedAt !== null && (added > 0 || row.durationS === null);
+      if (refinish && added > 0) await tx.update(activities).set({ durationS: null, climbSource: null }).where(eq(activities.id, activityId));
       // The newest point of this chunk is the last known position, unless a later chunk already set a newer one.
       // The time is compared through the column (an ISO string): postgres-js can't send a Date inside raw sql``.
       const newest = points.reduce((a, b) => (b[1] > a[1] ? b : a));
@@ -198,7 +201,7 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
     });
     if (result === "not_found") return c.json({ error: "not_found" }, 404);
     if (result === "deleted") return c.json({ error: "deleted" }, 410);
-    if (result.refinish) await finishActivity(db, activityId, terrain);
+    if (result.refinish && !(await finishActivity(db, activityId, terrain))) return c.json({ error: "try_again" }, 409);
     return c.json({ ok: true as const, pointCount: result.pointCount }, 200);
   });
 
@@ -215,8 +218,11 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
       if (endedAt && row.startedAt && (endedAt < row.startedAt || endedAt.getTime() - row.startedAt.getTime() > MAX_DURATION_MS)) return "invalid" as const;
       // The phone sends its whole finish again with every edit: only a new end time, pauses or gaps (or stats never
       // worked out) mean working them out again, which reads the terrain, so a renamed hike keeps its climb.
-      const changed = (k: "pauses" | "autoPauses" | "gaps") => input[k] !== undefined && !sameJson(input[k], row[k]);
-      const breaksChanged = changed("pauses") || changed("gaps");
+      const changed = (k: "pauses" | "autoPauses") => input[k] !== undefined && !sameJson(input[k], row[k]);
+      // The stored gaps carry lengths worked out by the last finish, so only the hiker's choices are compared.
+      const gaps = choices(input.gaps ?? row.gaps, input.gapRepairs);
+      const gapsChanged = !sameJson(gaps, choices(row.gaps));
+      const breaksChanged = changed("pauses") || gapsChanged;
       const recompute = !!endedAt && (row.durationS === null || endedAt.getTime() !== row.endedAt?.getTime() || breaksChanged || changed("autoPauses"));
       await tx
         .update(activities)
@@ -227,7 +233,7 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
           ...(input.note !== undefined && { note: input.note || null }),
           ...(input.pauses !== undefined && { pauses: input.pauses }),
           ...(input.autoPauses !== undefined && { autoPauses: input.autoPauses }),
-          ...(input.gaps !== undefined && { gaps: input.gaps }),
+          ...(gapsChanged && { gaps }),
           ...(input.waypoints !== undefined && { waypoints: input.waypoints }),
           // Committed with the change: if working them out fails, the same request sent again sees them out of date.
           ...(recompute && { durationS: null }),
@@ -242,7 +248,7 @@ export function activityRoutes({ db, terrain }: { db: Db; terrain?: Terrain }) {
     if (result === "deleted") return c.json({ error: "deleted" }, 410);
     if (result === "invalid") return c.json({ error: "invalid_request" }, 400);
     // After the change is committed and the row is free: the terrain read can take seconds.
-    if (result === "finish") await finishActivity(db, activityId, terrain);
+    if (result === "finish" && !(await finishActivity(db, activityId, terrain))) return c.json({ error: "try_again" }, 409);
     const saved = await load(activityId);
     if (!saved) return c.json({ error: "not_found" }, 404);
     return c.json(toApi(saved), 200);

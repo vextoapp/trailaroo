@@ -26,7 +26,7 @@ const push = <T>(list: T[], item: T, key: (x: T) => string): T[] => [item, ...li
 const recentKey = (r: Recent) => (r.kind === "q" ? `q:${r.q.toLowerCase()}` : `p:${r.place[0]}|${r.place[1]}|${r.place[2]}`);
 
 export const readViewed = (): Viewed[] => readStored(LAST_VIEWED_KEY, viewedSchema) ?? [];
-export const addViewed = (v: Viewed) => writeStored(LAST_VIEWED_KEY, push(readViewed(), v, (x) => x.slug));
+export const addViewed = (v: Viewed): void => void writeStored(LAST_VIEWED_KEY, push(readViewed(), v, (x) => x.slug));
 export const readRecent = (): Recent[] => readStored(RECENT_SEARCHES_KEY, recentSchema) ?? [];
 export const addRecent = (r: Recent) => writeStored(RECENT_SEARCHES_KEY, push(readRecent(), r, recentKey));
 

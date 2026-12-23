@@ -35,7 +35,7 @@ function Switch({ label, help, checked, onChange }: { label: string; help: strin
 }
 
 /** Before starting: pick the activity, check the switches, start (docs/mockups/record.html, "Before"). */
-export function ReadyPanel({ trail, starting, keepOpenSeen, onStart }: { trail?: FollowTrail; starting: boolean; keepOpenSeen: boolean; onStart: (o: StartOptions) => void }) {
+export function ReadyPanel({ trail, loading, failed, onRetry, starting, keepOpenSeen, onStart }: { trail?: FollowTrail; /** The trail to follow is still loading, or couldn't be loaded. */ loading: boolean; failed: boolean; onRetry: () => void; starting: boolean; keepOpenSeen: boolean; onStart: (o: StartOptions) => void }) {
   const [activity, setActivity] = useState<Activity>(DEFAULT_ACTIVITY);
   const [flags, setFlags] = useState(() => ({ batterySaver: false, ...defaultsFor(DEFAULT_ACTIVITY) }));
   const preset = presetFor(activity);
@@ -43,6 +43,12 @@ export function ReadyPanel({ trail, starting, keepOpenSeen, onStart }: { trail?:
   const pick = (a: Activity) => {
     setActivity(a);
     setFlags((f) => ({ ...f, ...defaultsFor(a) }));
+  };
+
+  /** The button goes away as it loads, so focus moves to the heading rather than being lost. */
+  const retry = () => {
+    onRetry();
+    document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
   };
 
   return (
@@ -71,6 +77,14 @@ export function ReadyPanel({ trail, starting, keepOpenSeen, onStart }: { trail?:
         </div>
       </section>
 
+      {loading && <p className="meta" role="status">{rt("record.follow.loading")}</p>}
+      {failed && (
+        <div className="notice" data-severity="warning" role="alert">
+          <Icon id="i-alert" />
+          <div><strong>{rt("record.follow.failed.title")}</strong> {rt("record.follow.failed.body")}</div>
+          <div className="actions"><button type="button" className="btn" onClick={retry}>{rt("record.tryAgain")}</button></div>
+        </div>
+      )}
       <ul className="rows">
         <li>
           <Link className="row" href="/explore" prefetch={false}>
@@ -112,7 +126,7 @@ export function ReadyPanel({ trail, starting, keepOpenSeen, onStart }: { trail?:
         {trail && <Switch label={rt("record.offRoute.label")} help={rt("record.offRoute.help")} checked={flags.offRouteOn} onChange={(offRouteOn) => setFlags((f) => ({ ...f, offRouteOn }))} />}
       </ul>
 
-      <button type="button" className="btn btn-primary start" disabled={starting} aria-busy={starting} onClick={() => onStart({ activity, ...flags, autoPauseOn: flags.autoPauseOn && preset.autoPauseKmh !== null })}>
+      <button type="button" className="btn btn-primary start" disabled={starting || loading} aria-busy={starting} onClick={() => onStart({ activity, ...flags, autoPauseOn: flags.autoPauseOn && preset.autoPauseKmh !== null })}>
         <Icon id="i-play" />
         {rt(starting ? "record.starting" : "record.startRecording")}
       </button>
