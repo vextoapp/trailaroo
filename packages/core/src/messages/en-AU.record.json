@@ -236,6 +236,7 @@
   "record.alerts.off": "Wrong-turn alerts are off.",
   "record.alerts.notYet": "Wrong-turn alerts haven't started: GPS hasn't placed you on the trail yet.",
   "record.alerts.waiting": "Waiting for GPS, so wrong-turn alerts aren't working yet.",
+  "record.alerts.stopped": "Wrong-turn alerts aren't working while recording is stopped.",
   "record.alerts.held": "The trail map may have a break near here, so wrong-turn alerts are paused. They start again once you're back on the trail or further from the break.",
   "record.alerts.resting": "Wrong-turn alerts are paused until you move on.",
   "record.alerts.weak": "GPS is weak here, so a wrong-turn alert may come late.",

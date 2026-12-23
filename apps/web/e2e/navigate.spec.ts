@@ -453,6 +453,18 @@ test("after a reload it says alerts aren't working until GPS answers", async ({ 
   await expect(progress(page).getByText(waiting)).toHaveCount(0);
 });
 
+test("losing GPS on the trail says wrong-turn alerts aren't working, in the panel and on the pocket screen", async ({ page, context }) => {
+  await follow(context, page);
+  const waiting = "Waiting for GPS, so wrong-turn alerts aren't working yet.";
+  await expect(progress(page).getByText(waiting)).toHaveCount(0);
+  await context.setGeolocation(null);
+  await expect(page.getByRole("heading", { name: "No GPS signal" })).toBeVisible();
+  await expect(progress(page).getByText(waiting)).toBeVisible();
+  await page.getByRole("button", { name: "Pocket" }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(waiting)).toBeVisible();
+});
+
 test("a trail whose map is in separate pieces never says how far is left, and the rest still works", async ({ page, context }) => {
   // Its first two pieces are 126 m apart, with no other piece near either end: a real gap.
   const slug = "murramarang-south-coast-walk-2702047";

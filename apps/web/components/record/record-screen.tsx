@@ -363,7 +363,7 @@ export default function RecordScreen() {
 
   const paused = r.state === "paused";
   const gap = gapToAsk(r.gaps);
-  const alerts = alertNote(r, { accuracy: snap.lastFix?.accuracy, autoPaused: snap.autoPaused });
+  const alerts = alertNote(r, { ...snap, accuracy: snap.lastFix?.accuracy });
   const level = battery ? Math.round(battery.level * 100) : undefined;
   return (
     <div className="live">

@@ -40,7 +40,7 @@ export function PocketScreen({ time, distance, toGo, alert, note, onClose }: { t
         <p className="label">{rt("record.stat.distance")}</p>
         {toGo && <p className="label">{toGo}</p>}
       </div>
-      {note && !alert && <p className="note">{note}</p>}
+      {note && <p className="note">{note}</p>}
       <button type="button" className="unlock" onClick={onClose}>{rt("record.pocket.unlock")}</button>
     </dialog>
   );

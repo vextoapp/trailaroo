@@ -33,6 +33,25 @@ describe("alertNote", () => {
     expect(waiting({ armed: undefined })).toBe("record.alerts.notYet");
     expect(waiting({ offRoute: { off: true, streak: 2 } })).toBeUndefined();
   });
+  describe("when positions have stopped coming or being saved", () => {
+    const ok = { accuracy: 5, autoPaused: false };
+    it("is waiting for GPS once the signal is lost", () => {
+      for (const gpsError of ["unavailable", "timeout"] as const) expect(alertNote(base, { ...ok, gpsError })).toBe("record.alerts.waiting");
+      expect(alertNote({ ...base, armed: undefined }, { ...ok, gpsError: "unavailable" })).toBe("record.alerts.waiting");
+      expect(alertNote({ ...base, inBreak: true }, { ...ok, gpsError: "unavailable" })).toBe("record.alerts.waiting");
+    });
+    it("isn't working while location is blocked, the phone is full or writes fail, whatever GPS says", () => {
+      for (const now of [{ gpsError: "denied" as const }, { storageFull: true }, { writeFailed: true }, { storageFull: true, gpsError: "unavailable" as const }]) {
+        expect(alertNote(base, { ...ok, ...now })).toBe("record.alerts.stopped");
+        expect(alertNote({ ...base, armed: undefined }, { ...ok, ...now })).toBe("record.alerts.stopped");
+        expect(alertNote(base, { ...ok, accuracy: undefined, ...now })).toBe("record.alerts.stopped");
+        // Someone already off the trail keeps the banner; switched off or paused is still the reason.
+        expect(alertNote({ ...base, offRoute: { off: true, streak: 2 } }, { ...ok, ...now })).toBeUndefined();
+        expect(alertNote({ ...base, offRouteOn: false }, { ...ok, ...now })).toBe("record.alerts.off");
+        expect(alertNote({ ...base, state: "paused" }, { ...ok, ...now })).toBe("record.offRoute.pausedBody");
+      }
+    });
+  });
   it("says the alert is held at a break even while they rest there: moving on doesn't bring it back", () => {
     expect(note({ inBreak: true }, 40, true)).toBe("record.alerts.held");
   });

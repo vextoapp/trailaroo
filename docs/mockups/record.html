@@ -32,7 +32,7 @@
   /* Which way along the trail, how good the position is, and whether the trail to follow could be loaded. */
   body[data-way="back"] .way:not(.way-back), body[data-way="unsure"] .way:not(.way-unsure), body[data-way="done"] .way:not(.way-done), body[data-way="notyet"] .way:not(.way-notyet), body[data-way="moved"] .way:not(.way-moved), body[data-way="close"] .way:not(.way-close), body[data-way="weak"] .way:not(.way-weak), body[data-way="pieces"] .way:not(.way-pieces), body:not([data-way]) .way:not(.way-out), body[data-way="out"] .way:not(.way-out) { display: none; }
   /* What the wrong-turn alerts are doing, picking a point, and "Start this trail" while something else is recording. */
-  body:not([data-alerts="weak"]) .alerts-weak, body:not([data-alerts="held"]) .alerts-held, body:not([data-alerts="off"]) .alerts-off, body:not([data-alerts="notyet"]) .alerts-notyet, body:not([data-alerts="waiting"]) .alerts-waiting { display: none; }
+  body:not([data-alerts="weak"]) .alerts-weak, body:not([data-alerts="held"]) .alerts-held, body:not([data-alerts="off"]) .alerts-off, body:not([data-alerts="notyet"]) .alerts-notyet, body:not([data-alerts="waiting"]) .alerts-waiting, body:not([data-alerts="stopped"]) .alerts-stopped { display: none; }
   body:not([data-pick="help"]) .pick-help, body:not([data-pick="done"]) .pick-done { display: none; }
   body:not([data-other="yes"]) .other-trail { display: none; }
   body[data-pos="old"] .pos:not(.pos-old), body[data-pos="none"] .pos:not(.pos-none), body:not([data-pos]) .pos:not(.pos-ok), body[data-pos="ok"] .pos:not(.pos-ok) { display: none; }
@@ -134,7 +134,8 @@
       <button type="button" data-set="alerts=held" aria-pressed="false">Held at a break</button>
       <button type="button" data-set="alerts=off" aria-pressed="false">Switched off</button>
       <button type="button" data-set="alerts=notyet" aria-pressed="false">Not started</button>
-      <button type="button" data-set="alerts=waiting" aria-pressed="false">No GPS since a reload</button>
+      <button type="button" data-set="alerts=waiting" aria-pressed="false">No GPS signal</button>
+      <button type="button" data-set="alerts=stopped" aria-pressed="false">Recording stopped</button>
     </div>
     <div class="segmented" role="group" aria-label="Compass bearing to a point">
       <button type="button" data-set="pick=no" aria-pressed="true">Not picking</button>
@@ -374,6 +375,7 @@
         <p class="alerts-held">The trail map may have a break near here, so wrong-turn alerts are paused. They start again once you're back on the trail or further from the break.</p>
         <p class="alerts-off">Wrong-turn alerts are off.</p>
         <p class="alerts-waiting">Waiting for GPS, so wrong-turn alerts aren't working yet.</p>
+        <p class="alerts-stopped">Wrong-turn alerts aren't working while recording is stopped.</p>
         <p data-in="autopaused">Wrong-turn alerts are paused until you move on.</p>
         <div class="way way-out way-back">
         <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset.</strong> At this pace you finish 2 h 20 min before it.</p>
@@ -411,6 +413,7 @@
     <p class="note alerts-held">The trail map may have a break near here, so wrong-turn alerts are paused. They start again once you're back on the trail or further from the break.</p>
     <p class="note alerts-off">Wrong-turn alerts are off.</p>
     <p class="note alerts-waiting">Waiting for GPS, so wrong-turn alerts aren't working yet.</p>
+    <p class="note alerts-stopped">Wrong-turn alerts aren't working while recording is stopped.</p>
     <p class="note alerts-notyet">Wrong-turn alerts haven't started: GPS hasn't placed you on the trail yet.</p>
     <button type="button" class="unlock" data-set="state=recording">Tap to show the map</button>
   </div>
