@@ -257,6 +257,7 @@ describe("activities", () => {
   it("lists the new routes in the OpenAPI document", async () => {
     const doc = (await (await api.app.request("/v1/openapi.json")).json()) as { paths: Record<string, object> };
     expect(Object.keys(doc.paths)).toEqual(expect.arrayContaining(["/v1/activities", "/v1/activities/{id}", "/v1/activities/{id}/points", "/v1/me/activities"]));
+    for (const [path, method] of [["/v1/activities/{id}", "patch"], ["/v1/activities/{id}/points", "post"]] as const) expect(doc.paths[path]).toHaveProperty([method, "responses", "409"]);
   });
 
   describe("repairing gaps", () => {
@@ -317,6 +318,61 @@ describe("activities", () => {
         expect(a.gaps[0]?.addedM).toBeUndefined();
         expect(await geomPieces(id)).toBe(2);
       }
+    });
+
+    describe("one choice at a time (gapRepairs)", () => {
+      const twoGaps = [gapOf(2, 12, {}), gapOf(12, 20, { from: T0 + 600_500, to: T0 + 600_900 })];
+      const choose = (id: string, ...gapRepairs: object[]) => call(alex, "PATCH", `/v1/activities/${id}`, { gapRepairs });
+      const read = async (res: Response) => {
+        expect(res.status).toBe(200);
+        return apiActivitySchema.parse(await res.json());
+      };
+
+      it("changes only the gap it names, so two phones' choices for two gaps both stay", async () => {
+        const id = await recorded();
+        await finish(id, twoGaps);
+        await read(await choose(id, { from: T0 + 1000, repair: "trail" }));
+        const a = await read(await choose(id, { from: T0 + 600_500, repair: "straight" }));
+        expect(a.gaps.map((g) => g.repair)).toEqual(["trail", "straight"]);
+        expect(Math.abs((a.gaps[0]?.addedM ?? 0) - walked(2, 12))).toBeLessThan(5);
+        expect(a.estimatedM).toBe(Math.round((a.gaps[0]?.addedM ?? 0) + (a.gaps[1]?.addedM ?? 0)));
+        // Changed back: its length goes with it.
+        const b = await read(await choose(id, { from: T0 + 1000, repair: "none" }));
+        expect(b.gaps[0]).toEqual({ ...twoGaps[0], repair: "none" });
+        expect(b.gaps[1]?.repair).toBe("straight");
+      });
+
+      it("ignores a gap that isn't there, and works nothing out again for it or for the same choice", async () => {
+        const id = await recorded();
+        await finish(id, twoGaps);
+        const before = await read(await choose(id, { from: T0 + 1000, repair: "straight" }));
+        // A mark on the stats that working them out again would write over.
+        await api.database.db.execute(sql`update activities set distance_m = 123456 where id = ${id}`);
+        const after = await read(await choose(id, { from: T0 + 1000, repair: "straight" }, { from: T0 + 7, repair: "trail" }));
+        expect(after.gaps).toEqual(before.gaps);
+        expect(after.distanceM).toBe(123_456);
+        expect((await read(await choose(id, { from: T0 + 1000, repair: "none" }))).distanceM).not.toBe(123_456);
+      });
+
+      it("sent with a whole list, is applied to that list", async () => {
+        const id = await recorded();
+        await finish(id, [gapOf(2, 12, { repair: "none" })]);
+        const a = await read(await call(alex, "PATCH", `/v1/activities/${id}`, { gaps: twoGaps, gapRepairs: [{ from: T0 + 600_500, repair: "straight" }] }));
+        expect(a.gaps.map((g) => g.repair)).toEqual([undefined, "straight"]);
+      });
+
+      it("refuses anything but a gap's start and a choice", async () => {
+        const id = await recorded();
+        await finish(id, twoGaps);
+        for (const bad of [{ from: T0 + 1000 }, { from: T0 + 1000, repair: "walk" }, { from: "1", repair: "none" }, { from: T0 + 1000, repair: "straight", addedM: 5 }]) expect((await choose(id, bad)).status).toBe(400);
+        expect((await choose(id, ...Array.from({ length: 501 }, (_, k) => ({ from: k, repair: "none" })))).status).toBe(400);
+      });
+    });
+
+    it("never stores the length the phone gives, even before the finish works it out", async () => {
+      const id = await recorded();
+      const res = await call(alex, "PATCH", `/v1/activities/${id}`, { gaps: [gapOf(2, 12, { repair: "trail", addedM: 999_999 })] });
+      expect(apiActivitySchema.parse(await res.json()).gaps).toEqual([gapOf(2, 12, { repair: "trail" })]);
     });
 
     it("refuses a gap that isn't on Earth", async () => {

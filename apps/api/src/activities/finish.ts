@@ -65,8 +65,12 @@ const INTEGER_MAX = 2_147_483_647;
 /** Where a track is broken: manual pauses and gaps nobody repaired, or that couldn't be (a finish gives every repair its length). */
 export const breaksOf = (pauses: Span[], gaps: Gap[]): Span[] => [...pauses, ...gaps.filter((g) => !g.repair || g.repair === "none" || g.addedM === undefined)];
 
-/** Gaps as the hiker chose to repair them, without the lengths: those are worked out here, never taken from the phone. */
-export const choices = (gaps: unknown): unknown => (Array.isArray(gaps) ? gaps.map(({ addedM: _, ...g }: Gap) => g) : gaps);
+/** Gaps as the hiker chose to repair them, without the lengths: those are worked out here, never taken from the phone. `repairs` are applied over them. */
+export function choices(gaps: unknown, repairs: Required<Pick<Gap, "from" | "repair">>[] = []): unknown {
+  if (!Array.isArray(gaps)) return gaps;
+  const chosen = new Map(repairs.map((r) => [r.from, r.repair]));
+  return gaps.map(({ addedM: _, ...g }: Gap) => ({ ...g, ...(chosen.has(g.from) && { repair: chosen.get(g.from) }) }));
+}
 
 /** The most repairing done in one go before other requests get a turn. */
 const REPAIR_SLICE_MS = 20;
@@ -144,7 +148,7 @@ type Inputs = { endedAt: Date | null; pauses: unknown; autoPauses: unknown; gaps
 const sameInputs = (a: Inputs, b: Inputs) => a.endedAt?.getTime() === b.endedAt?.getTime() && sameJson(a.pauses, b.pauses) && sameJson(a.autoPauses, b.autoPauses) && sameJson(a.gaps, b.gaps);
 const pointTotal = sql<number>`(select count(*)::int from ${activityPoints} where ${activityPoints.activityId} = ${activities.id})`;
 
-/** A finish that keeps meeting newer changes gives up after this many tries; the request that made the change finishes it. */
+/** A finish that keeps meeting newer changes gives up after this many tries. */
 const FINISH_TRIES = 3;
 
 /**
@@ -152,15 +156,16 @@ const FINISH_TRIES = 3;
  * the terrain) runs without holding the row; the result is written under the row lock only if the recording, its
  * points and its pauses are still what it was worked out from, and it isn't deleted. If the terrain can't be read
  * now, a climb measured on the terrain before is kept rather than swapped for the phone's heights.
+ * False when it gave up: the stats are still marked out of date, and the request has to be sent again.
  */
-export async function finishActivity(db: Db, id: string, terrain?: Terrain, terrainTimeoutMs = TERRAIN_TIMEOUT_MS): Promise<void> {
+export async function finishActivity(db: Db, id: string, terrain?: Terrain, terrainTimeoutMs = TERRAIN_TIMEOUT_MS): Promise<boolean> {
   for (let attempt = 0; attempt < FINISH_TRIES; attempt++) {
     const [row] = await db
       .select({ ...inputs, startedAt: activities.startedAt, climbSource: activities.climbSource, gainM: activities.gainM, lossM: activities.lossM, n: pointTotal, slug: trails.slug })
       .from(activities)
       .leftJoin(trails, eq(trails.id, activities.trailId))
       .where(and(eq(activities.id, id), isNull(activities.deletedAt)));
-    if (!row?.startedAt || !row.endedAt) return;
+    if (!row?.startedAt || !row.endedAt) return true; // deleted, or not finished: nothing to write
     const points: Point[] = [];
     for await (const page of pointPages(db, id)) points.push(...page);
 
@@ -213,6 +218,7 @@ export async function finishActivity(db: Db, id: string, terrain?: Terrain, terr
         .where(eq(activities.id, id));
       return true;
     });
-    if (written) return;
+    if (written) return true;
   }
+  return false;
 }

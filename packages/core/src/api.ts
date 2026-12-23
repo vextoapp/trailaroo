@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { activitySchema, gapSchema, MAX_EPOCH_MS, pointTupleSchema, spanSchema } from "./recording-schemas";
+import { activitySchema, gapRepairSchema, gapSchema, MAX_EPOCH_MS, pointTupleSchema, spanSchema } from "./recording-schemas";
 import { trailPhotoSchema, trailSchema } from "./trail";
 
 /** A trail as the public API serves it: the imported record with community edits applied, plus community data. */
@@ -238,11 +238,14 @@ const waypointSchema = z.object({ id: z.uuid(), t: epochMs, lon: z.number().min(
 export const activityCreateSchema = z.object({ id: z.uuid({ version: "v7" }), owner: z.uuid(), activity: activitySchema, trail: z.string().regex(/^[a-z0-9-]+$/).nullable(), startedAt: epochMs });
 /** A chunk of points, as [seq, t, lon, lat, ele, accuracy, speed]. Sending a point again changes nothing. */
 export const activityPointsSchema = z.object({ points: z.array(pointTupleSchema).min(1).max(600) });
-/** Finish or edit a recording. Sending `endedAt` makes the server work out the stats and the track. */
+/**
+ * Finish or edit a recording. Sending `endedAt` makes the server work out the stats and the track. `gaps` is the whole
+ * list, from the phone that recorded it; `gapRepairs` changes only the gaps it names, among those stored when it arrives.
+ */
 export const activityPatchSchema = z
   .object({
     endedAt: epochMs, activity: activitySchema, name: z.string().trim().max(80), note: z.string().trim().max(2000),
-    pauses: z.array(spanSchema).max(500), autoPauses: z.array(spanSchema).max(5000), gaps: z.array(gapSchema).max(500), waypoints: z.array(waypointSchema).max(200),
+    pauses: z.array(spanSchema).max(500), autoPauses: z.array(spanSchema).max(5000), gaps: z.array(gapSchema).max(500), gapRepairs: z.array(gapRepairSchema).max(500), waypoints: z.array(waypointSchema).max(200),
   })
   .partial();
 
