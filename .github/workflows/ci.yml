@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Real Postgres + PostGIS, as on Railway; the database package's tests run against it (local runs use PGlite).
@@ -50,10 +50,44 @@ jobs:
           node dist/main.js &
           for i in $(seq 30); do curl -fsS localhost:3299/health && exit 0; sleep 1; done
           echo "the built API didn't answer /health in 30 seconds"; exit 1
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - run: pnpm --filter @trailaroo/web exec playwright install --with-deps chromium
-      - run: pnpm e2e
+      # The outage project depends on the other two, so sharding it with them would put every test in the first shard.
+      - run: pnpm e2e --project=phone --project=desktop --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - if: matrix.shard == 1
+        run: pnpm e2e --project=outage --no-deps
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: apps/web/playwright-report
+
+  # The status main requires. It always runs: GitHub counts a skipped job as passed.
+  check:
+    needs: [test, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          TEST: ${{ needs.test.result }}
+          E2E: ${{ needs.e2e.result }}
+        run: |
+          echo "test: $TEST, e2e: $E2E"
+          [ "$TEST" = success ] && [ "$E2E" = success ]
