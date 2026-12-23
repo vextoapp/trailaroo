@@ -202,6 +202,17 @@ test("I'm going this way on purpose silences it until back on the trail", async 
 test("at 320 px nothing overflows, the map isn't left under the header, and the row for the drawn line is pressed", async ({ page, context }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   const { line, end } = await follow(context, page, STRAIGHT_M);
+  // Every link in the header is big enough to tap, with the Recording dot and without.
+  const small = () => page.evaluate(() => [...document.querySelectorAll(".app-header nav a, .app-header button")].map((e) => ({ name: e.textContent || e.getAttribute("aria-label"), r: e.getBoundingClientRect() })).filter(({ r }) => r.width > 0 && (r.height < 44 || r.width < 44 || r.right > innerWidth)).map(({ name, r }) => `${name} ${r.width}x${r.height}`));
+  await expect(page.locator(".app-header .rec-live")).toBeVisible();
+  expect(await small()).toEqual([]);
+  const idle = await context.newPage();
+  await idle.setViewportSize({ width: 320, height: 640 });
+  await idle.goto("/explore");
+  await idle.evaluate(() => { localStorage.removeItem("trailaroo.recording"); dispatchEvent(new Event("trailaroo:recording")); });
+  await expect(idle.locator(".app-header .rec-live")).toHaveCount(0);
+  expect(await idle.evaluate(() => { const r = document.querySelector(".nav-record")?.getBoundingClientRect(); return [r && r.width >= 44, r && r.height >= 44, document.documentElement.scrollWidth]; })).toEqual([true, true, 320]);
+  await idle.close();
   // With no banner the slot takes no space.
   const gap = await page.evaluate(() => (document.querySelector(".map-col")?.getBoundingClientRect().top ?? 0) - (document.querySelector(".banner-slot")?.getBoundingClientRect().top ?? 0));
   expect(gap).toBe(0);
@@ -360,6 +371,16 @@ test("pausing off the trail leaves the distance out of the banner", async ({ pag
   const paused = page.getByRole("heading", { name: "You were off the trail when you paused" });
   await expect(paused).toBeVisible();
   await expect(banner(page)).toHaveCount(0);
+  // Read out too, with no distance, also when the page opens paused; resuming says how far again.
+  const said = page.locator(".banner-slot > [role=status]").first();
+  await expect(said).toHaveText("You were off the trail when you paused");
+  await page.reload();
+  await expect(paused).toBeVisible();
+  await expect(said).toHaveText("You were off the trail when you paused");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(said).toHaveText(/^You've left the trail\. It's \d+ m away/);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(said).toHaveText("You were off the trail when you paused");
   await page.evaluate(() => scrollTo(0, 0)); // or the header covers part of a map button, which axe reports
   expect(await serious(page)).toEqual([]);
   await leave(context, page, off, end);
@@ -512,10 +533,11 @@ test("the following and off-route screens pass axe", async ({ page, context }) =
   expect(await serious(page)).toEqual([]);
 });
 
-test("a hike that's only in the account can have its gap filled, and the account works out the distance", async ({ page, context }) => {
+/** Records a hike with two gaps along the fixture trail, saves it, and removes the phone's copy: it's open, and only in the account. */
+async function accountHike(context: BrowserContext, page: Page, tag: string): Promise<string> {
   const line = await trailLine(page);
   await startGps(context, page, line[0] as Position);
-  await signInByEmail(page, newEmail("gap"));
+  await signInByEmail(page, newEmail(tag));
   await page.goto(`/record?trail=${FIXTURE_SLUG}`);
   await page.getByRole("button", { name: "Start recording" }).click();
   await walk(context, page, stretch(line, 0, 60), { speedMps: 3 });
@@ -542,6 +564,12 @@ test("a hike that's only in the account can have its gap filled, and the account
   await page.goto("/you");
   await page.evaluate(() => new Promise((resolve) => { const r = indexedDB.deleteDatabase("trailaroo-rec"); r.onsuccess = r.onerror = r.onblocked = resolve; }));
   await page.goto(`/activities?id=${id}`);
+  return id;
+}
+const fill = (page: Page, gap: number, name: RegExp) => page.getByRole("group", { name: `How to fill gap ${gap}` }).getByRole("button", { name });
+
+test("a hike that's only in the account can have its gap filled, and the account works out the distance", async ({ page, context }) => {
+  const id = await accountHike(context, page, "gap");
   const chip = page.getByRole("group", { name: "How to fill gap 1" }).getByRole("button", { name: /^Follow the trail, / });
   await chip.click();
   await expect(chip).toHaveAttribute("aria-pressed", "true");
@@ -584,4 +612,108 @@ test("a hike that's only in the account can have its gap filled, and the account
   expect(await drawn()).toBe(4);
   await page.evaluate(() => window.dispatchEvent(new Event("trail-now")));
   await expect.poll(async () => { await page.clock.runFor(1000); return drawn(); }, { timeout: 20_000 }).toBeGreaterThan(4);
+});
+
+test("a gap choice still waiting to go shows after a reload, goes with the next one, and the account's answer is shown", async ({ page, context }) => {
+  const id = await accountHike(context, page, "gapwait");
+  // The API asks to wait, so choices stay queued on the phone.
+  const patches: unknown[] = [];
+  let busy = true;
+  await context.route(`**/v1/activities/${id}`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    if (busy) return route.fulfill({ status: 429, json: { error: "rate_limited" } });
+    patches.push(route.request().postDataJSON());
+    const res = await route.fetch();
+    const answer = await res.json();
+    // An account that measured something else than the phone did: the screen shows its figure.
+    if (patches.length === 2) answer.gaps[0].addedM = 150;
+    return route.fulfill({ response: res, json: answer });
+  });
+  await fill(page, 1, /^Follow the trail, /).click();
+  await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".split-dist")).toContainText("100 m estimated");
+  await fill(page, 2, /^Leave the gap/).click();
+  busy = false;
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect.poll(() => patches.length, { timeout: 30_000 }).toBe(2);
+  await expect(page.locator(".split-dist")).toContainText("150 m estimated");
+  await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "true");
+  // Each went as one choice, not the whole list, so another phone's choice for another gap stays.
+  for (const body of patches) expect(body).toEqual({ gapRepairs: [{ from: expect.any(Number), repair: expect.any(String) }] });
+  const { gaps } = z.object({ gaps: z.array(z.object({ repair: z.string().optional() })) }).parse(await (await page.request.get(`/v1/activities/${id}`)).json());
+  expect(gaps.map((g) => g.repair)).toEqual(["trail", "none"]);
+});
+
+test("a gap filled while Finish is still saving reaches the account", async ({ page, context }) => {
+  const line = await trailLine(page);
+  await startGps(context, page, line[0] as Position);
+  await signInByEmail(page, newEmail("gaplive"));
+  await page.goto(`/record?trail=${FIXTURE_SLUG}`);
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await walk(context, page, stretch(line, 0, 60), { speedMps: 3 });
+  await page.goto("about:blank");
+  const second = stretch(line, 160, 200);
+  await context.setGeolocation({ longitude: (second[0] as Position)[0], latitude: (second[0] as Position)[1], accuracy: 5 });
+  await page.goto("/record");
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await walk(context, page, second, { speedMps: 3 });
+  const repair = page.getByRole("button", { name: /^Follow the trail, / });
+  await expect(repair).toBeVisible();
+  // Every point is in the account, so the finish goes at once, made from the hike as it was before the choice.
+  const sent = page.waitForResponse((r) => r.url().endsWith("/points") && r.ok());
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await sent;
+  await page.waitForTimeout(500);
+  await page.getByRole("button", { name: "Finish" }).click();
+  const finish = page.getByRole("dialog").getByRole("button", { name: "Finish" });
+  const [a, b] = await Promise.all([finish.elementHandle(), repair.elementHandle()]);
+  await page.evaluate((buttons) => { for (const c of buttons) (c as HTMLElement).click(); }, [a, b]);
+  await expect(page.locator(".save-status .status-line")).toHaveText("Saved to your account", { timeout: 30_000 });
+  const repairs = async () => z.object({ activities: z.array(z.object({ gaps: z.array(z.object({ repair: z.string().optional() })) })) }).parse(await (await page.request.get("/v1/me/activities")).json()).activities[0]?.gaps.map((g) => g.repair);
+  await expect.poll(repairs, { timeout: 15_000 }).toEqual(["trail"]);
+});
+
+test("the trail is on the phone however the link is opened, and picking another keeps it", async ({ page, context, isMobile }) => {
+  const line = await trailLine(page);
+  await startGps(context, page, line[0] as Position);
+  await page.goto(`/trails/${FIXTURE_SLUG}`);
+  await offlineReady(page);
+  const link = page.getByRole("link", { name: "Start this trail" });
+  const kept = (p: Page) => p.evaluate(() => { const v = JSON.parse(localStorage.getItem("record-follow-trail") ?? "[]"); return (Array.isArray(v) ? v : [v]).map((t: { slug: string }) => t.slug); });
+  expect(await kept(page)).toEqual([]);
+  if (isMobile) {
+    // A finger that starts on the link and scrolls keeps nothing; a long press does.
+    const press = (type: string) => link.dispatchEvent(type, { pointerType: "touch", bubbles: true });
+    await press("pointerdown");
+    await page.clock.runFor(100);
+    await press("pointercancel");
+    await page.clock.runFor(1000);
+    expect(await kept(page)).toEqual([]);
+    await press("pointerdown");
+    await page.clock.runFor(450);
+    await press("pointercancel");
+  } else {
+    await link.click({ button: "right" });
+  }
+  expect(await kept(page)).toEqual([FIXTURE_SLUG]);
+  // Another trail picked in another tab: the first one can still be opened in flight mode.
+  const other = await context.newPage();
+  await other.goto("/trails/murramarang-south-coast-walk-2702047");
+  const [opened] = await Promise.all([context.waitForEvent("page"), other.getByRole("link", { name: "Start this trail" }).click({ modifiers: ["ControlOrMeta"] })]);
+  await opened.close();
+  expect(await kept(other)).toEqual(["murramarang-south-coast-walk-2702047", FIXTURE_SLUG]);
+  await context.setOffline(true);
+  const tab = await context.newPage();
+  await tab.goto(`/record?trail=${FIXTURE_SLUG}`);
+  await expect(tab.getByText("Hermitage Foreshore")).toBeVisible();
+});
+
+test("an empty trail in the address counts as no trail", async ({ page, context }) => {
+  await startGps(context, page, [151.265, -33.85]);
+  await page.goto("/record?trail=");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(progress(page)).toHaveCount(0);
 });
