@@ -105,6 +105,35 @@ describe("outbox", () => {
     expect(api.calls.map((c) => c.key)).toEqual([a, b]);
   });
 
+  it("sends what waits when it comes back online while a send is still failing", async () => {
+    const { box, api } = make(["offline", 201, 201]);
+    const a = await box.enqueue({ method: "POST", path: "/v1/a" });
+    const b = await box.enqueue({ method: "POST", path: "/v1/b" });
+    const running = box.flush();
+    void box.flush(); // the "online" event, before the first send has failed
+    await running;
+    expect(api.calls.map((c) => c.key)).toEqual([a, a, b]);
+    expect(await box.entries()).toEqual([]);
+  });
+
+  it("tries only once more for flushes asked for while a send is failing, if it's still offline", async () => {
+    const { box, api } = make([]);
+    await box.enqueue({ method: "POST", path: "/v1/a" });
+    const running = box.flush();
+    for (let i = 0; i < 5; i++) void box.flush();
+    await running;
+    expect(api.calls).toHaveLength(2);
+  });
+
+  it.each([401, 429, 503])("doesn't try again at once after a %i, even if a flush was asked for meanwhile", async (status) => {
+    const { box, api } = make([status, 201]);
+    await box.enqueue({ method: "POST", path: "/v1/a" });
+    const running = box.flush();
+    void box.flush();
+    await running;
+    expect(api.calls).toHaveLength(1);
+  });
+
   it("retries a 409 only while the same write is still running; other 409s are final", async () => {
     const { box, events } = make([{ status: 409, error: "in_progress" }, { status: 409, error: "already_decided" }, 201]);
     const a = await box.enqueue({ method: "POST", path: "/v1/a" });
