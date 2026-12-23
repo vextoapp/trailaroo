@@ -632,6 +632,9 @@ test("a hike that's only in the account can have its gap filled, and the account
   await expect.poll(async () => { await page.clock.runFor(1000); return drawn(); }, { timeout: 20_000 }).toBeGreaterThan(4);
 });
 
+/** A hike as the API answers it, with the rest of it kept. */
+const answerSchema = z.looseObject({ gaps: z.array(z.looseObject({ addedM: z.number().optional() })) });
+
 test("a gap choice still waiting to go shows after a reload, goes with the next one, and the account's answer is shown", async ({ page, context }) => {
   const id = await accountHike(context, page, "gapwait");
   // The API asks to wait, so choices stay queued on the phone.
@@ -642,9 +645,9 @@ test("a gap choice still waiting to go shows after a reload, goes with the next 
     if (busy) return route.fulfill({ status: 429, json: { error: "rate_limited" } });
     patches.push(route.request().postDataJSON());
     const res = await route.fetch();
-    const answer = await res.json();
+    const answer = answerSchema.parse(await res.json());
     // An account that measured something else than the phone did: the screen shows its figure.
-    if (patches.length === 2) answer.gaps[0].addedM = 150;
+    if (patches.length === 2 && answer.gaps[0]) answer.gaps[0].addedM = 150;
     return route.fulfill({ response: res, json: answer });
   });
   await fill(page, 1, /^Follow the trail, /).click();
@@ -662,6 +665,39 @@ test("a gap choice still waiting to go shows after a reload, goes with the next 
   for (const body of patches) expect(body).toEqual({ gapRepairs: [{ from: expect.any(Number), repair: expect.any(String) }] });
   const { gaps } = z.object({ gaps: z.array(z.object({ repair: z.string().optional() })) }).parse(await (await page.request.get(`/v1/activities/${id}`)).json());
   expect(gaps.map((g) => g.repair)).toEqual(["trail", "none"]);
+});
+
+test("a gap choice that goes up while its page is loading shows the account's answer", async ({ page, context }) => {
+  const id = await accountHike(context, page, "gaprace");
+  let sent = false, held = false, reloaded = false;
+  await context.route(`**/v1/activities/${id}`, async (route) => {
+    if (route.request().method() === "PATCH") {
+      if (!held) return route.fulfill({ status: 429, json: { error: "rate_limited" } });
+      const res = await route.fetch();
+      await route.fulfill({ response: res });
+      sent = true;
+      return;
+    }
+    if (!reloaded) return route.fallback();
+    const res = await route.fetch();
+    if (!held) {
+      // Answered from before the choice, and arriving after it has gone.
+      held = true;
+      await page.evaluate(() => dispatchEvent(new Event("online")));
+      await expect.poll(() => sent, { timeout: 20_000 }).toBe(true);
+      await page.waitForTimeout(500);
+      return route.fulfill({ response: res });
+    }
+    const answer = answerSchema.parse(await res.json());
+    if (answer.gaps[0]) answer.gaps[0].addedM = 150;
+    return route.fulfill({ response: res, json: answer });
+  });
+  await fill(page, 1, /^Follow the trail, /).click();
+  await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "true");
+  reloaded = true;
+  await page.reload();
+  await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+  await expect(page.locator(".split-dist")).toContainText("150 m estimated");
 });
 
 test("a gap filled while Finish is still saving reaches the account", async ({ page, context }) => {
@@ -699,7 +735,7 @@ test("the trail is on the phone however the link is opened, and picking another 
   await page.goto(`/trails/${FIXTURE_SLUG}`);
   await offlineReady(page);
   const link = page.getByRole("link", { name: "Start this trail" });
-  const kept = (p: Page) => p.evaluate(() => { const v = JSON.parse(localStorage.getItem("record-follow-trail") ?? "[]"); return (Array.isArray(v) ? v : [v]).map((t: { slug: string }) => t.slug); });
+  const kept = async (p: Page) => z.array(z.object({ slug: z.string() })).parse(JSON.parse((await p.evaluate(() => localStorage.getItem("record-follow-trail"))) ?? "[]")).map((t) => t.slug);
   expect(await kept(page)).toEqual([]);
   if (isMobile) {
     // A finger that starts on the link and scrolls keeps nothing; a long press does.
