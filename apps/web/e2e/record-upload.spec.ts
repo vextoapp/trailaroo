@@ -309,6 +309,7 @@ test("a hike deleted in the account while this phone records it leaves nothing o
   await signInByEmail(page, newEmail("gone"));
   await page.goto("/record");
   await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible(); // it's stored by now
   await walk(context, page, path.slice(0, 2), { speedMps: 3 });
   const id = (await phoneDb(page)).recordings[0]?.id ?? "";
   await expect.poll(async () => (await page.request.get(`/v1/activities/${id}`)).status(), { timeout: 15_000 }).toBe(200);
