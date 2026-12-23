@@ -17,10 +17,12 @@ const wayTo = (from: Position, to: Position): Way => ({ to, distM: distanceM(fro
  * map, each with a distance and a bearing, worked out on the phone. Also the compass, which some browsers ask about: only once
  * one of these is used.
  */
-export function useWays({ on, here, trail, off, start }: { /** While recording: the compass is only read then. */ on: boolean; here?: Position; trail?: FollowTrail; off: boolean; start?: Position }) {
+export function useWays({ on, here, trail, off, start }: { /** While recording with the map in view: the compass is only read then. */ on: boolean; here?: Position; trail?: FollowTrail; off: boolean; start?: Position }) {
   const [shown, setShown] = useState<Target>();
   const [point, setPoint] = useState<Position>();
   const [picking, setPicking] = useState(false);
+  /** Where they were when they picked `point`; undefined until they pick one this time. */
+  const [pickedFrom, setPickedFrom] = useState<Position>();
   const [compass, setCompass] = useState<"ask" | "on" | "off">(() => (headingNeedsPermission() ? "ask" : "on"));
   const [heading, setHeading] = useState<number>();
   useEffect(() => (on && compass === "on" ? watchHeading(setHeading) : undefined), [on, compass]);
@@ -50,8 +52,10 @@ export function useWays({ on, here, trail, off, start }: { /** While recording: 
     lines,
     point,
     heading,
-    shown: shown === undefined && ways.trail ? "trail" : shown,
+    shown,
     picking,
+    /** The way to the point as it was picked: read out once, not each time they move. */
+    picked: picking && point && pickedFrom ? wayTo(pickedFrom, point) : undefined,
     noCompass: compass === "off",
     show(t: Target) {
       askCompass();
@@ -60,24 +64,31 @@ export function useWays({ on, here, trail, off, start }: { /** While recording: 
     togglePicking() {
       askCompass();
       setPicking((p) => !p);
+      setPickedFrom(undefined);
     },
     pick(at: Position) {
       setPoint(at);
+      setPickedFrom(here);
       setShown("point");
     },
   };
 }
 export type Ways = ReturnType<typeof useWays>;
 
-function Row({ icon, label, way, heading, pressed, onPress }: { icon: string; label: string; way: Way; heading?: number; pressed: boolean; onPress: () => void }) {
+/** "1.2 km in a straight line, to your right, bearing 312° from true north (north-west)". */
+export function wayText(way: Way, heading?: number): string {
   const o = { distance: formatDistance(way.distM), bearing: degreesText(way.bearing), compass: compassText(way.bearing) };
+  return heading === undefined ? rt("record.back.meta", o) : rt("record.back.metaWhere", { ...o, where: whereText(way.bearing, heading) });
+}
+
+function Row({ icon, label, way, heading, pressed, onPress }: { icon: string; label: string; way: Way; heading?: number; pressed: boolean; onPress: () => void }) {
   return (
     <li>
       <button type="button" className="row" aria-pressed={pressed} onClick={onPress}>
         <Icon id={icon} />
         <span className="grow">
           <strong>{label}</strong>
-          <span className="meta">{heading === undefined ? rt("record.back.meta", o) : rt("record.back.metaWhere", { ...o, where: whereText(way.bearing, heading) })}</span>
+          <span className="meta">{wayText(way, heading)}</span>
         </span>
         {pressed && <span className="end">{rt("record.back.shown")}</span>}
       </button>
@@ -85,7 +96,10 @@ function Row({ icon, label, way, heading, pressed, onPress }: { icon: string; la
   );
 }
 
-/** The ways back as rows: each always says its distance and bearing; pressing one draws its line on the map. */
+/**
+ * The ways back as rows: each always says its distance and bearing; pressing one draws its line on the map. The one to
+ * the trail is drawn all the time they're off it, so it always shows as pressed, and pressing it brings it into view.
+ */
 export function RouteBack({ ways: w, onShow }: { ways: Ways; onShow: (way: Way) => void }) {
   const press = (t: Target) => () => {
     const way = w.ways[t];
@@ -96,7 +110,7 @@ export function RouteBack({ ways: w, onShow }: { ways: Ways; onShow: (way: Way) 
   if (!trail && !start && !point) return null;
   return (
     <ul className="rows back">
-      {trail && <Row icon="i-route" label={rt("record.back.trail")} way={trail} heading={w.heading} pressed={w.shown === "trail"} onPress={press("trail")} />}
+      {trail && <Row icon="i-route" label={rt("record.back.trail")} way={trail} heading={w.heading} pressed onPress={press("trail")} />}
       {start && <Row icon="i-flag" label={rt("record.back.start")} way={start} heading={w.heading} pressed={w.shown === "start"} onPress={press("start")} />}
       {point && <Row icon="i-pin" label={rt("record.back.point")} way={point} heading={w.heading} pressed={w.shown === "point"} onPress={press("point")} />}
     </ul>

@@ -31,15 +31,21 @@ export function gapToAsk(gaps: Gap[]): Gap | undefined {
   return g.to - g.from >= GAP_MS || distanceM(g.fromAt, g.toAt) >= ASK_M ? g : undefined;
 }
 
+const gapTitle = (gap: Gap) => rt("record.gap.title", { duration: durationText((gap.to - gap.from) / 1000) });
+const gapBody = (gap: Gap) => rt("record.gap.body", { from: timeText(gap.from), to: timeText(gap.to) });
+
+/** Reads the gap out. Always mounted: a status that appears with its words already in it often isn't read. */
+export const GapStatus = ({ gap }: { gap?: Gap }) => <p className="visually-hidden" role="status">{gap && `${gapTitle(gap)}. ${gapBody(gap)}`}</p>;
+
 /** Back in the app after time away: "4 min not recorded", and how to fill it (docs/mockups/record.html, "Gap"). */
 export function GapNotice({ gap, trail, onChoose }: { gap: Gap; trail?: FollowTrail; onChoose: (c: RepairChoice) => void }) {
   const adds = useRepairs(gap, trail);
   return (
-    <div className="notice loud" data-severity="warning" role="status">
+    <div className="notice loud" data-severity="warning">
       <Icon id="i-cloud-off" />
       <div>
-        <h2>{rt("record.gap.title", { duration: durationText((gap.to - gap.from) / 1000) })}</h2>
-        <p>{rt("record.gap.body", { from: timeText(gap.from), to: timeText(gap.to) })}</p>
+        <h2>{gapTitle(gap)}</h2>
+        <p>{gapBody(gap)}</p>
       </div>
       <div className="actions">
         {adds.trail !== undefined && (

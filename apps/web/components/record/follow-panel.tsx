@@ -1,11 +1,12 @@
 "use client";
 import { formatDistance, distanceM as metresBetween, type Position } from "@trailaroo/core/client";
 import { onTrailAt, progressOf } from "@trailaroo/core/following";
-import { bearingDeg, type FollowTrail, nearestOnTrail, partlyMapped, sunset, timeToGoS } from "@trailaroo/core/navigation";
+import { bearingDeg, type FollowTrail, nearestOnTrail, OFF_ROUTE, partlyMapped, sunset, timeToGoS } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { unrecordedS } from "@trailaroo/core/recording";
 import type { CSSProperties } from "react";
 import { Icon } from "@/components/icon";
+import type { alertNote } from "@/lib/recorder/alert-note";
 import type { Recording } from "@/lib/recorder/db";
 import { durationText, timeText } from "@/lib/recorder/format";
 import { compassText } from "./direction";
@@ -44,27 +45,31 @@ function SunLine({ backS, now, at, andBack }: { backS: number; now: number; at: 
   );
 }
 
-type Props = { rec: Recording; trail: FollowTrail; movingS: number; distanceM: number; now: number; at?: Position };
+type Props = { rec: Recording; trail: FollowTrail; movingS: number; distanceM: number; now: number; at?: Position; /** Why a wrong turn might not raise the alert. */ note?: ReturnType<typeof alertNote> };
 
 /**
  * How far along the followed trail (docs/mockups/record.html): done, to go, time to go and sunset, as text. Someone
  * who has turned back sees the way back instead, and until it's clear which way they're going it says so rather than guess.
- * The same when the place on the trail is old, or part of the trail isn't mapped.
+ * The same when the place on the trail is old, or part of the trail isn't mapped. Under it, why a wrong turn might not
+ * raise the alert, unless something else on the screen says so already.
  */
-export function FollowPanel({ rec, trail, movingS, distanceM, now, at }: Props) {
+export function FollowPanel({ rec, trail, movingS, distanceM, now, at, note }: Props) {
   const p = rec.following && progressOf(rec.following, trail);
   const unmapped = partlyMapped(trail);
   /** Not on the trail yet: how far away it is, and what starts there. */
   const away = (from: Position) => {
     const to = nearestOnTrail(from, trail);
     const starts = unmapped ? (rec.offRouteOn ? "record.progress.away.alerts" : undefined) : rec.offRouteOn ? "record.progress.away.both" : "record.progress.away.progress";
-    return <p>{rt("record.progress.away", { distance: formatDistance(metresBetween(from, to)), compass: compassText(bearingDeg(from, to)) })}{starts && ` ${rt(starts)}`}</p>;
+    const distM = metresBetween(from, to);
+    // While paused no fix is looked at, so being close says nothing about how accurate GPS is.
+    if (distM <= OFF_ROUTE.triggerM && rec.state !== "paused") return <p>{rt("record.progress.close")}{starts && ` ${rt(starts)}`}</p>;
+    return <p>{rt("record.progress.away", { distance: formatDistance(distM), compass: compassText(bearingDeg(from, to)) })}{starts && ` ${rt(starts)}`}</p>;
   };
   const body = () => {
     if (unmapped) return <>{!rec.armed && at && away(at)}<p>{rt("record.progress.unmapped")}</p></>;
     if (!p) {
       if (!rec.armed && at) return away(at);
-      return <p>{rt(rec.armed && !rec.offRoute?.off ? "record.progress.weak" : "record.progress.notYet")}</p>;
+      return <p>{rt(rec.armed && !rec.offRoute?.off && !rec.inBreak ? "record.progress.weak" : "record.progress.notYet")}</p>;
     }
     if (p.finished) return <p><strong>{rt("record.progress.finished")}</strong></p>;
     if (!onTrailAt(rec.following, at)) return <p>{rt("record.progress.moved")}</p>;
@@ -90,9 +95,11 @@ export function FollowPanel({ rec, trail, movingS, distanceM, now, at }: Props) 
       </>
     );
   };
+  const said = note === "record.offRoute.pausedBody" || note === "record.offRoute.quiet" || (note === "record.alerts.notYet" && at !== undefined);
   return (
     <section className="progress" aria-label={rt("record.progress.heading")}>
       {body()}
+      {note && !said && <p>{rt(note)}</p>}
     </section>
   );
 }

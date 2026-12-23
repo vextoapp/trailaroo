@@ -15,17 +15,17 @@ const OLD_MS = 60_000;
 export type LastPosition = { t: number; lon: number; lat: number; accuracy: number };
 
 /**
- * Where the trail starts, and how far back it is: along the trail while they're on it and that's known, else in a
+ * How far back the trail's start is (it may not be at a road): along the trail while they're on it and that's known, else in a
  * straight line. The place on the trail can be old (poor GPS, a pause), so it only counts close to where they are now.
  */
-function roadText(rec: Recording, here: LastPosition | undefined): string | undefined {
+function startText(rec: Recording, here: LastPosition | undefined): string | undefined {
   if (!rec.trail) return undefined;
-  if (!here) return rt("record.emergency.road.unknown");
+  if (!here) return rt("record.emergency.start.unknown");
   const from: Position = [here.lon, here.lat];
   const alongM = onTrailAt(rec.following, from) && !rec.offRoute?.off ? progressOf(rec.following, rec.trail)?.startM : undefined;
-  if (alongM !== undefined) return rt("record.emergency.road.along", { distance: formatDistance(alongM) });
+  if (alongM !== undefined) return rt("record.emergency.start.along", { distance: formatDistance(alongM) });
   const bearing = bearingDeg(from, rec.trail.start);
-  return rt("record.emergency.road.straight", { distance: formatDistance(distanceM(from, rec.trail.start)), bearing: degreesText(bearing), compass: compassText(bearing) });
+  return rt("record.emergency.start.straight", { distance: formatDistance(distanceM(from, rec.trail.start)), bearing: degreesText(bearing), compass: compassText(bearing) });
 }
 
 /**
@@ -38,7 +38,7 @@ export function EmergencySheet({ open, onClose, rec, here, now }: { open: boolea
   const metres = here ? Math.max(1, Math.round(here.accuracy)) : 0;
   const position = here && `${here.lat.toFixed(5)}, ${here.lon.toFixed(5)}`;
   const taken = here && { age: durationText(ageMs / 1000), time: timeText(here.t) };
-  const road = roadText(rec, here);
+  const start = startText(rec, here);
   return (
     <Sheet open={open} onClose={onClose} title={rt("record.emergency")}>
       <a className="btn btn-danger btn-block call" href="tel:000"><Icon id="i-phone" />{rt("record.emergency.call")}</a>
@@ -66,10 +66,10 @@ export function EmergencySheet({ open, onClose, rec, here, now }: { open: boolea
           </div>
         )}
       </section>
-      {(road || taken) && (
+      {(start || taken) && (
         <ul className="rows">
-          {road && (
-            <li><div className="row"><Icon id="i-car" /><span className="grow"><strong>{rt("record.emergency.road")}</strong><span className="meta">{road}</span></span></div></li>
+          {start && (
+            <li><div className="row"><Icon id="i-flag" /><span className="grow"><strong>{rt("record.emergency.start")}</strong><span className="meta">{start}</span></span></div></li>
           )}
           {position && taken && (
             <li>

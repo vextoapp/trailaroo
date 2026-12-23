@@ -21,7 +21,7 @@ export function pocketAlert(s: Pick<LiveSnapshot, "recording" | "gpsError" | "st
  * A black screen with big numbers, to save an OLED phone's battery while it records in a pocket or on a pack strap
  * (docs/mockups/record.html, "Pocket"). A modal <dialog>: the page behind can't be reached, Escape and the button close it.
  */
-export function PocketScreen({ time, distance, toGo, alert, onClose }: { time: string; distance: string; /** What's left of the followed trail. */ toGo?: string; alert?: string; onClose: () => void }) {
+export function PocketScreen({ time, distance, toGo, alert, note, onClose }: { time: string; distance: string; /** What's left of the followed trail. */ toGo?: string; alert?: string; /** Why a wrong turn might not raise the alert. */ note?: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -40,6 +40,7 @@ export function PocketScreen({ time, distance, toGo, alert, onClose }: { time: s
         <p className="label">{rt("record.stat.distance")}</p>
         {toGo && <p className="label">{toGo}</p>}
       </div>
+      {note && !alert && <p className="note">{note}</p>}
       <button type="button" className="unlock" onClick={onClose}>{rt("record.pocket.unlock")}</button>
     </dialog>
   );

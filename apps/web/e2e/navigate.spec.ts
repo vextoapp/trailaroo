@@ -130,9 +130,13 @@ test("says when the trail can't be loaded, and still records without it", async 
   await startGps(context, page, [151.265, -33.85]);
   await page.goto("/record?trail=no-such-trail");
   await expect(page.getByText("Couldn't load the trail.")).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Record", exact: true })).toBeFocused();
+  await expect(page.getByText("Couldn't load the trail.")).toBeVisible();
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   await expect(progress(page)).toHaveCount(0);
+  await expect(page.getByText("You're already recording")).toHaveCount(0); // they knew
 });
 
 test("going off route shows the banner by 30 m and it clears when back", async ({ page, context }) => {
@@ -195,6 +199,45 @@ test("I'm going this way on purpose silences it until back on the trail", async 
   await expect(banner(page)).toBeVisible();
 });
 
+test("at 320 px nothing overflows, the map isn't left under the header, and the row for the drawn line is pressed", async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const { line, end } = await follow(context, page, STRAIGHT_M);
+  // With no banner the slot takes no space.
+  const gap = await page.evaluate(() => (document.querySelector(".map-col")?.getBoundingClientRect().top ?? 0) - (document.querySelector(".banner-slot")?.getBoundingClientRect().top ?? 0));
+  expect(gap).toBe(0);
+  await leave(context, page, end, aside(line, end, 40));
+  await expect(page.getByRole("button", { name: "I'm going this way on purpose" })).toBeVisible();
+  const wide = () => page.evaluate(() => [...document.querySelectorAll(".live *")].filter((e) => e.getBoundingClientRect().right > innerWidth && !e.closest(".maplibregl-map")).map((e) => e.className || e.tagName));
+  expect(await wide()).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const row = page.locator(".back").getByRole("button", { name: /Route back to trail/ });
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".back").getByRole("button", { name: /Back to start/ }).click();
+  await expect(row).toHaveAttribute("aria-pressed", "true"); // its line is still drawn
+  const clear = () => page.evaluate(() => (document.querySelector(".live-map")?.getBoundingClientRect().top ?? 0) >= (document.querySelector(".app-header")?.getBoundingClientRect().bottom ?? 0));
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  expect(await clear()).toBe(false);
+  await row.click();
+  expect(await clear()).toBe(true);
+});
+
+test("Start this trail while recording something else says it isn't being followed", async ({ page, context }) => {
+  const line = await trailLine(page);
+  await startGps(context, page, line[0] as Position);
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You're already recording" })).toHaveCount(0);
+  await page.goto(`/trails/${FIXTURE_SLUG}`);
+  await page.getByRole("link", { name: "Start this trail" }).click();
+  const notice = page.getByRole("alert").filter({ hasText: "You're already recording" });
+  await expect(notice).toContainText("So the trail you just picked isn't being followed. To follow it, finish this recording first.");
+  await expect(progress(page)).toHaveCount(0);
+  await notice.getByRole("button", { name: "OK" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Record", exact: true })).toBeFocused();
+});
+
 test("route back gives a distance and a bearing to the trail", async ({ page, context }) => {
   await context.grantPermissions(["accelerometer", "gyroscope", "magnetometer"]);
   const { line, end } = await follow(context, page, STRAIGHT_M);
@@ -218,12 +261,17 @@ test("route back gives a distance and a bearing to the trail", async ({ page, co
 test("the compass button gives the distance and bearing to a point picked on the map", async ({ page, context }) => {
   await follow(context, page, 60);
   await page.getByRole("button", { name: "Compass bearing to a point" }).click();
-  await expect(page.getByText(/^Tap the map for the distance and bearing/)).toBeVisible();
+  // By the map, and read out from the one status there: the help, then each point once.
+  const by = page.locator(".map-col");
+  await expect(by.locator("p.meta")).toHaveText(/^Tap the map for the distance and bearing/);
+  await expect(by.getByRole("status")).toHaveText(/^Tap the map/);
   const map = page.locator(".maplibregl-canvas");
   await map.click({ position: { x: 60, y: 200 } });
   const point = page.locator(".back").getByRole("button", { name: /The point you picked/ });
   await expect(point).toContainText(/m in a straight line, bearing \d+°/);
   const tapped = await point.innerText();
+  await expect(by.locator("p.meta")).toHaveText(/^The point you picked: .+ in a straight line, bearing \d+° from true north/);
+  await expect(by.getByRole("status")).toHaveText(/^The point you picked: .+ in a straight line, bearing \d+° from true north/);
   // From the keyboard: Enter picks the map's centre.
   await map.focus();
   await page.keyboard.press("Enter");
@@ -246,7 +294,7 @@ test("the emergency sheet works offline and shows the position", async ({ page, 
   const sms = decodeURIComponent((await sheet.getByRole("link", { name: /Send my position by text/ }).getAttribute("href")) ?? "");
   expect(sms).toMatch(/^sms:\?&body=/);
   expect(sms).toContain(`${end[1].toFixed(5)}, ${end[0].toFixed(5)}`);
-  await expect(sheet.getByText("At the trail start, 100 m back along the trail")).toBeVisible();
+  await expect(sheet.getByText("100 m back along the trail", { exact: true })).toBeVisible();
   expect(sms).toMatch(/&body=My position: /);
   // No newer reading: it says how old the position is, here and in the text.
   await page.clock.runFor(120_000);
@@ -261,10 +309,10 @@ test("the emergency sheet works offline and shows the position", async ({ page, 
   await expect(sheet.locator(".coords")).toHaveText(/^-33\.\d{5}, 151\.\d{5}$/);
 });
 
-/** What the emergency sheet says about the trail's start. */
-async function roadAccess(page: Page): Promise<string> {
+/** What the emergency sheet says about how far the trail's start is. */
+async function trailStart(page: Page): Promise<string> {
   await page.getByRole("button", { name: "Emergency" }).click();
-  const text = await page.getByRole("dialog", { name: "Emergency" }).getByText(/^At the trail start/).innerText();
+  const text = await page.getByRole("dialog", { name: "Emergency" }).locator(".row", { hasText: "Trail start" }).locator(".meta").innerText();
   await page.keyboard.press("Escape");
   return text;
 }
@@ -272,11 +320,16 @@ const MOVED = "You've moved since GPS last placed you on the trail, so what's le
 
 test("leaving the trail with poor GPS never shows the old place on it as where they are", async ({ page, context }) => {
   const { line, end } = await follow(context, page, STRAIGHT_M);
-  expect(await roadAccess(page)).toContain("back along the trail");
-  await walk(context, page, [end, aside(line, end, 120)], { speedMps: 2, accuracy: 30 });
-  await expect(banner(page)).toHaveCount(0); // too inaccurate to say they've left it
+  expect(await trailStart(page)).toContain("back along the trail");
+  // Too inaccurate to say they've left it, and the panel says so.
+  await walk(context, page, [end, aside(line, end, 52)], { speedMps: 4, accuracy: 30 });
+  await expect(banner(page)).toHaveCount(0);
+  await expect(progress(page)).toHaveText(`${MOVED}GPS is weak here, so a wrong-turn alert may come late.`);
+  // Further off than the accuracy can explain: they have left it.
+  await walk(context, page, [aside(line, end, 52), aside(line, end, 120)], { speedMps: 4, accuracy: 30 });
+  await expect(banner(page)).toBeVisible();
   await expect(progress(page)).toHaveText(MOVED);
-  expect(await roadAccess(page)).toMatch(/in a straight line, bearing \d+°/);
+  expect(await trailStart(page)).toMatch(/in a straight line, bearing \d+°/);
   await page.getByRole("button", { name: "Pocket" }).click();
   await expect(page.getByRole("dialog", { name: "Pocket screen" })).toBeVisible();
   await expect(page.getByText(/to go$/)).toHaveCount(0);
@@ -290,7 +343,7 @@ test("leaving the trail during a pause never shows the old place on it as where 
   await walk(context, page, [end, far], { speedMps: 2 });
   await expect(banner(page)).toHaveCount(0);
   await expect(progress(page)).toHaveText(MOVED);
-  expect(await roadAccess(page)).toMatch(/in a straight line, bearing \d+°/);
+  expect(await trailStart(page)).toMatch(/in a straight line, bearing \d+°/);
   // Checking starts again with Resume.
   await page.getByRole("button", { name: "Resume" }).click();
   await leave(context, page, far, aside(line, end, 124));
@@ -335,7 +388,7 @@ test("walking to the trail is quiet; leaving it after raises one alert", async (
   await page.goto(`/record?trail=${FIXTURE_SLUG}`);
   await page.getByRole("button", { name: "Start recording" }).click();
   await leave(context, page, away, aside(line, start, 190));
-  await expect(progress(page)).toHaveText(/^The trail is 190 m away, to the [a-z-]+\. Progress and wrong-turn alerts start once you're on it\.$/);
+  await expect(progress(page)).toHaveText(/^The trail is 190 m away, to the [a-z-]+\. Progress and wrong-turn alerts start once GPS is sure you're on it\.$/);
   await expect(page.getByText(/You've left the trail/)).toHaveCount(0);
   await expect(banner(page)).toHaveCount(0);
   await walk(context, page, [aside(line, start, 190), start], { speedMps: 2 });
@@ -356,8 +409,9 @@ test("weak GPS on the trail is enough for the alert when they leave it", async (
   await page.goto(`/record?trail=${FIXTURE_SLUG}`);
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(progress(page)).toHaveText("You're close to the trail, but GPS isn't accurate enough yet. Progress and wrong-turn alerts start once GPS is sure you're on it.");
   const end = await walk(context, page, stretch(line, 0, STRAIGHT_M), { speedMps: 3, accuracy: 25 });
-  await expect(progress(page)).toHaveText("Progress shows once GPS is accurate enough to place you on the trail.");
+  await expect(progress(page)).toHaveText("Progress shows once GPS is accurate enough to place you on the trail.GPS is weak here, so a wrong-turn alert may come late.");
   await walk(context, page, [aside(line, end, 26), aside(line, end, 60)], { speedMps: 2, accuracy: 8 });
   await expect(banner(page)).toBeVisible();
   await expect(progress(page)).toHaveText("Progress shows once you're on the trail."); // GPS is fine now: they've left it
@@ -375,14 +429,25 @@ test("a trail with a part not mapped never says how far is left, and the rest st
   await expect(progress(page)).toHaveText(why);
   await walk(context, page, first.slice(-3), { speedMps: 3 });
   await expect(progress(page)).toHaveText(why);
-  expect(await roadAccess(page)).toMatch(/in a straight line/);
-  // Off the mapped trail the alert still comes, with the ways back. (Its break winds within 30 m of the pieces, so not there.)
-  const [a, b] = first.slice(-2) as [Position, Position];
-  const off = aside(first, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 60);
-  await walk(context, page, [b, off], { speedMps: 3 });
+  expect(await trailStart(page)).toMatch(/in a straight line/);
+  // Over the break nobody can tell a wrong turn from the right way, so the alert is held, and both screens say so.
+  const b = first.at(-1) as Position;
+  const held = "This part of the trail isn't mapped, so wrong-turn alerts are paused until you're back on the mapped trail.";
+  // North-west of the end, clear of both pieces.
+  const past = (m: number): Position => [b[0] - (m * Math.SQRT1_2) / lonM(b[1]), b[1] + (m * Math.SQRT1_2) / M_PER_DEG];
+  await walk(context, page, [b, past(100)], { speedMps: 3 });
+  await expect(progress(page)).toHaveText(why + held);
+  await expect(banner(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Pocket" }).click();
+  await expect(page.getByRole("dialog", { name: "Pocket screen" }).getByText(held)).toBeVisible();
+  await page.getByRole("button", { name: "Tap to show the map" }).click();
+  await page.reload();
+  await expect(progress(page)).toHaveText(why + held);
+  // Further than the break could take them, it comes, with the ways back.
+  await walk(context, page, [past(100), past(320)], { speedMps: 8 });
   await expect(banner(page)).toBeVisible();
   await expect(page.locator(".back").getByRole("button", { name: /Back to start/ })).toBeVisible();
-  await walk(context, page, [off, ...second.slice(0, 3)], { speedMps: 3 });
+  await walk(context, page, [past(320), ...second.slice(0, 3)], { speedMps: 8 });
   await expect(banner(page)).toHaveCount(0);
   await page.reload();
   await expect(progress(page)).toHaveText(why);
@@ -398,6 +463,7 @@ test("a gap can be filled along the trail, and its distance is marked estimated"
   await walk(context, page, second, { speedMps: 3 });
   // Asked straight away too, but it can wait for the summary.
   await expect(page.getByRole("heading", { name: /not recorded$/ })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /not recorded\. There's no track from/ })).toHaveCount(1);
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Finish" }).click();
   await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
@@ -480,4 +546,30 @@ test("a hike that's only in the account can have its gap filled, and the account
   await expect(other).toHaveAttribute("aria-pressed", "true");
   const repairs = async () => z.object({ gaps: z.array(z.object({ repair: z.string().optional() })) }).parse(await (await page.request.get(`/v1/activities/${id}`)).json()).gaps.map((g) => g.repair);
   await expect.poll(repairs, { timeout: 30_000 }).toEqual(["straight", "trail"]);
+  // Opened again with the trail slow to load: the gap filled along it is still drawn along it, not straight.
+  await page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest: unknown[]) {
+      const text = JSON.stringify(message) ?? "";
+      const root = document.documentElement.dataset;
+      if (text.includes('"source":"gaps"') && text.includes("coordinates")) {
+        root.gaps = text;
+        root.sent = String(Number(root.sent ?? 0) + 1);
+      }
+      return Reflect.apply(send, this, [message, ...rest]);
+    };
+    const get = window.fetch, go = new Promise((done) => window.addEventListener("trail-now", done));
+    window.fetch = async (...args) => {
+      if (String(args[0]).includes("/v1/trails/")) await go;
+      return get(...args);
+    };
+  });
+  await page.reload();
+  // Both gaps straight are four points in all.
+  const drawn = () => page.evaluate(() => (document.documentElement.dataset.gaps ?? "").match(/\[-?\d+\.\d+,-?\d+\.\d+/g)?.length ?? 0);
+  // Once as the map opens, and again when it's ready.
+  await expect.poll(async () => { await page.clock.runFor(1000); return page.evaluate(() => document.documentElement.dataset.sent); }, { timeout: 20_000 }).toBe("2");
+  expect(await drawn()).toBe(4);
+  await page.evaluate(() => window.dispatchEvent(new Event("trail-now")));
+  await expect.poll(async () => { await page.clock.runFor(1000); return drawn(); }, { timeout: 20_000 }).toBeGreaterThan(4);
 });

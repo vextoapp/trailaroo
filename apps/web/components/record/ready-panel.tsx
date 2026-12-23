@@ -45,6 +45,12 @@ export function ReadyPanel({ trail, loading, failed, onRetry, starting, keepOpen
     setFlags((f) => ({ ...f, ...defaultsFor(a) }));
   };
 
+  /** The button goes away as it loads, so focus moves to the heading rather than being lost. */
+  const retry = () => {
+    onRetry();
+    document.querySelector<HTMLElement>("main h1")?.focus({ preventScroll: true });
+  };
+
   return (
     <div className="ready">
       <h1 tabIndex={-1}>{rt("record.title")}</h1>
@@ -76,7 +82,7 @@ export function ReadyPanel({ trail, loading, failed, onRetry, starting, keepOpen
         <div className="notice" data-severity="warning" role="alert">
           <Icon id="i-alert" />
           <div><strong>{rt("record.follow.failed.title")}</strong> {rt("record.follow.failed.body")}</div>
-          <div className="actions"><button type="button" className="btn" onClick={onRetry}>{rt("record.tryAgain")}</button></div>
+          <div className="actions"><button type="button" className="btn" onClick={retry}>{rt("record.tryAgain")}</button></div>
         </div>
       )}
       <ul className="rows">

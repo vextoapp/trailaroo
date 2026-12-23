@@ -12,6 +12,14 @@ export function unlockAudio(): void {
   }
 }
 
+/**
+ * After a reload nobody taps Start, so the first tap anywhere on the page does instead. Returns the function that stops waiting.
+ */
+export function unlockOnTap(): () => void {
+  document.addEventListener("click", unlockAudio, { once: true });
+  return () => document.removeEventListener("click", unlockAudio);
+}
+
 /** Call when the recording ends, so the phone doesn't keep its sound hardware awake for nothing. */
 export function closeAudio(): void {
   void audio?.close().catch(() => {});

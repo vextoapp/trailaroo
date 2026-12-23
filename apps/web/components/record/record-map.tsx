@@ -153,8 +153,8 @@ export default function RecordMap(props: Props) {
 
   const push = (id: string, data: FeatureCollection) => mapRef.current?.getSource<maplibregl.GeoJSONSource>(id)?.setData(data);
 
-  // The track and gaps, at most every 2 s.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `push` only reads a ref
+  // The track and gaps, at most every 2 s. A gap filled along the trail needs the trail, which can load after them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `trail` is read through `latest`, and `push` only reads a ref
   useEffect(() => {
     if (!ready) return;
     const go = () => {
@@ -168,7 +168,7 @@ export default function RecordMap(props: Props) {
     if (wait <= 0) return go();
     const timer = setTimeout(go, wait);
     return () => clearTimeout(timer);
-  }, [points, pauses, gaps, ready]);
+  }, [points, pauses, gaps, trail, ready]);
 
   // The followed trail, and the blue dot with its accuracy circle.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `push` only reads a ref
