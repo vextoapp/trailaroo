@@ -45,19 +45,32 @@ describe("watchHeading", () => {
       expect(heading(270, flat)).toBeCloseTo(270 + D);
       expect(heading(90, { alpha: 0, beta: null, gamma: null })).toBeCloseTo(90 + D);
     });
-    it("counts how the phone is tilted (W3C Device Orientation, A.2)", () => {
-      expect(heading(90, { alpha: 0, beta: 60, gamma: 45 })).toBeCloseTo(49.1 + D, 1);
-      expect(heading(270, { alpha: 0, beta: 60, gamma: 45 })).toBeCloseTo(229.1 + D, 1);
-      expect(heading(90, { alpha: 30, beta: 60, gamma: 45 })).toBeCloseTo(19.1 + D, 1);
-      // Not turned, the tilt changes nothing.
+    /** Where the back of the phone faces, as a unit vector's east and north: minus the z axis (W3C Device Orientation, A.2). */
+    const back = (alpha: number, beta: number, gamma: number) => {
+      const [a, b, g] = [alpha, beta, gamma].map((d) => (d * Math.PI) / 180) as [number, number, number];
+      return [-(Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g)), -(Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g))] as const;
+    };
+    const azimuth = ([east, north]: readonly [number, number]) => (Math.atan2(east, north) * 180) / Math.PI;
+    const apart = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+    // Held up sideways to look at: from half way up to nearly upright, level or leaning 10 degrees. The top of the screen
+    // is the phone's right side (screen turned 90) or its left (270), so it's tilted the one way or the other.
+    const holds = [90, 270].flatMap((angle) => [45, 60, 80].flatMap((tilt) => [-10, 0, 10].flatMap((beta) => [0, 90].map((facing) => ({ angle, gamma: angle === 90 ? -tilt : tilt, beta, facing })))));
+    it.each(holds)("points where the hiker faces: screen $angle, gamma $gamma, beta $beta, facing $facing", ({ angle, gamma, beta, facing }) => {
+      // Turning the phone by `alpha` turns where it faces the other way.
+      const alpha = (azimuth(back(0, beta, gamma)) - facing + 720) % 360;
+      expect(apart(azimuth(back(alpha, beta, gamma)), facing)).toBeLessThan(0.001);
+      expect(apart(heading(angle, { alpha, beta, gamma }) - D, facing)).toBeLessThan(10);
+      // An iPhone gives where its own top points, which is 360 - alpha here.
+      expect(apart(heading(angle, { alpha: 0, beta, gamma, webkitCompassHeading: (360 - alpha) % 360 }, "deviceorientation") - D, facing)).toBeLessThan(10);
+    });
+    it("takes no notice of tilt when the screen isn't turned", () => {
       expect(heading(0, { alpha: 0, beta: 60, gamma: 45 })).toBeCloseTo(D);
     });
     it("is right past vertical too, where the phone's own top points the other way", () => {
       // Turned face down about its right edge, which still points east.
       expect(heading(90, { alpha: 0, beta: 180, gamma: 0 })).toBeCloseTo(90 + D);
     });
-    it("does the same from an iPhone's own compass heading", () => {
-      expect(heading(90, { alpha: 0, beta: 60, gamma: 45, webkitCompassHeading: 100 }, "deviceorientation")).toBeCloseTo(149.1 + D, 1);
+    it("turns an iPhone's own compass heading a quarter when flat", () => {
       expect(heading(90, { webkitCompassHeading: 100 }, "deviceorientation")).toBeCloseTo(190 + D);
     });
   });

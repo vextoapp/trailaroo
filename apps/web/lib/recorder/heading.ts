@@ -29,18 +29,19 @@ export async function askHeadingPermission(): Promise<boolean> {
 
 const rad = (d: number) => (d * Math.PI) / 180;
 /**
- * Which way (degrees clockwise from north, over the ground) two edges of the phone point when `alpha` is 0: its own top,
- * and the edge that's the top of the screen when that's turned `angle` degrees counter-clockwise (Screen Orientation).
- * Tilt matters: held up sideways and leaning back, that edge isn't a quarter turn from the phone's top over the ground.
- * From the rotation in W3C Device Orientation, A.2; its x axis is the phone's right side and its y axis the top.
+ * Which way (degrees clockwise from north, over the ground) the phone's own top points when `alpha` is 0, and which way
+ * someone looking at the screen faces when it's turned `angle` degrees counter-clockwise (Screen Orientation).
+ * Flat, they face where the top edge of the screen points. Held up, that edge points at the sky, so a slight lean swings
+ * it round, but the back of the phone faces the way they do. Adding the two over the ground lets each count when it's good.
+ * From the rotation in W3C Device Orientation, A.2: x is the phone's right side, y its top, z out of the screen.
  */
-function edges(angle: number, beta: number, gamma: number): { own: number; screen: number } {
-  const x = [Math.cos(rad(gamma)), Math.sin(rad(beta)) * Math.sin(rad(gamma))] as const;
-  const y = [0, Math.cos(rad(beta))] as const;
-  const [east, north] = angle === 90 || angle === 270 ? x : y;
-  const turn = angle === 180 || angle === 270 ? 180 : 0; // the opposite edge
-  const azimuth = (e: number, n: number) => (Math.atan2(e, n) * 180) / Math.PI;
-  return { own: azimuth(...y), screen: azimuth(east, north) + turn };
+function directions(angle: number, beta: number, gamma: number): { own: number; facing: number } {
+  const [sinB, cosB, sinG, cosG] = [Math.sin(rad(beta)), Math.cos(rad(beta)), Math.sin(rad(gamma)), Math.cos(rad(gamma))];
+  // East and north parts.
+  const x = [cosG, sinB * sinG] as const, y = [0, cosB] as const, z = [sinG, -sinB * cosG] as const;
+  const [edge, sign] = angle === 90 ? [x, 1] : angle === 270 ? [x, -1] : [y, -1];
+  const azimuth = (east: number, north: number) => (Math.atan2(east, north) * 180) / Math.PI;
+  return { own: azimuth(...y), facing: azimuth(sign * edge[0] - z[0], sign * edge[1] - z[1]) };
 }
 
 /** Calls `on` with the heading in degrees (0 is true north, clockwise) as it changes, until the returned function is called. */
@@ -61,12 +62,12 @@ export function watchHeading(on: (deg: number) => void): () => void {
     // iOS gives the compass heading itself. Elsewhere `alpha` turns the other way, and only an absolute one is from north.
     const top = ios ?? (e.absolute && e.alpha !== null ? 360 - e.alpha : undefined);
     if (top === undefined || top < 0) return; // iOS gives -1 while the compass isn't calibrated
-    // That's the top of the phone; held sideways, the top of the screen is another edge. Both kinds are from magnetic
-    // north, and every bearing in the app is from true north.
+    // That's the top of the phone; held sideways, the hiker faces another way. Both kinds are from magnetic north, and
+    // every bearing in the app is from true north.
     const angle = screen.orientation?.angle ?? 0;
-    const { own, screen: edge } = edges(angle, e.beta ?? 0, e.gamma ?? 0);
-    // Turning by `alpha` turns every edge alike; an iPhone's heading is where its own top points.
-    const turned = angle === 0 ? 0 : ios === undefined ? edge : edge - own;
+    const { own, facing } = directions(angle, e.beta ?? 0, e.gamma ?? 0);
+    // Turning by `alpha` turns both alike; an iPhone's heading is where its own top points.
+    const turned = angle === 0 ? 0 : ios === undefined ? facing : facing - own;
     next = (top + turned + ACTIVE_REGION.declinationDeg + 720) % 360;
     if (timer !== undefined) return;
     const wait = last === undefined ? 0 : passedAt + EVERY_MS - Date.now();
