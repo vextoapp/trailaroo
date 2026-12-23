@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bbox, distanceM, gapsM, inMultiPolygon, lineLengthM, multiLineLengthM, nearestOnLines, orderPieces, type Position, pointAlong, simplify, stitch } from "../src/geo";
+import { bbox, distanceM, gapsM, inMultiPolygon, inOneWalk, lineLengthM, multiLineLengthM, nearestOnLines, orderPieces, type Position, pointAlong, simplify, stitch } from "../src/geo";
 
 describe("distanceM", () => {
   it("measures Mt Ainslie summit to Parliament House at about 5.1 km", () => {
@@ -104,6 +104,73 @@ describe("orderPieces", () => {
     expect(orderPieces([rev(long), p1, p2])).toEqual([rev(long), rev(p2), rev(p1)]);
   });
   it("leaves a single piece alone", () => expect(orderPieces([p2])).toEqual([p2]));
+});
+
+describe("inOneWalk", () => {
+  // A grid of points about 1 km apart; at(1.05, 0) is about 50 m east of at(1, 0).
+  const at = (x: number, y: number): Position => [149 + x * 0.011, -35 + y * 0.009];
+  const LINK_M = 100;
+  const jumps = (lines: Position[][]) => lines.slice(1).map((l, i) => distanceM(lines[i]?.at(-1) as Position, l[0] as Position));
+  /** Every stretch between two neighbouring points, whichever way it's walked. */
+  const stretches = (lines: Position[][]) => lines.flatMap((l) => l.slice(1).map((p, i) => [String(l[i]), String(p)].sort().join(" "))).sort();
+
+  it("joins a loop and the path to it, stored as a line that ends partway along another", () => {
+    // From the car park at 0,0 to the junction at 1,0, on round the loop, and back to the junction.
+    const pathAndHalf = [at(0, 0), at(1, 0), at(2, 0), at(2, 1)];
+    const otherHalf = [at(2, 1), at(1, 1), at(1, 0)];
+    const stored = [[at(1, 0), at(2, 0), at(2, 1), at(1, 1), at(1, 0)], [at(0, 0), at(1, 0)]];
+    const walk = inOneWalk(stored, at(0, 0), LINK_M);
+    expect(walk).toHaveLength(1);
+    expect(walk?.[0]?.[0]).toEqual(at(0, 0));
+    expect(walk?.[0]?.at(-1)).toEqual(at(1, 0));
+    expect(stretches(walk ?? [])).toEqual(stretches([pathAndHalf, otherHalf]));
+  });
+  it("walks a side trip that leaves and rejoins as part of the route", () => {
+    const main = [at(0, 0), at(1, 0), at(2, 0), at(3, 0)];
+    const side = [at(1, 0), at(1, 1), at(1.05, 0)];
+    const stored = [main.toSpliced(2, 0, at(1.05, 0)), side];
+    const walk = inOneWalk(stored, at(0, 0), LINK_M) ?? [];
+    expect(walk[0]?.[0]).toEqual(at(0, 0));
+    expect(walk.at(-1)?.at(-1)).toEqual(at(3, 0));
+    expect(stretches(walk)).toEqual(stretches(stored));
+    expect(jumps(walk).every((m) => m <= LINK_M)).toBe(true);
+  });
+  it("walks out along a short dead end, then carries on from where it left the trail", () => {
+    const stored = [[at(0, 0), at(1, 0), at(2, 0)], [at(1, 0), at(1, 0.05)]];
+    expect(inOneWalk(stored, at(0, 0), LINK_M)).toEqual([[at(0, 0), at(1, 0), at(1, 0.05)], [at(1, 0), at(2, 0)]]);
+  });
+  it("starts at the end nearest the start pin", () => {
+    const stored = [[at(0, 0), at(1, 0), at(2, 0)], [at(1, 0), at(1, 0.05)]];
+    expect(inOneWalk(stored, at(1.8, 0), LINK_M)?.[0]?.[0]).toEqual(at(2, 0));
+  });
+  it("starts a loop at the far end of the path to it, even when the start pin is nearer the junction", () => {
+    const stored = [[at(1, 0), at(2, 0), at(2, 1), at(1, 1), at(1, 0)], [at(0, 0), at(1, 0)]];
+    expect(inOneWalk(stored, at(2, 0), LINK_M)?.[0]?.[0]).toEqual(at(0, 0));
+  });
+  it("starts at the start pin when the walk ends where it began", () => {
+    // Two loops that touch at 0,0: a figure of eight.
+    const stored = [[at(0, 0), at(1, 0), at(1, 1), at(0, 0)], [at(0, 0), at(-1, 0), at(-1, -1), at(0, 0)]];
+    const walk = inOneWalk(stored, at(1, 0), LINK_M);
+    expect(walk).toHaveLength(1);
+    expect(walk?.[0]?.[0]).toEqual(at(1, 0));
+    expect(walk?.[0]?.at(-1)).toEqual(at(1, 0));
+    expect(stretches(walk ?? [])).toEqual(stretches(stored));
+  });
+  it("goes round a loop in its mapped direction, whichever way its pieces are stored", () => {
+    const path = [at(0, 0), at(1, 0)];
+    const loop = [at(2, 1), at(1, 1), at(1, 0), at(2, 0), at(2, 1)];
+    const round = [at(0, 0), at(1, 0), at(2, 0), at(2, 1), at(1, 1), at(1, 0)];
+    expect(inOneWalk([path, loop], at(0, 0.1), LINK_M)).toEqual([round]);
+    expect(inOneWalk([loop, path], at(0, 0.1), LINK_M)).toEqual([round]);
+  });
+  it("gives nothing for a dead end too long to skip back from", () =>
+    expect(inOneWalk([[at(0, 0), at(1, 0), at(2, 0)], [at(1, 0), at(1, 1)]], at(0, 0), LINK_M)).toBeNull());
+  it("gives nothing for a real gap wider than the link", () =>
+    expect(inOneWalk([[at(0, 0), at(1, 0)], [at(1.2, 0), at(2, 0)]], at(0, 0), LINK_M)).toBeNull());
+  it("gives nothing for two loops that don't touch", () => {
+    const loop = (x: number) => [at(x, 0), at(x + 1, 0), at(x + 1, 1), at(x, 0)];
+    expect(inOneWalk([loop(0), loop(5)], at(0, 0), LINK_M)).toBeNull();
+  });
 });
 
 describe("gapsM", () => {
