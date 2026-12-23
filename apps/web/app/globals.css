@@ -17,7 +17,7 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 /* On phones the booking bar is fixed at the bottom; focused elements scroll clear of it. */
 @media (max-width: 899px) { html { scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom)); } }
 .app-header .brand { display: flex; align-items: center; gap: var(--space-2); color: var(--text); text-decoration: none; font: 600 var(--step-1) var(--font-display); font-variation-settings: "SOFT" 100; min-height: var(--tap); }
-.brand-mark { width: 36px; height: 36px; padding: 7px; border-radius: 50%; background: var(--wattle); color: var(--on-wattle); }
+.brand-mark { flex: none; width: 36px; height: 36px; padding: 7px; border-radius: 50%; background: var(--wattle); color: var(--on-wattle); }
 /* Under 380px the full header (wordmark, nav, theme toggle) is wider than the screen: keep the mark, hide the wordmark visually (it stays the link's name). */
 @media (width < 440px) { .app-header .brand span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 .app-header nav { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; }
@@ -30,8 +30,8 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 .app-header nav .nav-record .icon { width: 20px; height: 20px; color: var(--route); }
 .app-header nav .rec-live { display: inline-flex; align-items: center; gap: 6px; color: var(--danger); }
 .app-header nav .rec-live i { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
-/* Very narrow phones (320 px): four links and the mark need tighter padding. */
-@media (width < 380px) { .app-header nav { gap: 0; } .app-header nav a { padding: 10px 8px; } }
+/* Very narrow phones (320 px): four links, the Recording dot and the mark need tighter spacing. */
+@media (width < 380px) { .app-header { gap: var(--space-1); } .app-header nav { gap: 0; } .app-header nav a { padding: 10px 6px; } }
 /* Phones: the icon (and the dot) stand for the word, which stays as the link's name. */
 @media (width < 560px) { .app-header nav .nav-record .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 .app-main { padding: var(--space-4) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-8) calc(var(--space-4) + env(safe-area-inset-left)); max-width: 1440px; margin: 0 auto; }
