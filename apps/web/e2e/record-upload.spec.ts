@@ -328,3 +328,23 @@ test("a hike deleted in the account while this phone records it leaves nothing o
   await expect(page.locator("main").getByText(/saved/i)).toHaveCount(0);
   await expect.poll(async () => (await phoneDb(page)).points.length).toBe(0);
 });
+
+test("a hike deleted in the account while paused says so when finishing, though no more points come", async ({ page, context }) => {
+  const path = await trailStart(page, 60);
+  await startGps(context, page, path[0] as Position);
+  await signInByEmail(page, newEmail("gonepaused"));
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  const id = (await phoneDb(page)).recordings[0]?.id ?? "";
+  await expect.poll(async () => (await page.request.get(`/v1/activities/${id}`)).status(), { timeout: 15_000 }).toBe(200);
+  await walk(context, page, path, { speedMps: 3 });
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  const res = await page.request.delete(`/v1/activities/${id}`, { headers: { "Idempotency-Key": crypto.randomUUID(), Origin: new URL(page.url()).origin } });
+  expect(res.status()).toBe(200);
+  const refused = page.waitForResponse((r) => r.url().endsWith("/points") && r.status() === 410);
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await refused;
+  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("dialog")).toContainText("This hike was deleted from your account, so finishing removes it from this phone too.");
+});

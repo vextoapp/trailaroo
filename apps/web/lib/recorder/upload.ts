@@ -266,6 +266,9 @@ export function createUploader(d: {
   /** Deleted in the account (from another device, say): stop, and the phone's copy goes too. */
   async function gone(r: Recording, still?: (row: Recording | undefined) => boolean) {
     if ((await wipe(r, { gone: true }, still)) === false) return;
+    // Still being recorded: the recorder has to hear of it now, not with the next point (while paused there are none).
+    // After the removal's transaction, which the recorder's own write would otherwise wait for, and it for the recorder.
+    if (r.state !== "finished") await save(r.id, { upload: r.upload });
     await dropAll(r.id);
   }
 

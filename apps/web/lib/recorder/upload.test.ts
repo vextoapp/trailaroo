@@ -391,6 +391,23 @@ describe("uploader", () => {
       expect(s.box.enqueued.length).toBe(writes);
     });
 
+    it("tells the recorder at once, though no more points come while paused", async () => {
+      const s = setup();
+      const r = await s.rec.start(START);
+      await s.walk(r.id, CHUNK_POINTS + 5);
+      await s.rec.pause();
+      const shown: (boolean | undefined)[] = [];
+      s.rec.subscribe((snap) => shown.push(snap.recording?.upload.gone));
+      s.box.refuse = { status: 410, error: "deleted" };
+      await s.up.resume(); // back online: the points left over go up
+      await s.up.pending(r.id);
+      expect(shown.at(-1)).toBe(true);
+      expect((await s.stored(r.id)).state).toBe("paused");
+      expect(await s.db.points.count()).toBe(0);
+      await s.rec.unpause(); // still working
+      expect(await s.stored(r.id)).toMatchObject({ state: "recording", upload: { gone: true } });
+    });
+
     it("goes at the next start when the page closed between Finish and then", async () => {
       const s = await deletedMidHike();
       // The recorder's own save, with no uploader there to hear of it.
