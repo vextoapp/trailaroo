@@ -106,7 +106,7 @@ export type TrailProgress = {
   /** Null on the way back, when "done" means nothing. Both null until it's clear which way they're going. */
   doneM: number | null;
   toGoM: number | null;
-  /** To the end and then back to where they joined: what's left of the day on a one-way trail. */
+  /** To the end and then back to where they joined: what's left of the day. On a loop, back is from its finish to its start. */
   returnM: number | null;
   /** Along the trail to `trail.start` (not always the first point of its line), the shorter way round on a loop. */
   startM: number;
@@ -118,7 +118,10 @@ export function progressOf(s: Following, trail: FollowTrail): TrailProgress | nu
   if (inSeparatePieces(trail)) return null;
   const L = trail.lengthM, loop = trail.routeType === "loop";
   const fromStartM = Math.abs(s.atM - progress(trail.start, trail, null).atM);
-  const startM = loop ? Math.min(fromStartM, L - fromStartM) : fromStartM;
+  // A loop's finish can be a few hundred metres from its start: at least that far to walk, in a straight line. The two are
+  // the same place in `atM`, so the way back is never less than the straight line from where they are.
+  const closingM = loop ? distanceM(trail.lines.at(-1)?.at(-1) as Position, trail.lines[0]?.[0] as Position) : 0;
+  const startM = loop ? Math.max(Math.min(fromStartM, L - fromStartM + closingM), distanceM(s.p, trail.start)) : fromStartM;
   if (s.finished) return { towards: "end", doneM: L, toGoM: 0, returnM: 0, startM, finished: true };
   const rest = { startM, finished: false };
   if (!s.clear) return { towards: "end", doneM: null, toGoM: null, returnM: null, ...rest };
@@ -128,5 +131,5 @@ export function progressOf(s: Following, trail: FollowTrail): TrailProgress | nu
     return { towards: "start", doneM: null, toGoM, returnM: toGoM, ...rest };
   }
   const toGoM = loop ? Math.max(0, L - outM) : s.reversed ? s.atM : L - s.atM;
-  return { towards: "end", doneM: outM, toGoM, returnM: loop ? toGoM : 2 * toGoM + outM, ...rest };
+  return { towards: "end", doneM: outM, toGoM, returnM: loop ? toGoM + closingM : 2 * toGoM + outM, ...rest };
 }

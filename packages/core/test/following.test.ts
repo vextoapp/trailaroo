@@ -288,3 +288,19 @@ describe("onTrailAt", () => {
     expect(onTrailAt(undefined, at(0, 800))).toBe(false);
   });
 });
+
+describe("a loop that finishes 200 m from its start", () => {
+  const corners: [number, number][] = [[0, 0], [1000, 0], [1000, 1000], [0, 1000], [0, 200]];
+  const trail = trailOf(corners, "loop");
+  it("counts those 200 m in how far back the start is", () => {
+    const all = walk(trail, path(...corners));
+    expect(last(all).startM).toBeCloseTo(200, 0);
+    // 400 m before the finish.
+    expect(last(walk(trail, path(...corners.slice(0, 4), [0, 600]))).startM).toBeCloseTo(600, 0);
+  });
+  it("counts them in what's left of the day, but not in what's left of the trail", () => {
+    const r = last(walk(trail, path(...corners.slice(0, 4), [0, 600])));
+    expect(r.toGoM).toBeCloseTo(400, 0);
+    expect(r.returnM).toBeCloseTo(600, 0);
+  });
+});

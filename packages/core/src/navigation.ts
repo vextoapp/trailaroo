@@ -40,8 +40,8 @@ function breaks(drawn: Position[][]): { ends: [Position, Position]; m: number }[
 const drawnLines = (trail: Pick<FollowTrail, "lines">) => trail.lines.filter((l) => l.length > 1);
 /**
  * Whether the trail's map is in separate pieces: more than MAX_BREAK_M between the end of one and the start of the next.
- * Mostly a side branch leaves from partway along another piece; sometimes part of the trail isn't mapped. Either way the distance along the
- * lines isn't the distance along the trail, so there's no telling how far is left.
+ * Mostly a side branch leaves from partway along another piece; sometimes part of the trail isn't mapped. Either way the
+ * distance along the lines isn't the distance along the trail, so there's no telling how far is left.
  */
 export const inSeparatePieces = (trail: Pick<FollowTrail, "lines">): boolean => breaks(drawnLines(trail)).some((b) => b.m > MAX_BREAK_M);
 
