@@ -335,6 +335,7 @@ test("a hike deleted in the account while paused says so when finishing, though 
   await signInByEmail(page, newEmail("gonepaused"));
   await page.goto("/record");
   await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible(); // it's stored by now
   const id = (await phoneDb(page)).recordings[0]?.id ?? "";
   await expect.poll(async () => (await page.request.get(`/v1/activities/${id}`)).status(), { timeout: 15_000 }).toBe(200);
   await walk(context, page, path, { speedMps: 3 });
