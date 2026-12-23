@@ -116,14 +116,12 @@ describe("inOneWalk", () => {
 
   it("joins a loop and the path to it, stored as a line that ends partway along another", () => {
     // From the car park at 0,0 to the junction at 1,0, on round the loop, and back to the junction.
-    const pathAndHalf = [at(0, 0), at(1, 0), at(2, 0), at(2, 1)];
-    const otherHalf = [at(2, 1), at(1, 1), at(1, 0)];
     const stored = [[at(1, 0), at(2, 0), at(2, 1), at(1, 1), at(1, 0)], [at(0, 0), at(1, 0)]];
     const walk = inOneWalk(stored, at(0, 0), LINK_M);
     expect(walk).toHaveLength(1);
     expect(walk?.[0]?.[0]).toEqual(at(0, 0));
     expect(walk?.[0]?.at(-1)).toEqual(at(1, 0));
-    expect(stretches(walk ?? [])).toEqual(stretches([pathAndHalf, otherHalf]));
+    expect(stretches(walk ?? [])).toEqual(stretches(stored));
   });
   it("walks a side trip that leaves and rejoins as part of the route", () => {
     const main = [at(0, 0), at(1, 0), at(2, 0), at(3, 0)];

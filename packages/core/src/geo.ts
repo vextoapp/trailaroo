@@ -188,7 +188,10 @@ export function inOneWalk(lines: Position[][], start: Position, maxLinkM: number
       return;
     }
     pair(others, [...unpaired, a], made, m);
-    for (const b of others) if (metres(a, b) <= maxLinkM) pair(others.filter((o) => o !== b), unpaired, [...made, { a, b, line: null, piece: -1 }], m + metres(a, b));
+    for (const b of others) {
+      const linkM = metres(a, b);
+      if (linkM <= maxLinkM) pair(others.filter((o) => o !== b), unpaired, [...made, { a, b, line: null, piece: -1 }], m + linkM);
+    }
   };
   pair(odd, [], [], 0);
   if (!links) return null;
@@ -203,7 +206,11 @@ export function inOneWalk(lines: Position[][], start: Position, maxLinkM: number
   while (left.length) {
     const far = (s: Stretch) => (s.a === here ? s.b : s.a);
     const carriesOn = (s: Stretch) => s.piece === last?.piece && Math.abs(stretches.indexOf(s) - stretches.indexOf(last)) === 1;
-    const order = (s: Stretch) => (!s.line ? 3 : carriesOn(s) ? 0 : s.a === here ? 1 : 2);
+    const order = (s: Stretch) => {
+      if (!s.line) return 3;
+      if (carriesOn(s)) return 0;
+      return s.a === here ? 1 : 2;
+    };
     const next = left
       .filter((s) => (s.a === here || s.b === here) && allReached(left.filter((o) => o !== s), far(s)))
       .reduce((a, b) => (order(b) < order(a) ? b : a));
