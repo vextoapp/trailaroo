@@ -78,6 +78,9 @@ async function follow(context: BrowserContext, page: Page, m = 100) {
   await expect(progress(page)).toBeVisible();
   const end = await walk(context, page, stretch(line, 0, m), { speedMps: 3 });
   await page.clock.runFor(6000);
+  // Chrome's emulated GPS reports "unavailable" just before each new position, so "No GPS signal" shows until that fix is
+  // stored. On a slow machine storing falls behind the page clock: wait for the last one.
+  await expect(page.getByRole("heading", { name: "No GPS signal" })).toHaveCount(0);
   return { line, end };
 }
 /** Walks straight from `a` to `b`, a metre a second. */
