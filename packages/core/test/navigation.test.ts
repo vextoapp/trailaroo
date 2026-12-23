@@ -368,6 +368,11 @@ describe("repairLine", () => {
   it("never joins the ends of a trail that isn't a loop", () => {
     const horseshoe = trailOf([[at(0, 0), at(0, 1000), at(400, 1000), at(400, 0)]]);
     expect(repairLine(gap(at(0, 100), at(400, 100)), "trail", horseshoe)?.addedM).toBeCloseTo(2200, 0);
+    // Nor when they're close together: only a loop's ends are known to meet.
+    for (const apart of [90, 150]) {
+      const u = trailOf([[at(0, 0), at(0, 1000), at(apart, 1000), at(apart, 0)]]);
+      expect(repairLine(gap(at(0, 100), at(apart, 100)), "trail", u)?.addedM).toBeCloseTo(1800 + apart, 0);
+    }
   });
   it("is null across a large break between pieces, but still repairs a small one or a gap inside one piece", () => {
     const pieces = (breakM: number) => trailOf([[at(0, 0), at(0, 200)], [at(0, 200 + breakM), at(0, 400 + breakM)]]);

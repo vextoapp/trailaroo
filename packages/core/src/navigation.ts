@@ -87,7 +87,7 @@ const STEP_ACROSS_M = 10;
 const SAME_STRETCH_M = 50;
 /** Spacing of the network's points: close enough that the step across at a crossing is only a few metres. */
 const NODE_EVERY_M = 5;
-/** A trail whose two ends are this close is a loop, as in routeType(): many start and finish at different corners of a car park. */
+/** A loop's two ends can be this far apart, as in routeType(): many start and finish at different corners of a car park. */
 const LOOP_ENDS_M = 300;
 const PACE_AFTER_M = 200;
 
@@ -240,10 +240,10 @@ type Node = { p: Position; l: number; at: number; vertex: boolean; links: { to: 
 
 /**
  * The trail as a network to walk: along its lines, across to another part of it within 10 m, over the break to the next
- * piece, and from finish to start when they meet. Wide breaks are in it too, so that repairLine can tell when the
+ * piece, and from a loop's finish to its start. Wide breaks are in it too, so that repairLine can tell when the
  * shortest route needs one. `firstOf(l, i)` is the first node after the start of segment `i` of line `l`.
  */
-function network(lines: Position[][]): { nodes: Node[]; firstOf: (l: number, i: number) => number } {
+function network({ lines, routeType }: FollowTrail): { nodes: Node[]; firstOf: (l: number, i: number) => number } {
   const nodes: Node[] = [];
   const firsts: number[][] = [];
   const link = (a: number, b: number, m: number) => {
@@ -272,7 +272,8 @@ function network(lines: Position[][]): { nodes: Node[]; firstOf: (l: number, i: 
     }
   }
   const start = nodes[0], finish = nodes.at(-1);
-  if (start && finish && start !== finish) {
+  // Only on a loop: a one-way trail can end near where it starts with nothing walkable in between.
+  if (routeType === "loop" && start && finish && start !== finish) {
     const closingM = distanceM(finish.p, start.p);
     if (closingM <= LOOP_ENDS_M) link(nodes.length - 1, 0, closingM);
   }
@@ -352,7 +353,7 @@ export function repairer(trail: FollowTrail): (gap: Pick<Gap, "fromAt" | "toAt">
       return all.filter((n) => n.distM <= Math.min(distM + SAME_DISTANCE_M, REPAIR_WITHIN_M));
     });
     if (!starts.length || !finishes.length) return null;
-    built ??= network(trail.lines);
+    built ??= network(trail);
     const { nodes, firstOf } = built;
     const size = nodes.length;
     // The gap's ends join the network for this repair only: each between the two nodes beside it, and to the other
