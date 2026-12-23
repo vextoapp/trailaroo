@@ -23,6 +23,16 @@ describe("alertNote", () => {
     expect(note({}, 5, true)).toBe("record.alerts.resting");
     expect(note({}, 21)).toBe("record.alerts.weak");
   });
+  it("says it's waiting for GPS after a reload, until the first fix", () => {
+    const waiting = (r: Partial<Recording>) => alertNote({ ...base, ...r }, { accuracy: undefined, autoPaused: false });
+    expect(waiting({})).toBe("record.alerts.waiting");
+    expect(waiting({ inBreak: true })).toBe("record.alerts.waiting");
+    // Still the reason that comes first in each of these.
+    expect(waiting({ offRouteOn: false })).toBe("record.alerts.off");
+    expect(waiting({ state: "paused" })).toBe("record.offRoute.pausedBody");
+    expect(waiting({ armed: undefined })).toBe("record.alerts.notYet");
+    expect(waiting({ offRoute: { off: true, streak: 2 } })).toBeUndefined();
+  });
   it("says the alert is held at a break even while they rest there: moving on doesn't bring it back", () => {
     expect(note({ inBreak: true }, 40, true)).toBe("record.alerts.held");
   });

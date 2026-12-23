@@ -417,6 +417,18 @@ test("weak GPS on the trail is enough for the alert when they leave it", async (
   await expect(progress(page)).toHaveText("Progress shows once you're on the trail."); // GPS is fine now: they've left it
 });
 
+test("after a reload it says alerts aren't working until GPS answers", async ({ page, context }) => {
+  const { line, end } = await follow(context, page);
+  const waiting = "Waiting for GPS, so wrong-turn alerts aren't working yet.";
+  await expect(progress(page).getByText(waiting)).toHaveCount(0);
+  await context.setGeolocation(null);
+  await page.reload();
+  await expect(progress(page).getByText(waiting)).toBeVisible();
+  await walk(context, page, [end, ...stretch(line, 100, 130)], { speedMps: 3 });
+  await expect(progress(page)).toBeVisible();
+  await expect(progress(page).getByText(waiting)).toHaveCount(0);
+});
+
 test("a trail whose map is in separate pieces never says how far is left, and the rest still works", async ({ page, context }) => {
   // Its first two pieces are 126 m apart, with no other piece near either end: a real gap.
   const slug = "murramarang-south-coast-walk-2702047";
@@ -432,7 +444,7 @@ test("a trail whose map is in separate pieces never says how far is left, and th
   expect(await trailStart(page)).toMatch(/in a straight line/);
   // Over the break nobody can tell a wrong turn from the right way, so the alert is held, and both screens say so.
   const b = first.at(-1) as Position;
-  const held = "This part of the trail isn't mapped, so wrong-turn alerts are paused until you're back on the mapped trail.";
+  const held = "The trail map may have a break near here, so wrong-turn alerts are paused. They start again once you're back on the trail or further from the break.";
   // North-west of the end, clear of both pieces.
   const past = (m: number): Position => [b[0] - (m * Math.SQRT1_2) / lonM(b[1]), b[1] + (m * Math.SQRT1_2) / M_PER_DEG];
   await walk(context, page, [b, past(100)], { speedMps: 3 });
