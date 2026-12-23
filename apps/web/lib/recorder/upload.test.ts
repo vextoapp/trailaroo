@@ -788,15 +788,36 @@ describe("uploader", () => {
     expect(await db.recordings.get(r.id)).toBeUndefined();
   });
 
+  it.each(["here", "elsewhere"])("keeps nothing of a hike deleted %s about where they went or what they wrote", async (where) => {
+    const { db, rec, walk, up, stored } = setup();
+    const at: [number, number] = [149.1234, -35.4321];
+    const trail = { slug: "secret-spot", name: "Secret spot", lines: [[at, [149.2, -35.4] as [number, number]]], lengthM: 900, routeType: "one-way" as const, start: at };
+    const r = await rec.start({ ...START, trail });
+    await walk(r.id, 10);
+    await rec.finish();
+    await up.pending(r.id);
+    await rec.update(r.id, { name: "My name", note: "My note", gaps: [{ from: 1, to: 2, fromAt: at, toAt: at }] });
+    await db.recordings.update(r.id, { armFrom: at, lastOn: at, following: { p: at, atM: 0, netM: 0, peakM: 0, reversed: false, clear: false, finished: false } as unknown as NonNullable<typeof r.following> });
+    // Hold the DELETE back, so the row is still there to look at.
+    const step = vi.spyOn(db.recordings, "delete").mockResolvedValue(undefined);
+    if (where === "here") await up.removed(r.id);
+    else await up.missing(r.id, "account-a");
+    const row = await stored(r.id);
+    step.mockRestore();
+    expect(row).toMatchObject({ owner: "account-a", upload: { gone: true } });
+    expect(row.upload.deleted).toBe(where === "here" ? true : undefined);
+    expect(JSON.stringify(row)).not.toMatch(/ecret|My n|149|35\.4/);
+  });
+
   it("writes the tombstone with the points' removal: if it can't be written, the hike is left whole", async () => {
     const { db, rec, walk, up, stored } = setup();
     const r = await rec.start(START);
     await walk(r.id, 10);
     await rec.finish();
     await up.pending(r.id);
-    const update = vi.spyOn(db.recordings, "update").mockRejectedValueOnce(new Error("page closed"));
+    const put = vi.spyOn(db.recordings, "put").mockRejectedValueOnce(new Error("page closed"));
     await expect(up.removed(r.id)).rejects.toThrow();
-    update.mockRestore();
+    put.mockRestore();
     expect(await db.points.where("recordingId").equals(r.id).count()).toBe(10);
     expect((await stored(r.id)).upload.deleted).toBeUndefined();
   });

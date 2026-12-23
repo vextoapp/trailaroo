@@ -238,8 +238,8 @@ export function createUploader(d: {
     waiting.delete(id);
   };
   /**
-   * Removes a recording's points and marks, and in the same transaction marks the row (`change`) or deletes it
-   * (undefined): a page closed part way leaves the whole hike, or the row that says what's still to do (a tombstone
+   * Removes a recording's points and marks, and in the same transaction turns the row into a tombstone marked with
+   * `change`, with nothing on it about where they went or what they wrote, or deletes it (undefined): a page closed part way leaves the whole hike, or the row that says what's still to do (a tombstone
    * still sends the account's DELETE), never a normal-looking hike with no points.
    */
   const wipe = (r: Recording, change?: Partial<Recording["upload"]>, still: (row: Recording | undefined) => boolean = () => true) =>
@@ -250,7 +250,9 @@ export function createUploader(d: {
       await db.waypoints.where("recordingId").equals(r.id).delete();
       if (!change) return db.recordings.delete(r.id);
       r.upload = { ...r.upload, ...change };
-      await db.recordings.update(r.id, { upload: r.upload });
+      // One still recording keeps its row: the recorder is writing to it, and a reload has to find it.
+      if (r.state === "finished") await db.recordings.put({ ...tombstone(r), upload: r.upload });
+      else await db.recordings.update(r.id, { upload: r.upload });
     });
 
   /** Deleted in the account (from another device, say): stop, and the phone's copy goes too. */
@@ -357,7 +359,7 @@ export function createUploader(d: {
         } else {
           const owner = await account();
           if (!owner || !activity) throw new Error("can't tell whose hike this is");
-          await db.recordings.put(tombstone(id, owner, activity));
+          await db.recordings.put(tombstone({ id, owner, ...activity }));
         }
         await step(id);
       }),
@@ -389,9 +391,9 @@ export function createUploader(d: {
 }
 export type Uploader = ReturnType<typeof createUploader>;
 
-/** The row kept for a hike deleted here that's only in the account, until its DELETE has gone. */
-const tombstone = (id: string, owner: string, a: { activity: Recording["activity"]; startedAt: number }): Recording => ({
-  id, owner, activity: a.activity, state: "finished", startedAt: a.startedAt, endedAt: a.startedAt, pauses: [], autoPauses: [], gaps: [], nextSeq: 0,
+/** What's kept of a deleted hike until its DELETE has gone: whose it is, and nothing about where they went. */
+const tombstone = ({ id, owner, ownerPending, activity, startedAt }: Pick<Recording, "id" | "owner" | "ownerPending" | "activity" | "startedAt">): Recording => ({
+  id, owner, ownerPending, activity, state: "finished", startedAt, endedAt: startedAt, pauses: [], autoPauses: [], gaps: [], nextSeq: 0,
   batterySaver: false, autoPauseOn: false, offRouteOn: false, upload: { created: true, sentSeq: 0, finishQueued: true, saved: true, gone: true, deleted: true },
 });
 
