@@ -23,6 +23,8 @@ function fakeOutbox() {
   let t = 0;
   const box = {
     online: true,
+    /** What the "API" answers a write it takes. */
+    answer: (_: OutboxEntry): unknown => null,
     refuse: undefined as { status: number; error: string } | undefined,
     /** Refusals for the next sends, one each. */
     refusals: [] as { status: number; error: string }[],
@@ -73,7 +75,7 @@ function fakeOutbox() {
           list = list.filter((x) => x !== e);
           box.sent.push(e);
           if (e.path === "/v1/activities") box.created.add((e.body as { id: string }).id);
-          emit({ type: "sent", key: e.key, status: 200, body: null });
+          emit({ type: "sent", key: e.key, status: 200, body: box.answer(e) });
         }
         await Promise.resolve();
       }
@@ -354,6 +356,109 @@ describe("uploader", () => {
     expect((await stored(r.id)).upload.gone).toBe(true);
     expect(await db.points.where("recordingId").equals(r.id).count()).toBe(0);
     expect(await db.waypoints.where("recordingId").equals(r.id).count()).toBe(0);
+  });
+
+  describe("a hike deleted in the account while this phone records it", () => {
+    /** Recording, with some points sent, then a chunk that the account answers with "deleted". */
+    const deletedMidHike = async () => {
+      const s = setup();
+      const r = await s.rec.start(START);
+      await s.walk(r.id, CHUNK_POINTS);
+      await s.rec.addWaypoint("Lookout");
+      s.box.refuse = { status: 410, error: "deleted" };
+      await s.walk(r.id, CHUNK_POINTS);
+      expect((await s.stored(r.id)).upload.gone).toBe(true);
+      // Recording carries on, and what's recorded is kept until Finish.
+      await s.walk(r.id, 5);
+      await s.rec.addWaypoint("Creek");
+      expect((await s.stored(r.id)).state).toBe("recording");
+      expect((await s.rec.points(r.id)).length).toBeGreaterThanOrEqual(5);
+      return { ...s, id: r.id };
+    };
+    const left = async (s: Awaited<ReturnType<typeof deletedMidHike>>) => ({ points: await s.db.points.count(), marks: await s.db.waypoints.count(), row: await s.stored(s.id) });
+    const nothing = { points: 0, marks: 0, row: expect.objectContaining({ state: "finished", gaps: [], pauses: [], nextSeq: 0, upload: expect.objectContaining({ gone: true }) }) };
+
+    it("goes from the phone when it finishes, leaving only the tombstone", async () => {
+      const s = await deletedMidHike();
+      const writes = s.box.enqueued.length;
+      await s.rec.update(s.id, { name: "Secret spot", note: "by the creek" });
+      await s.rec.finish();
+      await s.up.pending(s.id);
+      const after = await left(s);
+      expect(after).toEqual(nothing);
+      expect(after.row).not.toHaveProperty("name");
+      expect(after.row).not.toHaveProperty("note");
+      expect(s.box.enqueued.length).toBe(writes);
+    });
+
+    it("goes at the next start when the page closed between Finish and then", async () => {
+      const s = await deletedMidHike();
+      // The recorder's own save, with no uploader there to hear of it.
+      await s.db.recordings.update(s.id, { state: "finished", endedAt: s.clock.now });
+      const later = createUploader({ db: s.db, outbox: s.box, account: async () => undefined });
+      await later.resume();
+      expect(await left(s)).toEqual(nothing);
+    });
+
+    it("goes in one step: if the tombstone can't be written, the points stay for the next try", async () => {
+      const s = await deletedMidHike();
+      await s.db.recordings.update(s.id, { state: "finished", endedAt: s.clock.now });
+      const before = await s.db.points.count();
+      const put = vi.spyOn(s.db.recordings, "put").mockRejectedValueOnce(new Error("disk"));
+      await expect(s.up.resume()).rejects.toThrow("disk");
+      put.mockRestore();
+      expect(await s.db.points.count()).toBe(before);
+      await s.up.resume();
+      expect(await left(s)).toEqual(nothing);
+    });
+  });
+
+  describe("the account's answer to a finish", () => {
+    const G = { to: 2, fromAt: [149, -35] as [number, number], toAt: [149.01, -35] as [number, number] };
+    const answer = (e: OutboxEntry, gaps: unknown) =>
+      e.method === "PATCH" ? { id: e.path.split("/")[3], gaps, durationS: 1, movingS: 1, distanceM: 1, estimatedM: 1, gainM: null, lossM: null, climbSource: null } : null;
+    const finished = async (answers: (e: OutboxEntry) => unknown, during?: (s: ReturnType<typeof setup>, id: string) => void) => {
+      const s = setup();
+      const r = await s.rec.start(START);
+      await s.walk(r.id, 5);
+      await s.rec.update(r.id, { gaps: [{ ...G, from: 1, repair: "trail", addedM: 80 }, { ...G, from: 5, repair: "straight", addedM: 60 }] });
+      s.box.answer = (e) => {
+        if (e.method === "PATCH") during?.(s, r.id);
+        return answers(e);
+      };
+      await s.rec.finish();
+      await s.up.pending(r.id);
+      return { ...s, id: r.id };
+    };
+
+    it("gives the phone's gaps the lengths the account worked out", async () => {
+      const s = await finished((e) => answer(e, [{ ...G, from: 1, repair: "trail" }, { ...G, from: 5, repair: "straight", addedM: 61 }]));
+      const r = await s.stored(s.id);
+      expect(r.upload.saved).toBe(true);
+      expect(r.gaps).toEqual([{ ...G, from: 1, repair: "trail" }, { ...G, from: 5, repair: "straight", addedM: 61 }]);
+    });
+
+    it("never writes over a newer choice", async () => {
+      let once = true;
+      const s = await finished((e) => answer(e, [{ ...G, from: 1, repair: "trail", addedM: 99 }, { ...G, from: 5, repair: "straight", addedM: 61 }]), (t, id) => {
+        if (!once) return;
+        once = false;
+        void t.rec.repairGap(id, 1, { repair: "none" }).then((r) => t.up.edited(r));
+      });
+      await s.rec.points(s.id);
+      await s.up.pending(s.id);
+      const r = await s.stored(s.id);
+      expect(r.gaps[0]).toEqual({ ...G, from: 1, repair: "none" });
+      expect(s.box.sent.at(-1)?.body).toMatchObject({ gaps: [{ repair: "none" }, { repair: "straight" }] });
+      expect(r.upload.saved).toBe(true);
+    });
+
+    it("is ignored in any other shape: the hike is saved and keeps the phone's lengths", async () => {
+      const s = await finished((e) => answer(e, [{ from: 1 }]));
+      const r = await s.stored(s.id);
+      expect(r.upload.saved).toBe(true);
+      expect(r.gaps.map((g) => g.addedM)).toEqual([80, 60]);
+    });
   });
 
   it("takes a saved hike missing from the account's complete list as deleted elsewhere", async () => {
