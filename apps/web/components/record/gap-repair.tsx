@@ -4,13 +4,15 @@ import { distanceM, formatDistance } from "@trailaroo/core/client";
 import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { GAP_MS, type Gap, type GapRepair } from "@trailaroo/core/recording";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { v7 as uuidv7 } from "uuid";
 import { Icon } from "@/components/icon";
 import { signedInAccount } from "@/lib/account";
 import { outbox } from "@/lib/outbox";
 import type { Recording } from "@/lib/recorder/db";
 import { loadFollowTrail } from "@/lib/recorder/follow-trail";
 import { durationText, timeText } from "@/lib/recorder/format";
+import { type HikeAnswer, hikeAnswer, type QueuedChoice, withChoices } from "@/lib/recorder/gap-answers";
 import { recorder, uploader } from "@/lib/recorder/recorder";
 import { repairAlong } from "@/lib/recorder/track-lines";
 
@@ -61,16 +63,15 @@ export function GapNotice({ gap, trail, onChoose }: { gap: Gap; trail?: FollowTr
 
 /**
  * A finished hike's gaps and how to change them. On the phone the recording is changed and sent again; a hike only in
- * the account is changed through the outbox, and shown changed straight away (the server works out the distance itself).
+ * the account is changed through the outbox, one choice at a time, and shown changed straight away. Once the account
+ * answers, its gaps and stats (`answer`) are shown, with any choice still waiting over them.
  */
-export function useGapRepair(source: { kind: "local"; recording: Recording } | { kind: "server"; activity: ApiActivityDetail }) {
+export function useGapRepair(source: { kind: "local"; recording: Recording } | { kind: "server"; activity: ApiActivityDetail; queued: QueuedChoice[] }) {
   const stored = source.kind === "local" ? source.recording.gaps : source.activity.gaps;
   const id = source.kind === "local" ? source.recording.id : source.activity.id;
-  const [changed, setChanged] = useState<Gap[]>();
+  const [chosen, setChosen] = useState(source.kind === "server" ? source.queued : []);
+  const [answer, setAnswer] = useState<HikeAnswer>();
   const [failed, setFailed] = useState(false);
-  const gaps = source.kind === "server" && changed ? changed : stored;
-  // The list with every choice so far, so two quick ones don't each start from the same old list and lose the first.
-  const latest = useRef<Gap[]>(undefined);
   // The phone's copy carries the trail it followed; the account's names it.
   const [loaded, setLoaded] = useState<FollowTrail>();
   const slug = source.kind === "server" && stored.length > 0 ? source.activity.trail?.slug : undefined;
@@ -82,6 +83,27 @@ export function useGapRepair(source: { kind: "local"; recording: Recording } | {
       live = false;
     };
   }, [slug]);
+  const server = source.kind === "server";
+  useEffect(() => {
+    if (!server) return;
+    return outbox().subscribe((e) => {
+      if (e.type === "sent") {
+        const a = hikeAnswer(e.body, id);
+        if (!a) return;
+        setAnswer(a);
+        // Writes go in order, so the answer covers this choice and those before it.
+        setChosen((list) => list.slice(list.findLastIndex((c) => c.key === e.key) + 1));
+      } else if (e.type === "failed" || e.type === "expired") {
+        setChosen((list) => {
+          const left = list.filter((c) => c.key !== e.key);
+          if (left.length < list.length) setFailed(true);
+          return left;
+        });
+      }
+    });
+  }, [server, id]);
+  const along = useMemo(() => loaded && repairAlong(loaded), [loaded]);
+  const gaps = useMemo(() => withChoices(answer?.gaps ?? stored, chosen, (g, r) => (r === "trail" ? along?.(g)?.addedM : r === "straight" ? distanceM(g.fromAt, g.toAt) : undefined)), [answer, stored, chosen, along]);
 
   const choose = async (from: number, choice: RepairChoice) => {
     setFailed(false);
@@ -92,23 +114,20 @@ export function useGapRepair(source: { kind: "local"; recording: Recording } | {
       }
       const owner = await signedInAccount();
       if (!owner) throw new Error("can't tell whose hike this is");
-      const before = latest.current ?? stored;
-      const next = before.map((g): Gap => (g.from === from ? { from: g.from, to: g.to, fromAt: g.fromAt, toAt: g.toAt, ...choice } : g));
-      latest.current = next;
+      const key = uuidv7();
+      setChosen((list) => [...list, { key, from, repair: choice.repair }]);
       try {
-        await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: { gaps: next }, owner });
+        await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: { gapRepairs: [{ from, repair: choice.repair }] }, key, owner });
       } catch (e) {
-        // Not saved, so a later choice for another gap mustn't send this one along.
-        latest.current = latest.current.map((g) => (g.from === from ? (before.find((b) => b.from === from) ?? g) : g));
+        setChosen((list) => list.filter((c) => c.key !== key));
         throw e;
       }
-      setChanged(next);
     } catch (e) {
       console.error(e);
       setFailed(true);
     }
   };
-  return { gaps, trail: source.kind === "local" ? source.recording.trail : loaded, choose, failed };
+  return { gaps, trail: source.kind === "local" ? source.recording.trail : loaded, choose, failed, answer };
 }
 
 /** The same choice on the hike summary, as chips under each gap (docs/mockups/summary.html). It can be changed at any time. */

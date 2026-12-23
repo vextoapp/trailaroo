@@ -15,6 +15,7 @@ import { signedInAccount } from "@/lib/account";
 import { outbox } from "@/lib/outbox";
 import type { Recording } from "@/lib/recorder/db";
 import { dayText, durationText, paceText, speedText, timeText } from "@/lib/recorder/format";
+import type { QueuedChoice } from "@/lib/recorder/gap-answers";
 import { localHike, serverHike } from "@/lib/recorder/hike";
 import { recorder, recorderDb, uploader } from "@/lib/recorder/recorder";
 import { trackLines } from "@/lib/recorder/track-lines";
@@ -27,7 +28,7 @@ const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
 
 const FAMILIES: RecordFamily[] = ["foot", "technical", "bike", "vehicle", "snow", "water"];
 
-type Source = { kind: "local"; recording: Recording; points: Point[] } | { kind: "server"; activity: ApiActivityDetail };
+type Source = { kind: "local"; recording: Recording; points: Point[] } | { kind: "server"; activity: ApiActivityDetail; /** Gap choices still on their way to the account. */ queued: QueuedChoice[] };
 type UploadState = { saved: boolean; pending: number; signedIn: boolean; /** The API refused it as invalid: it stays on this phone. */ refused?: boolean };
 const list = new Intl.ListFormat(DEFAULT_LOCALE, { type: "unit", style: "short" });
 
@@ -88,9 +89,12 @@ function SaveStatus({ s }: { s: UploadState }) {
  */
 export function Summary({ source, uploadState, onRecordAnother }: { source: Source; uploadState: UploadState; /** On the record screen after Finish. */ onRecordAnother?: () => void }) {
   const router = useRouter();
-  const hike = useMemo(() => (source.kind === "local" ? localHike(source.recording, source.points) : serverHike(source.activity)), [source]);
-  const { id } = hike;
+  const loaded = useMemo(() => (source.kind === "local" ? localHike(source.recording, source.points) : serverHike(source.activity)), [source]);
+  const { id } = loaded;
   const repair = useGapRepair(source);
+  const { answer } = repair;
+  // The same points as loaded, so the map stays where the hiker left it.
+  const hike = useMemo(() => (source.kind === "server" && answer ? { ...serverHike({ ...source.activity, ...answer }), points: loaded.points } : loaded), [source, answer, loaded]);
   const stats = { ...hike.stats, estimatedM: estimatedM(repair.gaps) };
   const breaks = useMemo(() => [...hike.pauses, ...hike.gaps], [hike]);
   const lines = useMemo(() => trackLines(hike.points, breaks), [hike, breaks]);

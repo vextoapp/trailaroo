@@ -4,11 +4,13 @@ import { rt } from "@trailaroo/core/record-i18n";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { HikeMessage, LocalSummary, Summary } from "@/components/record/summary";
+import { outbox } from "@/lib/outbox";
+import { type QueuedChoice, queuedChoices } from "@/lib/recorder/gap-answers";
 import { inLogbook, logbookAccount } from "@/lib/recorder/hike";
 import { recorderDb } from "@/lib/recorder/recorder";
 import { isSignedIn, onSessionChange } from "@/lib/signed-in";
 
-type State = { kind: "loading" } | { kind: "local" } | { kind: "server"; activity: ApiActivityDetail } | { kind: "missing" } | { kind: "offline" } | { kind: "failed" };
+type State = { kind: "loading" } | { kind: "local" } | { kind: "server"; activity: ApiActivityDetail; queued: QueuedChoice[] } | { kind: "missing" } | { kind: "offline" } | { kind: "failed" };
 
 /** One hike from the logbook (/activities?id=…): this phone's copy when it has one (so it opens offline), else the account's. */
 export function ActivityView() {
@@ -26,6 +28,8 @@ export function ActivityView() {
       const [r, me] = await Promise.all([recorderDb().recordings.get(id).catch(() => undefined), logbookAccount().catch(() => undefined)]);
       if (r && inLogbook(r, me)) return live && setState({ kind: "local" });
       if (r?.upload.deleted) return live && setState({ kind: "missing" }); // deleted here; the account may not know yet
+      // Read before asking: one that goes up meanwhile may be missing from the answer, and still shows.
+      const queued = queuedChoices(await outbox().entries().catch(() => []), id, me);
       let res: Response;
       try {
         res = await fetch(`/v1/activities/${encodeURIComponent(id)}`, { cache: "no-store" });
@@ -35,7 +39,7 @@ export function ActivityView() {
       // Only "not yours or not there" (or signed out) means it's missing; a server error is worth trying again.
       if (res.status === 404 || (res.status === 401 && !isSignedIn())) return live && setState({ kind: "missing" });
       const parsed = apiActivityDetailSchema.safeParse(res.ok ? await res.json().catch(() => undefined) : undefined);
-      if (live) setState(parsed.success ? { kind: "server", activity: parsed.data } : { kind: "failed" });
+      if (live) setState(parsed.success ? { kind: "server", activity: parsed.data, queued } : { kind: "failed" });
     })();
     return () => {
       live = false;

@@ -181,7 +181,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
 export type Outbox = ReturnType<typeof createOutbox>;
 
 /**
- * An edit of a hike that's only in the account (its name, type or note, never an end time: summary.tsx). There's no
+ * An edit of a hike that's only in the account (its name, type or note, or how a gap is filled; never an end time: summary.tsx, gap-repair.tsx). There's no
  * copy on the phone to queue it again, so it stays, waiting for its owner (`owner`) to be signed in again.
  */
 const isAccountHikeEdit = (e: OutboxEntry) => e.method === "PATCH" && !(typeof e.body === "object" && e.body !== null && "endedAt" in e.body);
