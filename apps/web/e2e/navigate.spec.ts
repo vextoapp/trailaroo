@@ -267,8 +267,11 @@ test("route back gives a distance and a bearing to the trail", async ({ page, co
   const start = page.locator(".back").getByRole("button", { name: /Back to start/ });
   await expect(start).toContainText(/\d+ m in a straight line, bearing \d+°/);
   // With the phone's compass, it also says which side: the phone here points 90° clockwise of the way back.
-  await page.evaluate((alpha) => window.dispatchEvent(new DeviceOrientationEvent("deviceorientationabsolute", { alpha, beta: 0, gamma: 0, absolute: true })), (360 - ((want + 90 + 360) % 360)) % 360);
-  await expect(row).toContainText("to your left");
+  // Like a phone, keep sending readings: the app only listens once the browser has answered the request made by the tap.
+  await expect(async () => {
+    await page.evaluate((alpha) => window.dispatchEvent(new DeviceOrientationEvent("deviceorientationabsolute", { alpha, beta: 0, gamma: 0, absolute: true })), (360 - ((want + 90 + 360) % 360)) % 360);
+    await expect(row).toContainText("to your left", { timeout: 250 });
+  }).toPass({ timeout: 10_000 });
   await expect(page.getByText(/^The trail is to your left, bearing/)).toBeVisible();
 });
 
