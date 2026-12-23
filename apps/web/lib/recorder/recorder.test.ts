@@ -1,10 +1,12 @@
-import { type FollowTrail, repairLine } from "@trailaroo/core/navigation";
+import { distanceM, type Position } from "@trailaroo/core/client";
+import { type FollowTrail, followTrailOf, partlyMapped, repairLine } from "@trailaroo/core/navigation";
 import { type Fix, trackStats } from "@trailaroo/core/recording";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
+import trailFile from "../../../../packages/core/data/trails.json";
 import { LocationError, type LocationSource } from "../location";
 import { openRecorderDb, type RecorderDb } from "./db";
-import { createRecorder, type LiveSnapshot, type RecorderEvent } from "./recorder";
+import { createRecorder, type LiveSnapshot, onTrail, type RecorderEvent } from "./recorder";
 
 // The real trackStats, counted, so a test can see when the recorder recomputes them.
 vi.mock("@trailaroo/core/recording", async (actual) => {
@@ -699,8 +701,8 @@ describe("following a trail", () => {
     await f.walk(25, 220);
     expect(f.now()).toMatchObject({ armed: true });
     expect(f.now()?.following).toBeUndefined();
-    // Weak fixes away from the trail still raise nothing.
-    await f.goAt(25, 40, 60);
+    // Weak fixes that could still be on the trail raise nothing.
+    await f.goAt(25, 40, 50);
     expect(f.alerts()).toBe(0);
     await f.goAt(8, 80, 110, 140, 170, 200);
     expect(f.alerts()).toBe(1);
@@ -754,6 +756,166 @@ describe("following a trail", () => {
     expect(f.now()?.onPurpose).toBe(false);
     await f.go(30, 30);
     expect(f.alerts()).toBe(2);
+  });
+
+  it("alerts with weak GPS once they're further off than its accuracy can explain", async () => {
+    const f = await following();
+    await f.go(0, 0);
+    await f.goAt(30, 20, 40, 55);
+    expect(f.alerts()).toBe(0);
+    await f.goAt(30, 70, 90, 120);
+    expect(f.alerts()).toBe(1);
+  });
+
+  it("isn't thrown by one bad fix after a hidden page: one gap that can be filled, and the next good fix is kept", async () => {
+    const f = await following();
+    await f.go(0, 0, 0);
+    f.r.pageHidden();
+    f.clock.now += 600_000;
+    f.r.pageVisible();
+    f.gps.emit(fix(f.clock.now, 500, { ...offBy(800), accuracy: 1500 }));
+    await f.r.points(f.rec.id);
+    const before = f.now()?.nextSeq ?? 0;
+    f.clock.now += 1000;
+    f.gps.emit(fix(f.clock.now, 500));
+    expect(await f.r.points(f.rec.id)).toHaveLength(before + 1);
+    f.clock.now += 1000;
+    f.gps.emit(fix(f.clock.now, 501));
+    await f.r.points(f.rec.id);
+    const gaps = f.now()?.gaps ?? [];
+    expect(gaps).toHaveLength(1);
+    expect(repairLine(gaps[0] as NonNullable<(typeof gaps)[0]>, "trail", trail)?.addedM).toBeGreaterThan(400);
+  });
+
+  it("raises nothing while auto-paused, and still alerts when they walk off afterwards", async () => {
+    const f = await following({ autoPauseOn: true });
+    const rest = async (...off: number[]) => {
+      for (const m of off) {
+        f.clock.now += 10_000;
+        f.gps.emit(fix(f.clock.now, 3, { ...offBy(m), speed: 0 }));
+      }
+      await f.r.points(f.rec.id);
+    };
+    const move = async (...off: number[]) => {
+      for (const m of off) {
+        f.clock.now += 10_000;
+        f.gps.emit(fix(f.clock.now, 4, { ...offBy(m), speed: 1 }));
+      }
+      await f.r.points(f.rec.id);
+    };
+    await move(0, 10, 20);
+    await rest(20, 20, 20, 20);
+    expect(f.last().autoPaused).toBe(true);
+    await rest(30, 32, 10, 31, 33, 8, 40, 40);
+    expect(f.alerts()).toBe(0);
+    await move(30, 50, 70);
+    expect(f.alerts()).toBe(1);
+    // Resting off the trail: drift back near it isn't coming back, so it isn't leaving again either.
+    await rest(30, 30, 30, 30, 14, 30, 30, 12, 30, 30);
+    await move(35, 40);
+    expect(f.now()?.offRoute?.off).toBe(true);
+    expect(f.alerts()).toBe(1);
+  });
+
+  describe("across a break in the mapped trail", () => {
+    const real = (slug: string) => followTrailOf(trailFile.trails.find((t) => t.slug === slug) as unknown as FollowTrail);
+    /** Every `m` metres from `a` to `b`. */
+    const between = (a: Position, b: Position, m = 7): Position[] => {
+      const n = Math.max(1, Math.round(distanceM(a, b) / m));
+      return Array.from({ length: n + 1 }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    };
+    const along = (line: Position[]) => line.slice(1).flatMap((b, i) => between(line[i] as Position, b));
+    /** `m` metres north of `p`. */
+    const north = (p: Position, m: number): Position => [p[0], p[1] + m / 111_195];
+    async function on(t: FollowTrail) {
+      const alert = vi.fn();
+      let s = setup(undefined, { alert });
+      const { id } = await s.r.start({ ...START, trail: t });
+      const go = async (path: Position[], accuracy = 5) => {
+        for (const [lon, lat] of path) {
+          s.clock.now += 5000;
+          s.gps.emit(fix(s.clock.now, 0, { lon, lat, accuracy }));
+        }
+        await s.r.points(id);
+      };
+      const reload = async () => {
+        const { now } = s.clock;
+        s = setup(s.db, { alert });
+        s.clock.now = now + 5000;
+        await s.r.resume();
+      };
+      return { go, reload, now: () => s.last().recording, alerts: () => alert.mock.calls.length };
+    }
+    // jerra-k9 has one break, straight across from the end of its first piece to the start of the next.
+    const jerra = real("jerra-k9-3332563");
+    const i = jerra.lines.findIndex((l, k) => k > 0 && distanceM(jerra.lines[k - 1]?.at(-1) as Position, l[0] as Position) > 50);
+    const before = jerra.lines[i - 1] as Position[], after = jerra.lines[i] as Position[];
+    const end = before.at(-1) as Position, next = after[0] as Position;
+    const breakM = distanceM(end, next);
+
+    it.each([5, 30])("walking the right way over it raises nothing, and says alerts are held (GPS accurate to %i m)", async (accuracy) => {
+      const f = await on(jerra);
+      await f.go(along(before).slice(-60), accuracy);
+      expect(f.now()).toMatchObject({ armed: true, inBreak: false });
+      const over = between(end, next);
+      let held = 0;
+      for (const p of over) {
+        await f.go([p], accuracy);
+        if (f.now()?.inBreak) held++;
+      }
+      if (accuracy === 5) expect(held).toBeGreaterThan(0);
+      await f.go(along(after).slice(0, 30), accuracy);
+      expect(f.now()?.inBreak).toBe(false);
+      expect(f.alerts()).toBe(0);
+    });
+
+    it("walking away from it past the limit raises one alert, also after a reload", async () => {
+      const f = await on(jerra);
+      await f.go(along(before).slice(-60));
+      // The way that leads furthest from the mapped trail.
+      const away = (m: number): Position => north(end, m);
+      await f.go(between(end, away(breakM + 60)));
+      expect(f.now()).toMatchObject({ inBreak: true, offRoute: { off: false } });
+      expect(f.alerts()).toBe(0);
+      await f.reload();
+      expect(f.now()?.inBreak).toBe(true);
+      await f.go(between(away(breakM + 60), away(breakM + 90)));
+      expect(f.alerts()).toBe(0);
+      await f.go(between(away(breakM + 90), away(breakM + 250)));
+      expect(f.now()).toMatchObject({ inBreak: false, offRoute: { off: true } });
+      expect(f.alerts()).toBe(1);
+      // Back within the limit it stays off, so it can't go off again there.
+      await f.go(between(away(breakM + 250), away(breakM + 60)));
+      expect(f.now()?.offRoute?.off).toBe(true);
+      expect(f.alerts()).toBe(1);
+    });
+
+    it("leaving the same trail in the middle of a piece alerts as usual", async () => {
+      const f = await on(jerra);
+      const mid = before.slice(0, Math.floor(before.length / 2));
+      await f.go(along(mid).slice(-30));
+      const p = mid.at(-1) as Position;
+      await f.go([20, 30, 40, 50, 60, 70, 80].map((m) => north(p, m)));
+      expect(f.now()?.inBreak).toBe(false);
+      expect(f.alerts()).toBe(1);
+    });
+
+    // Where a break is over 100 m, the straight line over it can pass other parts of the trail, which looks the same as leaving those.
+    it("walking any trail in the region with breaks of up to 100 m, straight over them, raises nothing", () => {
+      const wrong: string[] = [];
+      for (const raw of trailFile.trails) {
+        const t = followTrailOf(raw as unknown as FollowTrail);
+        const lines = t.lines.filter((l) => l.length > 1);
+        if (lines.length < 2 || partlyMapped(t)) continue;
+        let r = { trail: t } as Parameters<typeof onTrail>[0];
+        for (const [k, p] of along(lines.flat()).entries()) {
+          const was = r.offRoute?.off;
+          r = { ...r, ...onTrail(r, { t: k, lon: p[0], lat: p[1], ele: null, accuracy: 5, speed: 1, heading: null }, true, false) };
+          if (r.offRoute?.off && !was) wrong.push(t.slug);
+        }
+      }
+      expect(wrong).toEqual([]);
+    }, 60_000);
   });
 
   it("raises no alert when they're turned off, but still knows it's off the trail", async () => {

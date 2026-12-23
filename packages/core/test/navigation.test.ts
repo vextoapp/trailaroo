@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { distanceM, lineLengthM, multiLineLengthM, nearestOnLines, type Position } from "../src/geo";
-import { bearingDeg, type FollowTrail, followTrailOf, nearestOnTrail, OFF_ROUTE, type OffRoute, offRoute, progress, repairer, repairLine, sunset, timeToGoS, toDms } from "../src/navigation";
+import { bearingDeg, type FollowTrail, followTrailOf, inBreak, nearestOnTrail, OFF_ROUTE, type OffRoute, offRoute, progress, repairer, repairLine, sunset, timeToGoS, toDms } from "../src/navigation";
 import type { Gap } from "../src/recording";
 
 /** A position `east` and `north` metres from a point near Canberra, on the same sphere as geo.ts. */
@@ -192,11 +192,18 @@ describe("offRoute", () => {
       expect(s.off).toBe(false);
     }
   });
-  it("ignores fixes with poor accuracy", () => {
-    expect(offRoute(offRoute(start, 60, 30), 60, 30)).toEqual(start);
+  it("ignores fixes with poor accuracy that could still be on the trail", () => {
+    expect(offRoute(offRoute(start, 50, 30), 50, 30)).toEqual(start);
     // One neither counts towards the streak nor breaks it.
     expect(offRoute(offRoute(offRoute(start, 60, 20), 5, 30), 60, 20).off).toBe(true);
     expect(offRoute({ off: true, streak: 2 }, 5, 21).off).toBe(true);
+  });
+  it("counts a poor fix that is further off than its accuracy can explain", () => {
+    expect(offRoute(start, 55, 30)).toBe(start); // could be 25 m off
+    const one = offRoute(start, 56, 30);
+    expect(one).toEqual({ off: false, streak: 1 });
+    expect(offRoute(one, 60, 30).off).toBe(true);
+    expect(offRoute(one, 600, 1500)).toBe(one);
   });
   it("needs two fixes in a row past 25 m", () => {
     const one = offRoute(start, 26, 5);
@@ -208,6 +215,24 @@ describe("offRoute", () => {
     const off = offRoute(offRoute(start, 40, 5), 40, 5);
     expect(offRoute(off, 16, 5)).toEqual({ off: true, streak: 0 });
     expect(offRoute(off, 15, 5)).toEqual(start);
+  });
+});
+
+describe("inBreak", () => {
+  // Two pieces running east, 200 m apart, and a third 40 m after the second.
+  const m = (east: number, north = 0): Position => [149 + east / (111_195 * Math.cos((35 * Math.PI) / 180)), -35 + north / 111_195];
+  const trail = { slug: "t", name: "T", lines: [[m(0), m(500)], [m(700), m(1200)], [m(1240), m(1700)]], lengthM: 1460, routeType: "one-way" as const, start: m(0) };
+  it("is true from either end of a break, for its length and 100 m more", () => {
+    expect(inBreak(m(490), m(600), trail)).toBe(true);
+    expect(inBreak(m(710), m(600), trail)).toBe(true);
+    expect(inBreak(m(490), m(500, 295), trail)).toBe(true);
+    expect(inBreak(m(490), m(500, 305), trail)).toBe(false);
+  });
+  it("is false when they left the trail anywhere else: mid-piece, at its start or finish, or at a break of up to 50 m", () => {
+    expect(inBreak(m(440), m(440, 60), trail)).toBe(false);
+    expect(inBreak(m(0), m(-60), trail)).toBe(false);
+    expect(inBreak(m(1700), m(1760), trail)).toBe(false);
+    expect(inBreak(m(1200), m(1220, 60), trail)).toBe(false);
   });
 });
 

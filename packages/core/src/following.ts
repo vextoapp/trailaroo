@@ -108,7 +108,7 @@ export type TrailProgress = {
   toGoM: number | null;
   /** To the end and then back to where they joined: what's left of the day on a one-way trail. */
   returnM: number | null;
-  /** Along the trail to its mapped start, the shorter way round on a loop. */
+  /** Along the trail to `trail.start` (not always the first point of its line), the shorter way round on a loop. */
   startM: number;
   finished: boolean;
 };
@@ -117,7 +117,8 @@ export type TrailProgress = {
 export function progressOf(s: Following, trail: FollowTrail): TrailProgress | null {
   if (partlyMapped(trail)) return null;
   const L = trail.lengthM, loop = trail.routeType === "loop";
-  const startM = loop ? Math.min(s.atM, L - s.atM) : s.atM;
+  const fromStartM = Math.abs(s.atM - progress(trail.start, trail, null).atM);
+  const startM = loop ? Math.min(fromStartM, L - fromStartM) : fromStartM;
   if (s.finished) return { towards: "end", doneM: L, toGoM: 0, returnM: 0, startM, finished: true };
   const rest = { startM, finished: false };
   if (!s.clear) return { towards: "end", doneM: null, toGoM: null, returnM: null, ...rest };

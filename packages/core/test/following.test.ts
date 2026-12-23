@@ -267,6 +267,17 @@ describe("a trail with a part not mapped", () => {
   }, 60_000);
 });
 
+it("measures the way back to the trail's own start, which isn't always the first point of its line", () => {
+  const raw = trailFile.trails.find((t) => t.slug === "bathers-way-1871114");
+  const trail = followTrailOf(raw as unknown as FollowTrail);
+  // Its start is where its longest piece begins, 2.6 km along.
+  const there = last(walk(trail, [trail.start]));
+  expect(there.startM).toBeLessThan(5);
+  const first = last(walk(trail, [(trail.lines[0] as Position[])[0] as Position]));
+  expect(first.startM).toBeGreaterThan(2500);
+  expect(first.startM).toBeLessThan(2750);
+});
+
 describe("onTrailAt", () => {
   it("is true only within 50 m of the last place on the trail", () => {
     const { s } = last(walk(oneWay, path([0, 0], [0, 800])));

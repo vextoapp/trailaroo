@@ -4,7 +4,7 @@
 // tab record at a time. Load only from lazy chunks: Dexie stays out of first-load JS.
 import { distanceM, type Position } from "@trailaroo/core/client";
 import { follow } from "@trailaroo/core/following";
-import { type FollowTrail, OFF_ROUTE, offRoute } from "@trailaroo/core/navigation";
+import { cantTell, type FollowTrail, inBreak, OFF_ROUTE, offRoute } from "@trailaroo/core/navigation";
 import {
   type Activity,
   type AutoPauseState,
@@ -88,9 +88,9 @@ const gapFrom = (r: Recording) => Math.max(r.lastFixAt ?? 0, r.pauses.at(-1)?.to
 const ARM_AFTER_M = 100;
 /**
  * Where a stored fix leaves the hiker on the trail they follow. `joined`: it carries on from the fix before, with no
- * pause or gap between.
+ * pause or gap between. `resting`: auto-paused.
  */
-function onTrail(r: Recording, f: Fix, joined: boolean): Pick<Recording, "armed" | "armFrom" | "following" | "offRoute" | "onPurpose"> {
+export function onTrail(r: Recording, f: Fix, joined: boolean, resting: boolean): Pick<Recording, "armed" | "armFrom" | "following" | "offRoute" | "onPurpose" | "lastOn" | "inBreak"> {
   if (!r.trail) return {};
   const { following, offM } = follow(r.following, at(f), f.accuracy, r.trail);
   // Until they've been on the trail they can't have left it: they're walking to it. One good fix on it says they have.
@@ -103,8 +103,17 @@ function onTrail(r: Recording, f: Fix, joined: boolean): Pick<Recording, "armed"
     const armFrom = began ?? at(f);
     if (f.accuracy > OFF_ROUTE.maxAccuracyM && distanceM(armFrom, at(f)) < ARM_AFTER_M) return { armFrom };
   }
-  const off = offRoute(r.offRoute ?? { off: false, streak: 0 }, offM, f.accuracy);
-  return { armed: true, armFrom: undefined, following, offRoute: off, onPurpose: r.onPurpose === true && off.off };
+  const near = offM <= OFF_ROUTE.triggerM && countsForDistance(f.accuracy);
+  const lastOn = near ? at(f) : (r.lastOn ?? following?.p);
+  const on = { armed: true, armFrom: undefined, following, lastOn };
+  // While someone rests, GPS drifts on and off the trail. Off or not stays as it was until they walk.
+  if (resting) return on;
+  const was = r.offRoute ?? { off: false, streak: 0 };
+  // Over a break in the mapped trail the right way looks like leaving it, so the alert is held there. Someone already off stays off.
+  let held = r.inBreak === true && !near;
+  if (offM > OFF_ROUTE.triggerM && !cantTell(offM, f.accuracy)) held = !was.off && lastOn !== undefined && inBreak(lastOn, at(f), r.trail);
+  const off = held ? { off: false, streak: 0 } : offRoute(was, offM, f.accuracy);
+  return { ...on, inBreak: held, offRoute: off, onPurpose: r.onPurpose === true && off.off };
 }
 const NOT_HERE = "this tab isn't the one recording";
 
@@ -307,7 +316,7 @@ export function createRecorder({
 
     const joined = gaps === r.gaps && gapFrom(r) === r.lastFixAt;
     const point: Point = { seq: r.nextSeq, t: f.t, lon: f.lon, lat: f.lat, ele: f.ele, accuracy: f.accuracy, speed: f.speed };
-    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses, ...onTrail(r, f, joined) };
+    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses, ...onTrail(r, f, joined, nextAuto.paused) };
     try {
       next = await db.transaction("rw", db.points, db.recordings, async () => {
         await db.points.add({ ...point, recordingId: r.id });
@@ -617,6 +626,8 @@ export function createRecorder({
       const t = now();
       void serial(async () => {
         if (!owns() || !rec || rec.hiddenSince === undefined) return;
+        // As after a reload: the first fix back is often a rough guess, and good ones after it would look like glitches.
+        filter = { started: false, sinceKept: 0 };
         const base: Recording = { ...rec, hiddenSince: undefined };
         const gap = base.state === "recording" ? withOpenGap(base, pts.at(-1), t) : { next: base, opened: false };
         await save(gap.next);

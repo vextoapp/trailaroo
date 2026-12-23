@@ -34,6 +34,10 @@ export type Recording = {
   /** Following `trail`: the place on it and the way being walked, and whether they're off it. Kept so a reload carries on. */
   following?: Following;
   offRoute?: OffRoute;
+  /** Once armed: the last place they were within 25 m of `trail`, weak fixes included. */
+  lastOn?: Position;
+  /** They may be walking a part of `trail` that isn't mapped, so the alert is held (navigation.ts, inBreak). */
+  inBreak?: boolean;
   /** Off the trail on purpose: no banner or sound until back on it. */
   onPurpose?: boolean;
   name?: string;

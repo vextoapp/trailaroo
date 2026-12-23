@@ -30,14 +30,33 @@ const REPAIR_WITHIN_M = 50;
  * that are stored in an odd order or kilometres apart.
  */
 const MAX_BREAK_M = 2 * REPAIR_WITHIN_M;
+/** The breaks between one mapped piece and the next: the two ends and how far apart they are. (A loop's end and start aren't pieces to join.) */
+function breaks(trail: FollowTrail): { ends: [Position, Position]; m: number }[] {
+  const drawn = trail.lines.filter((l) => l.length > 1);
+  return drawn.slice(1).map((l, i) => {
+    const ends: [Position, Position] = [drawn[i]?.at(-1) as Position, l[0] as Position];
+    return { ends, m: distanceM(...ends) };
+  });
+}
 /**
  * Whether part of the trail isn't mapped: a break of more than MAX_BREAK_M between one piece and the next. Nobody can say
- * how long the missing part is, so there's no telling how far is left. (A loop's end and start aren't pieces to join.)
+ * how long the missing part is, so there's no telling how far is left.
  */
-export function partlyMapped(trail: FollowTrail): boolean {
-  const drawn = trail.lines.filter((l) => l.length > 1);
-  return drawn.some((l, i) => i > 0 && distanceM(drawn[i - 1]?.at(-1) as Position, l[0] as Position) > MAX_BREAK_M);
-}
+export const partlyMapped = (trail: FollowTrail): boolean => breaks(trail).some((b) => b.m > MAX_BREAK_M);
+
+/** Crossing a break wider than this means being more than 25 m from both pieces, so off the trail as far as the alert knows. */
+const HOLD_BREAK_M = 2 * OFF_ROUTE.triggerM;
+/** They took the break if the last place they were on the trail is this close to one of its ends. */
+const AT_END_M = 50;
+/** How much further than straight across the break the missing part may take them. */
+const BREAK_SLACK_M = 100;
+/**
+ * Whether someone last on the trail at `last` may be walking a part of it that isn't mapped: they left at an end of a
+ * break between two pieces, and are no further from that end than the break is long, give or take.
+ */
+export const inBreak = (last: Position, p: Position, trail: FollowTrail): boolean =>
+  breaks(trail).some(({ ends, m }) => m > HOLD_BREAK_M && ends.some((end) => distanceM(last, end) <= AT_END_M && distanceM(p, end) <= m + BREAK_SLACK_M));
+
 /**
  * Where the trail comes this close to itself, a repair can step from one part to the other. When routes are compared
  * a step counts this much extra, so a route between overlapping legs stays on one unless changing really is shorter.
@@ -113,12 +132,15 @@ function locate(p: Position, lines: Position[][], all: Projection[], distM: numb
 
 export type OffRoute = { off: boolean; streak: number };
 
+/** A fix too poor to tell on the trail from off it. One further off than its accuracy can explain isn't: they've left. */
+export const cantTell = (offM: number, accuracy: number): boolean => accuracy > OFF_ROUTE.maxAccuracyM && offM - accuracy <= OFF_ROUTE.triggerM;
+
 /**
- * The off-route alert: on after two good fixes in a row more than 25 m from the trail, off again after one within
- * 15 m. Fixes with poor accuracy change nothing.
+ * The off-route alert: on after two fixes in a row more than 25 m from the trail, off again after one within 15 m.
+ * Fixes that can't tell change nothing.
  */
 export function offRoute(s: OffRoute, offM: number, accuracy: number): OffRoute {
-  if (accuracy > OFF_ROUTE.maxAccuracyM) return s;
+  if (cantTell(offM, accuracy)) return s;
   if (offM > OFF_ROUTE.triggerM) return { off: s.off || s.streak + 1 >= OFF_ROUTE.streak, streak: s.streak + 1 };
   return { off: s.off && offM > OFF_ROUTE.clearM, streak: 0 };
 }
