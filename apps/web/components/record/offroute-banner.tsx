@@ -9,20 +9,21 @@ import type { Way } from "./route-back";
 /**
  * "You're 40 m off the trail" (docs/mockups/record.html). Always mounted while following: its one live region says once
  * that they've left the trail, and once that they're back, not every time the distance changes. It never takes focus. While paused nobody checks the trail, so
- * it gives no distance.
+ * it gives no distance, here or read out; resuming while still off says how far again.
  */
 export function OffRouteBanner({ way, quiet, paused, heading, onRouteBack, onPurpose }: { /** The way back to the trail; undefined while on it. */ way?: Way; /** Off it on purpose. */ quiet: boolean; paused: boolean; heading?: number; onRouteBack: () => void; onPurpose: () => void }) {
   const [said, setSaid] = useState("");
   const off = way !== undefined;
   const was = useRef(false);
   const words = way && { distance: formatDistance(way.distM), compass: compassText(way.bearing), bearing: degreesText(way.bearing) };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: on purpose, said once each time they leave or come back, not as the distance changes
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on purpose, said once each time they leave, come back, pause or resume, not as the distance changes
   useEffect(() => {
     if (off && quiet) setSaid(rt("record.offRoute.quiet"));
+    else if (off && paused) setSaid(rt("record.offRoute.paused"));
     else if (off && words) setSaid(rt("record.offRoute.announce", words));
     else if (was.current) setSaid(rt("record.backOnRoute"));
     was.current = off;
-  }, [off, quiet]);
+  }, [off, quiet, paused]);
   return (
     <>
       <p className="visually-hidden" role="status" aria-live="polite">{said}</p>

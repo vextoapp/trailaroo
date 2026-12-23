@@ -89,6 +89,7 @@
   "record.pocket.unlock": "Tap to show the map",
   "record.finish.title": "Finish this recording?",
   "record.finish.body": "You've recorded {distance} in {time}. It stays saved on this phone.",
+  "record.finish.gone": "You've recorded {distance} in {time}. This hike was deleted from your account, so finishing removes it from this phone too.",
   "record.finish.keep": "Keep recording",
   "record.battery": "Battery {level}%.",
   "record.battery.left": "Battery {level}%, enough for about {duration} more.",

@@ -16,13 +16,13 @@ import { unlockAudio, unlockOnTap } from "@/lib/recorder/alert-sound";
 import { watchBattery } from "@/lib/recorder/battery";
 import { loadFollowTrail } from "@/lib/recorder/follow-trail";
 import { clock } from "@/lib/recorder/format";
-import { type LiveSnapshot, type Recorder, recorder } from "@/lib/recorder/recorder";
+import { type LiveSnapshot, type Recorder, recorder, uploader } from "@/lib/recorder/recorder";
 import { setRecordingFlag } from "@/lib/recorder/recording-flag";
 import { awakeHeld, keepAwake, retryAwake, subscribeAwake, wakeLockSupported } from "@/lib/recorder/wake-lock";
 import { RecordAlerts } from "./alerts";
 import { EmergencySheet } from "./emergency-sheet";
 import { FollowPanel, toGoText } from "./follow-panel";
-import { GapNotice, GapStatus, gapToAsk } from "./gap-repair";
+import { GapNotice, GapStatus, gapToAsk, type RepairChoice } from "./gap-repair";
 import { LiveStats, liveNumbers } from "./live-stats";
 import { OffRouteBanner } from "./offroute-banner";
 import { PocketScreen, pocketAlert } from "./pocket-screen";
@@ -82,7 +82,7 @@ function useNow(on: boolean): number {
  * leaving this page doesn't stop a recording; coming back picks it up. Loaded lazily (lazy-record.tsx).
  */
 export default function RecordScreen() {
-  const slug = useSearchParams().get("trail");
+  const slug = useSearchParams().get("trail") || null; // `?trail=` with nothing after it is no trail
   const following = useFollowTrail(slug);
   const [rec, setRec] = useState<Recorder>();
   const [snap, setSnap] = useState<LiveSnapshot>();
@@ -286,6 +286,11 @@ export default function RecordScreen() {
     setFrame([at, way.to]);
     document.querySelector(".live-map")?.scrollIntoView({ block: "nearest" });
   };
+  /** The choice is also told to the uploader: made just as Finish saves, it may miss the finish that went up. */
+  const repairGap = async (id: string, from: number, choice: RepairChoice) => {
+    const saved = await rec?.repairGap(id, from, choice);
+    if (saved) void uploader().edited(saved).catch(() => {}); // logged by the uploader
+  };
   /** For a choice whose buttons go away: focus moves to the heading rather than being lost. */
   const settle = async (fn: () => Promise<unknown>) => {
     await command(fn);
@@ -402,7 +407,7 @@ export default function RecordScreen() {
           />
         )}
         <GapStatus gap={gap} />
-        {gap && <GapNotice key={gap.from} gap={gap} trail={r.trail} onChoose={(c) => void settle(async () => rec?.repairGap(r.id, gap.from, c))} />}
+        {gap && <GapNotice key={gap.from} gap={gap} trail={r.trail} onChoose={(c) => void settle(() => repairGap(r.id, gap.from, c))} />}
       </div>
       <div className="map-col">
         <div className="map live-map">
@@ -489,7 +494,7 @@ export default function RecordScreen() {
           </>
         }
       >
-        <p>{rt("record.finish.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
+        <p>{rt(r.upload.gone ? "record.finish.gone" : "record.finish.body", { distance: formatDistance(numbers.distanceM), time: clock(numbers.elapsedS) })}</p>
         {finishing && slow && <p className="meta" role="status">{rt("record.finish.slow")}</p>}
         {failed === "finish" && (
           <div className="notice loud" data-severity="danger" role="alert">
