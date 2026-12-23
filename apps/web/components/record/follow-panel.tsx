@@ -1,7 +1,7 @@
 "use client";
 import { formatDistance, distanceM as metresBetween, type Position } from "@trailaroo/core/client";
 import { onTrailAt, progressOf } from "@trailaroo/core/following";
-import { bearingDeg, type FollowTrail, nearestOnTrail, OFF_ROUTE, partlyMapped, sunset, timeToGoS } from "@trailaroo/core/navigation";
+import { bearingDeg, type FollowTrail, inSeparatePieces, nearestOnTrail, OFF_ROUTE, sunset, timeToGoS } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { unrecordedS } from "@trailaroo/core/recording";
 import type { CSSProperties } from "react";
@@ -50,23 +50,23 @@ type Props = { rec: Recording; trail: FollowTrail; movingS: number; distanceM: n
 /**
  * How far along the followed trail (docs/mockups/record.html): done, to go, time to go and sunset, as text. Someone
  * who has turned back sees the way back instead, and until it's clear which way they're going it says so rather than guess.
- * The same when the place on the trail is old, or part of the trail isn't mapped. Under it, why a wrong turn might not
+ * The same when the place on the trail is old, or the trail's map is in separate pieces. Under it, why a wrong turn might not
  * raise the alert, unless something else on the screen says so already.
  */
 export function FollowPanel({ rec, trail, movingS, distanceM, now, at, note }: Props) {
   const p = rec.following && progressOf(rec.following, trail);
-  const unmapped = partlyMapped(trail);
+  const pieces = inSeparatePieces(trail);
   /** Not on the trail yet: how far away it is, and what starts there. */
   const away = (from: Position) => {
     const to = nearestOnTrail(from, trail);
-    const starts = unmapped ? (rec.offRouteOn ? "record.progress.away.alerts" : undefined) : rec.offRouteOn ? "record.progress.away.both" : "record.progress.away.progress";
+    const starts = pieces ? (rec.offRouteOn ? "record.progress.away.alerts" : undefined) : rec.offRouteOn ? "record.progress.away.both" : "record.progress.away.progress";
     const distM = metresBetween(from, to);
     // While paused no fix is looked at, so being close says nothing about how accurate GPS is.
     if (distM <= OFF_ROUTE.triggerM && rec.state !== "paused") return <p>{rt("record.progress.close")}{starts && ` ${rt(starts)}`}</p>;
     return <p>{rt("record.progress.away", { distance: formatDistance(distM), compass: compassText(bearingDeg(from, to)) })}{starts && ` ${rt(starts)}`}</p>;
   };
   const body = () => {
-    if (unmapped) return <>{!rec.armed && at && away(at)}<p>{rt("record.progress.unmapped")}</p></>;
+    if (pieces) return <>{!rec.armed && at && away(at)}<p>{rt("record.progress.pieces")}</p></>;
     if (!p) {
       if (!rec.armed && at) return away(at);
       return <p>{rt(rec.armed && !rec.offRoute?.off && !rec.inBreak ? "record.progress.weak" : "record.progress.notYet")}</p>;

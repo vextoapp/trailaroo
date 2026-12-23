@@ -417,15 +417,15 @@ test("weak GPS on the trail is enough for the alert when they leave it", async (
   await expect(progress(page)).toHaveText("Progress shows once you're on the trail."); // GPS is fine now: they've left it
 });
 
-test("a trail with a part not mapped never says how far is left, and the rest still works", async ({ page, context }) => {
-  // Two pieces, 158 m apart.
-  const slug = "tenil-beach-walk-13614132";
+test("a trail whose map is in separate pieces never says how far is left, and the rest still works", async ({ page, context }) => {
+  // Its first two pieces are 126 m apart, with no other piece near either end: a real gap.
+  const slug = "murramarang-south-coast-walk-2702047";
   const [first, second] = (await trailLines(page, slug)) as [Position[], Position[]];
   const start = first.at(-3) as Position;
   await startGps(context, page, start);
   await page.goto(`/record?trail=${slug}`);
   await page.getByRole("button", { name: "Start recording" }).click();
-  const why = "Part of this trail isn't mapped, so the app can't work out how far is left.";
+  const why = "This trail's map is in separate pieces, so the app can't work out how far is left.";
   await expect(progress(page)).toHaveText(why);
   await walk(context, page, first.slice(-3), { speedMps: 3 });
   await expect(progress(page)).toHaveText(why);

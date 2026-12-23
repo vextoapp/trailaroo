@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import trailFile from "../data/trails.json";
 import { type Following, follow, onTrailAt, progressOf, TURN_M } from "../src/following";
 import { distanceM, lineLengthM, multiLineLengthM, type Position } from "../src/geo";
-import { type FollowTrail, followTrailOf, partlyMapped } from "../src/navigation";
+import { type FollowTrail, followTrailOf, inSeparatePieces } from "../src/navigation";
 
 const M_PER_DEG = (Math.PI / 180) * 6_371_008.8;
 const at = (east: number, north: number): Position => [149 + east / (M_PER_DEG * Math.cos((35 * Math.PI) / 180)), -35 + north / M_PER_DEG];
@@ -221,7 +221,7 @@ it("leaves the trail as it was", () => {
   expect(multiLineLengthM(lollipop.lines)).toBeCloseTo(4400, 0);
 });
 
-describe("a trail with a part not mapped", () => {
+describe("a trail whose map is in separate pieces", () => {
   /** A trail mapped as several pieces. */
   const piecesOf = (routeType: FollowTrail["routeType"], ...lines: [number, number][][]): FollowTrail => {
     const mapped = lines.map((l) => l.map(([e, n]) => at(e, n)));
@@ -229,18 +229,18 @@ describe("a trail with a part not mapped", () => {
   };
   it("has no progress, from the first fix on", () => {
     const trail = piecesOf("one-way", [[0, 0], [0, 1000]], [[0, 1101], [0, 2000]]);
-    expect(partlyMapped(trail)).toBe(true);
+    expect(inSeparatePieces(trail)).toBe(true);
     const { following } = follow(undefined, at(0, 0), 5, trail);
     expect(following).toBeDefined();
     expect(progressOf(following as Following, trail)).toBeNull();
   });
   it("counts as before over a break of up to 100 m", () => {
     const trail = piecesOf("one-way", [[0, 0], [0, 1000]], [[0, 1090], [0, 2000]]);
-    expect(partlyMapped(trail)).toBe(false);
+    expect(inSeparatePieces(trail)).toBe(false);
     expect(last(walk(trail, [...path([0, 0], [0, 1000]), ...path([0, 1090], [0, 1500])])).toGoM).toBeCloseTo(500, 0);
   });
   it("doesn't count the way from a loop's end to its start as a break", () => {
-    expect(partlyMapped(piecesOf("loop", [[0, 0], [0, 1000]], [[0, 1050], [1000, 1000], [290, 0]]))).toBe(false);
+    expect(inSeparatePieces(piecesOf("loop", [[0, 0], [0, 1000]], [[0, 1050], [1000, 1000], [290, 0]]))).toBe(false);
   });
 
   it("across the region: no progress anywhere on those trails, and progress on every other", () => {
@@ -261,9 +261,9 @@ describe("a trail with a part not mapped", () => {
       if (wide(t) ? shown > 0 : shown < fixes / 2) wrong.push(`${t.slug}: ${shown} of ${fixes}`);
     }
     expect(wrong).toEqual([]);
-    const unmapped = all.filter(partlyMapped).map((t) => t.slug);
-    expect(unmapped).toEqual(all.filter(wide).map((t) => t.slug));
-    expect(unmapped.length).toBeGreaterThan(0);
+    const pieced = all.filter(inSeparatePieces).map((t) => t.slug);
+    expect(pieced).toEqual(all.filter(wide).map((t) => t.slug));
+    expect(pieced.length).toBeGreaterThan(0);
   }, 60_000);
 });
 

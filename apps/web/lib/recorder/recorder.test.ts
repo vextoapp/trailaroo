@@ -1,5 +1,6 @@
 import { distanceM, type Position } from "@trailaroo/core/client";
-import { type FollowTrail, followTrailOf, partlyMapped, repairLine } from "@trailaroo/core/navigation";
+import { nearestOnLines } from "@trailaroo/core/geo";
+import { type FollowTrail, followTrailOf, inSeparatePieces, repairLine } from "@trailaroo/core/navigation";
 import { type Fix, trackStats } from "@trailaroo/core/recording";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
@@ -900,13 +901,39 @@ describe("following a trail", () => {
       expect(f.alerts()).toBe(1);
     });
 
+    it("leaving where another piece carries on alerts as usual, though the next one in the list starts far away", async () => {
+      const kings = real("kings-junction-7134393");
+      const n = kings.lines.findIndex((l, k) => k > 0 && nearestOnLines(kings.lines[k - 1]?.at(-1) as Position, kings.lines.filter((_, j) => j !== k - 1)).distM < 25 && distanceM(kings.lines[k - 1]?.at(-1) as Position, l[0] as Position) > 200);
+      const piece = kings.lines[n - 1] as Position[], join = piece.at(-1) as Position;
+      // Whichever way leads away from the whole trail.
+      const ways = Array.from({ length: 36 }, (_, k) => (m: number): Position => [join[0] + (m * Math.sin((k * Math.PI) / 18)) / 111_195 / Math.cos((join[1] * Math.PI) / 180), join[1] + (m * Math.cos((k * Math.PI) / 18)) / 111_195]);
+      const least = (way: (m: number) => Position) => Math.min(...[40, 60, 80, 100].map((m) => nearestOnLines(way(m), kings.lines).distM / m));
+      const away = ways.reduce((a, b) => (least(b) > least(a) ? b : a));
+      const f = await on(kings);
+      await f.go(along(piece).slice(-30));
+      await f.go(between(join, away(100)));
+      expect(f.now()?.inBreak).toBe(false);
+      expect(f.alerts()).toBe(1);
+    });
+
+    it("walking on past a break of kilometres raises one alert once they're 600 m from its end", async () => {
+      const p: Position = [149, -35], east = (m: number): Position => [149 + m / 111_195 / Math.cos((35 * Math.PI) / 180), -35];
+      const f = await on({ ...jerra, lines: [[p, east(500)], [east(5500), east(6000)]], lengthM: 1000, start: p });
+      await f.go(between(p, east(1080)));
+      expect(f.now()?.inBreak).toBe(true);
+      expect(f.alerts()).toBe(0);
+      await f.go(between(east(1080), east(5000)));
+      expect(f.now()).toMatchObject({ inBreak: false, offRoute: { off: true } });
+      expect(f.alerts()).toBe(1);
+    });
+
     // Where a break is over 100 m, the straight line over it can pass other parts of the trail, which looks the same as leaving those.
     it("walking any trail in the region with breaks of up to 100 m, straight over them, raises nothing", () => {
       const wrong: string[] = [];
       for (const raw of trailFile.trails) {
         const t = followTrailOf(raw as unknown as FollowTrail);
         const lines = t.lines.filter((l) => l.length > 1);
-        if (lines.length < 2 || partlyMapped(t)) continue;
+        if (lines.length < 2 || inSeparatePieces(t)) continue;
         let r = { trail: t } as Parameters<typeof onTrail>[0];
         for (const [k, p] of along(lines.flat()).entries()) {
           const was = r.offRoute?.off;

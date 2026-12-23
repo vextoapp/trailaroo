@@ -224,7 +224,7 @@
   "record.progress.away.alerts": "Wrong-turn alerts start once GPS is sure you're on it.",
   "record.progress.weak": "Progress shows once GPS is accurate enough to place you on the trail.",
   "record.progress.moved": "You've moved since GPS last placed you on the trail, so what's left isn't shown.",
-  "record.progress.unmapped": "Part of this trail isn't mapped, so the app can't work out how far is left.",
+  "record.progress.pieces": "This trail's map is in separate pieces, so the app can't work out how far is left.",
   "record.progress.finished": "You've been all the way round.",
   "record.sun.before.title": "Back before sunset.",
   "record.sun.before.body": "At this pace you finish {duration} before it.",

@@ -30,7 +30,7 @@
   body[data-sun="late"] .sun-ok, body:not([data-sun="late"]) .sun-late { display: none; }
 
   /* Which way along the trail, how good the position is, and whether the trail to follow could be loaded. */
-  body[data-way="back"] .way:not(.way-back), body[data-way="unsure"] .way:not(.way-unsure), body[data-way="done"] .way:not(.way-done), body[data-way="notyet"] .way:not(.way-notyet), body[data-way="moved"] .way:not(.way-moved), body[data-way="close"] .way:not(.way-close), body[data-way="weak"] .way:not(.way-weak), body[data-way="unmapped"] .way:not(.way-unmapped), body:not([data-way]) .way:not(.way-out), body[data-way="out"] .way:not(.way-out) { display: none; }
+  body[data-way="back"] .way:not(.way-back), body[data-way="unsure"] .way:not(.way-unsure), body[data-way="done"] .way:not(.way-done), body[data-way="notyet"] .way:not(.way-notyet), body[data-way="moved"] .way:not(.way-moved), body[data-way="close"] .way:not(.way-close), body[data-way="weak"] .way:not(.way-weak), body[data-way="pieces"] .way:not(.way-pieces), body:not([data-way]) .way:not(.way-out), body[data-way="out"] .way:not(.way-out) { display: none; }
   /* What the wrong-turn alerts are doing, picking a point, and "Start this trail" while something else is recording. */
   body:not([data-alerts="weak"]) .alerts-weak, body:not([data-alerts="held"]) .alerts-held, body:not([data-alerts="off"]) .alerts-off, body:not([data-alerts="notyet"]) .alerts-notyet { display: none; }
   body:not([data-pick="help"]) .pick-help, body:not([data-pick="done"]) .pick-done { display: none; }
@@ -126,7 +126,7 @@
       <button type="button" data-set="way=moved" aria-pressed="false">Moved since</button>
       <button type="button" data-set="way=close" aria-pressed="false">GPS not sure yet</button>
       <button type="button" data-set="way=weak" aria-pressed="false">No good fix yet</button>
-      <button type="button" data-set="way=unmapped" aria-pressed="false">Part not mapped</button>
+      <button type="button" data-set="way=pieces" aria-pressed="false">Map in pieces</button>
     </div>
     <div class="segmented" role="group" aria-label="What the wrong-turn alerts are doing">
       <button type="button" data-set="alerts=on" aria-pressed="true">Alerts on</button>
@@ -359,14 +359,14 @@
         <p class="way way-back">You've turned back, so this counts to where you joined the trail.</p>
         <p class="way way-unsure">Working out which way you're going. What's left shows after about 60 m on the trail.</p>
         <p class="way way-notyet">The trail is 200 m away, to the north-east. Progress and wrong-turn alerts start once GPS is sure you're on it.</p>
-        <!-- With alerts off: "... Progress shows once GPS is sure you're on it." On a trail with a part not mapped: "... Wrong-turn alerts start once GPS is sure you're on it.", above the line about that. The same after the next one. -->
+        <!-- With alerts off: "... Progress shows once GPS is sure you're on it." On a trail whose map is in separate pieces: "... Wrong-turn alerts start once GPS is sure you're on it.", above the line about that. The same after the next one. -->
         <p class="way way-close">You're close to the trail, but GPS isn't accurate enough yet. Progress and wrong-turn alerts start once GPS is sure you're on it.</p>
         <!-- On the trail for 100 m by weak GPS, so alerts are on, but no reading good enough to count from yet. -->
         <p class="way way-weak">Progress shows once GPS is accurate enough to place you on the trail.</p>
         <!-- More than 50 m from the last place on the trail, with GPS too poor to place them on it again, or paused. -->
         <p class="way way-moved">You've moved since GPS last placed you on the trail, so what's left isn't shown.</p>
         <!-- A trail with a break of over 100 m between its pieces: from the start of the recording to its end. -->
-        <p class="way way-unmapped">Part of this trail isn't mapped, so the app can't work out how far is left.</p>
+        <p class="way way-pieces">This trail's map is in separate pieces, so the app can't work out how far is left.</p>
         <p class="way way-done"><strong>You've been all the way round.</strong></p>
         <!-- Under any of these, one line whenever a wrong turn might not raise the alert, and why. -->
         <p class="alerts-weak">GPS is weak here, so a wrong-turn alert may come late.</p>
@@ -446,7 +446,7 @@
       </div>
     </section>
     <ul class="rows">
-      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow"><strong>Trail start</strong><span class="meta way way-out way-back way-unsure way-done">4.6 km back along the trail</span><!-- Anywhere the way back along the trail isn't known for sure --><span class="meta way way-notyet way-moved way-close way-weak way-unmapped">3.1 km in a straight line, bearing 241° from true north (south-west)</span></span></div></li>
+      <li><div class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow"><strong>Trail start</strong><span class="meta way way-out way-back way-unsure way-done">4.6 km back along the trail</span><!-- Anywhere the way back along the trail isn't known for sure --><span class="meta way way-notyet way-moved way-close way-weak way-pieces">3.1 km in a straight line, bearing 241° from true north (south-west)</span></span></div></li>
       <!-- The text says "My position: ... (accurate to 8 m, at 2:26 pm)", or for an old one "My last known position: ... (accurate to 8 m, from 2:14 pm, 12 min ago)". -->
       <li class="pos pos-ok pos-old"><button type="button" class="row"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-share"/></svg><span class="grow"><strong>Send my position by text</strong><span class="meta">Opens your messages app with the coordinates filled in</span></span></button></li>
     </ul>

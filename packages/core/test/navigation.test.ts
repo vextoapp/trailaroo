@@ -205,6 +205,11 @@ describe("offRoute", () => {
     expect(offRoute(one, 60, 30).off).toBe(true);
     expect(offRoute(one, 600, 1500)).toBe(one);
   });
+  it("never counts a position accurate to worse than 50 m, as from phone masts, however far off it is", () => {
+    expect(offRoute(offRoute(start, 2000, 1000), 2000, 1000)).toBe(start);
+    expect(offRoute(start, 2000, 50).streak).toBe(1);
+    expect(offRoute(start, 2000, 51)).toBe(start);
+  });
   it("needs two fixes in a row past 25 m", () => {
     const one = offRoute(start, 26, 5);
     expect(one).toEqual({ off: false, streak: 1 });
@@ -227,6 +232,21 @@ describe("inBreak", () => {
     expect(inBreak(m(710), m(600), trail)).toBe(true);
     expect(inBreak(m(490), m(500, 295), trail)).toBe(true);
     expect(inBreak(m(490), m(500, 305), trail)).toBe(false);
+  });
+  it("is false at an end where another piece carries on: the pieces are only stored out of order", () => {
+    // The third piece starts 200 m past the first one's end, and the second, stored between them, starts 20 m from that end.
+    const joined = { ...trail, lines: [[m(0), m(500)], [m(1000, 300), m(500, 300), m(500, 20)], [m(1700), m(2200)]] };
+    expect(inBreak(m(490), m(560), joined)).toBe(false);
+    // The far side of the same break is still a real end.
+    expect(inBreak(m(1700), m(1600), joined)).toBe(true);
+    // An end that meets the middle of another piece is joined to it too.
+    const crossed = { ...trail, lines: [[m(0), m(500)], [m(700), m(1200)], [m(500, -300), m(500, 300)]] };
+    expect(inBreak(m(490), m(560), crossed)).toBe(false);
+  });
+  it("holds for at most 600 m, however long the break", () => {
+    const long = { ...trail, lines: [[m(0), m(500)], [m(5500), m(6000)]] };
+    expect(inBreak(m(500), m(1090), long)).toBe(true);
+    expect(inBreak(m(500), m(1110), long)).toBe(false);
   });
   it("is false when they left the trail anywhere else: mid-piece, at its start or finish, or at a break of up to 50 m", () => {
     expect(inBreak(m(440), m(440, 60), trail)).toBe(false);

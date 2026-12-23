@@ -1,5 +1,5 @@
 import { distanceM, type Position } from "./geo";
-import { type FollowTrail, OFF_ROUTE, partlyMapped, progress } from "./navigation";
+import { type FollowTrail, inSeparatePieces, OFF_ROUTE, progress } from "./navigation";
 
 /** How far someone has to go back the other way before they count as having turned round. GPS wobble is well under this. */
 export const TURN_M = 60;
@@ -113,9 +113,9 @@ export type TrailProgress = {
   finished: boolean;
 };
 
-/** Null on a trail with a part not mapped: none of these numbers would be true. */
+/** Null on a trail whose map is in separate pieces: none of these numbers would be true. */
 export function progressOf(s: Following, trail: FollowTrail): TrailProgress | null {
-  if (partlyMapped(trail)) return null;
+  if (inSeparatePieces(trail)) return null;
   const L = trail.lengthM, loop = trail.routeType === "loop";
   const fromStartM = Math.abs(s.atM - progress(trail.start, trail, null).atM);
   const startM = loop ? Math.min(fromStartM, L - fromStartM) : fromStartM;
