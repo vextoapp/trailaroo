@@ -30,13 +30,16 @@
   body[data-sun="late"] .sun-ok, body:not([data-sun="late"]) .sun-late { display: none; }
 
   /* Which way along the trail, how good the position is, and whether the trail to follow could be loaded. */
-  body[data-way="back"] .way:not(.way-back), body[data-way="unsure"] .way:not(.way-unsure), body[data-way="done"] .way:not(.way-done), body[data-way="notyet"] .way:not(.way-notyet), body[data-way="moved"] .way:not(.way-moved), body[data-way="close"] .way:not(.way-close), body[data-way="weak"] .way:not(.way-weak), body[data-way="pieces"] .way:not(.way-pieces), body:not([data-way]) .way:not(.way-out), body[data-way="out"] .way:not(.way-out) { display: none; }
+  body[data-way="back"] .way:not(.way-back), body[data-way="unsure"] .way:not(.way-unsure), body[data-way="done"] .way:not(.way-done), body[data-way="end"] .way:not(.way-end), body[data-way="home"] .way:not(.way-home), body[data-way="notyet"] .way:not(.way-notyet), body[data-way="moved"] .way:not(.way-moved), body[data-way="close"] .way:not(.way-close), body[data-way="weak"] .way:not(.way-weak), body[data-way="pieces"] .way:not(.way-pieces), body:not([data-way]) .way:not(.way-out), body[data-way="out"] .way:not(.way-out) { display: none; }
   /* What the wrong-turn alerts are doing, picking a point, and "Start this trail" while something else is recording. */
   body:not([data-alerts="weak"]) .alerts-weak, body:not([data-alerts="held"]) .alerts-held, body:not([data-alerts="off"]) .alerts-off, body:not([data-alerts="notyet"]) .alerts-notyet, body:not([data-alerts="waiting"]) .alerts-waiting, body:not([data-alerts="stopped"]) .alerts-stopped { display: none; }
   body:not([data-pick="help"]) .pick-help, body:not([data-pick="done"]) .pick-done { display: none; }
   body:not([data-other="yes"]) .other-trail { display: none; }
   body[data-pos="old"] .pos:not(.pos-old), body[data-pos="none"] .pos:not(.pos-none), body:not([data-pos]) .pos:not(.pos-ok), body[data-pos="ok"] .pos:not(.pos-ok) { display: none; }
   body:not([data-load="failed"]) .load-failed, body:not([data-load="loading"]) .load-loading, body[data-load="failed"] .load-ok, body[data-load="loading"] .load-ok { display: none; }
+
+  /* "Back to start" gives the same distance as the line above it. */
+  body[data-way="done"] .start-far, body[data-way="home"] .start-far, body:not([data-way="done"]) .start-gap, body:not([data-way="home"]) .start-near { display: none; }
 
   .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); border: 1.5px dashed var(--border); border-radius: var(--radius-m); font-size: var(--step--1); }
   .demo .segmented { flex-wrap: wrap; }
@@ -121,7 +124,9 @@
       <button type="button" data-set="way=out" aria-pressed="true">Going out</button>
       <button type="button" data-set="way=back" aria-pressed="false">Turned back</button>
       <button type="button" data-set="way=unsure" aria-pressed="false">Not clear yet</button>
-      <button type="button" data-set="way=done" aria-pressed="false">Finished</button>
+      <button type="button" data-set="way=done" aria-pressed="false">Round, start still ahead</button>
+      <button type="button" data-set="way=end" aria-pressed="false">At the far end</button>
+      <button type="button" data-set="way=home" aria-pressed="false">Back at the start</button>
       <button type="button" data-set="way=notyet" aria-pressed="false">Not on it yet</button>
       <button type="button" data-set="way=moved" aria-pressed="false">Moved since</button>
       <button type="button" data-set="way=close" aria-pressed="false">GPS not sure yet</button>
@@ -369,7 +374,12 @@
         <p class="way way-moved">You've moved since GPS last placed you on the trail, so what's left isn't shown.</p>
         <!-- A trail with a break of over 100 m between its pieces: from the start of the recording to its end. -->
         <p class="way way-pieces">This trail's map is in separate pieces, so the app can't work out how far is left.</p>
-        <p class="way way-done"><strong>You've been all the way round.</strong></p>
+        <!-- Round a loop whose finish isn't where they started: over 100 m apart on about 60 trails, up to 1.5 km. Until they've been within 50 m of where they started. -->
+        <p class="way way-done"><strong>You've been all the way round.</strong> Where you started is 1.5 km away in a straight line. The way there isn't on this trail's map, so it may be further.</p>
+        <!-- The far end of a one-way trail. The app can't know whether they're walking back or being picked up. -->
+        <p class="way way-end"><strong>You're at the end of the trail.</strong> It's 8.2 km back the way you came.</p>
+        <!-- Within 50 m of where they started, after going round or turning back. It stays like this, with no sunset line, when they walk on to the car. A loop that wasn't walked all the way round, or a one-way trail: "You're back where you started." -->
+        <p class="way way-home"><strong>You've been all the way round, and you're back where you started.</strong></p>
         <!-- Under any of these, one line whenever a wrong turn might not raise the alert, and why. -->
         <p class="alerts-weak">GPS is weak here, so a wrong-turn alert may come late.</p>
         <p class="alerts-held">The trail map may have a break near here, so wrong-turn alerts are paused. They start again once you're back on the trail or further from the break.</p>
@@ -381,11 +391,20 @@
         <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset.</strong> At this pace you finish 2 h 20 min before it.</p>
         <p class="sun-late"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>About 40 min after sunset.</strong> Sunset is at 8:02 pm. Take a headlamp.</p>
         </div>
+        <!-- A straight line is the shortest it can be, so these say "up to" and "at least". -->
+        <div class="way way-done">
+        <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset.</strong> At this pace you're back where you started up to 2 h 10 min before it.</p>
+        <p class="sun-late"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>At least 40 min after sunset.</strong> That's to get back where you started. Sunset is at 8:02 pm. Take a headlamp.</p>
+        </div>
+        <div class="way way-end">
+        <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset, if you walk back.</strong> At this pace you're back where you started 1 h 15 min before it.</p>
+        <p class="sun-late"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>About 40 min after sunset, if you walk back.</strong> Sunset is at 8:02 pm. Take a headlamp.</p>
+        </div>
       </div>
       <ul class="rows back">
         <li class="when-trail" data-in="offroute pausedoff"><button type="button" class="row" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><span class="grow"><strong>Route back to trail</strong><span class="meta">40 m in a straight line, to your left, bearing 215° from true north (south-west)</span></span><span class="end">On the map</span></button></li>
         <!-- The way back to the trail is drawn whenever they're off it, so that row is always pressed. The start's and the picked point's are drawn when asked for. -->
-        <li><button type="button" class="row" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow"><strong>Back to start</strong><span class="meta">3.1 km in a straight line, behind you, bearing 241° from true north (south-west)</span></span></button></li>
+        <li><button type="button" class="row" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow"><strong>Back to start</strong><span class="meta"><span class="start-far">3.1 km</span><span class="start-gap">1.5 km</span><span class="start-near">20 m</span> in a straight line, behind you, bearing 241° from true north (south-west)</span></span></button></li>
       </ul>
       <div class="controls">
         <button type="button" class="btn btn-primary pause" data-in="recording offroute gap"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Pause</button>
