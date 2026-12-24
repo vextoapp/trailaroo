@@ -1,6 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { FIXTURE_SLUG } from "./fixtures";
 
+test("the service worker script is never kept by a CDN", async ({ request }) => {
+  const res = await request.get("/serwist/sw.js?v=3");
+  expect(res.ok()).toBe(true);
+  expect(res.headers()["cache-control"]).toBe("no-cache, no-store, must-revalidate");
+});
+
 test("A visited trail page reopens in flight mode; an unvisited one shows the offline page", async ({ page, context }) => {
   await page.goto("/explore");
   await page.evaluate(() => navigator.serviceWorker.ready);
