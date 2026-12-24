@@ -51,7 +51,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body>
         {/* No reload on reconnect: it would throw away what a person is doing (Chrome can even fire "online"
             while offline, cancelling the link they tapped). Only the offline page reloads (ReloadWhenOnline). */}
-        <SerwistProvider swUrl="/serwist/sw.js" disable={process.env.NODE_ENV === "development"} reloadOnOnline={false}>
+        {/* ?v=3 skips the copy the CDN kept from before it was told not to (next.config.ts). */}
+        <SerwistProvider swUrl="/serwist/sw.js?v=3" disable={process.env.NODE_ENV === "development"} reloadOnOnline={false}>
           <a className="skip" href="#main">{t("skip")}</a>
           <LighthouseMember />
           <RecordingKeeper />

@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   agentRules: false, // project rules live in CLAUDE.md
+  // Next marks the prerendered service worker as cacheable for a year, and the CDN then served one from an old build
+  // whose files were gone, so it never installed. Every deploy needs its own.
+  headers: async () => [{ source: "/serwist/:path*", headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }] }],
 };
 
 // Source maps go to Sentry only when a build has SENTRY_AUTH_TOKEN; they're deleted after upload, never served.
