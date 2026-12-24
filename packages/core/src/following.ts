@@ -1,5 +1,5 @@
 import { distanceM, type Position } from "./geo";
-import { type FollowTrail, inSeparatePieces, OFF_ROUTE, progress } from "./navigation";
+import { type FollowTrail, inSeparatePieces, MAX_BREAK_M, OFF_ROUTE, progress } from "./navigation";
 
 /** How far someone has to go back the other way before they count as having turned round. GPS wobble is well under this. */
 export const TURN_M = 60;
@@ -106,10 +106,13 @@ export type TrailProgress = {
   /** Null on the way back, when "done" means nothing. Both null until it's clear which way they're going. */
   doneM: number | null;
   toGoM: number | null;
-  /** To the end and then back to where they joined: what's left of the day. On a loop, back is from its finish to its start. */
+  /** To the end and then back to where they joined: what's left of the day. 0 once finished. */
   returnM: number | null;
-  /** Along the trail to `trail.start` (not always the first point of its line), the shorter way round on a loop. */
-  startM: number;
+  /**
+   * Along the trail to `trail.start` (not always the first point of its line), the shorter way round on a loop. Null when
+   * that way crosses more than MAX_BREAK_M between a loop's finish and start: it isn't mapped, so it isn't along the trail.
+   */
+  startM: number | null;
   finished: boolean;
 };
 
@@ -118,10 +121,12 @@ export function progressOf(s: Following, trail: FollowTrail): TrailProgress | nu
   if (inSeparatePieces(trail)) return null;
   const L = trail.lengthM, loop = trail.routeType === "loop";
   const fromStartM = Math.abs(s.atM - progress(trail.start, trail, null).atM);
-  // A loop's finish can be a few hundred metres from its start: at least that far to walk, in a straight line. The two are
-  // the same place in `atM`, so the way back is never less than the straight line from where they are.
+  // A loop's finish can be over a kilometre from its start: at least that far to walk, in a straight line. The two are the
+  // same place in `atM`, so the straight line from where they are tells them apart.
   const closingM = loop ? distanceM(trail.lines.at(-1)?.at(-1) as Position, trail.lines[0]?.[0] as Position) : 0;
-  const startM = loop ? Math.max(Math.min(fromStartM, L - fromStartM + closingM), distanceM(s.p, trail.start)) : fromStartM;
+  const viaFinishM = L - fromStartM + closingM, straightM = distanceM(s.p, trail.start);
+  const unmapped = closingM > MAX_BREAK_M && (viaFinishM < fromStartM || straightM > fromStartM + CURRENT_M);
+  const startM = !loop ? fromStartM : unmapped ? null : Math.max(Math.min(fromStartM, viaFinishM), straightM);
   if (s.finished) return { towards: "end", doneM: L, toGoM: 0, returnM: 0, startM, finished: true };
   const rest = { startM, finished: false };
   if (!s.clear) return { towards: "end", doneM: null, toGoM: null, returnM: null, ...rest };
@@ -131,5 +136,7 @@ export function progressOf(s: Following, trail: FollowTrail): TrailProgress | nu
     return { towards: "start", doneM: null, toGoM, returnM: toGoM, ...rest };
   }
   const toGoM = loop ? Math.max(0, L - outM) : s.reversed ? s.atM : L - s.atM;
-  return { towards: "end", doneM: outM, toGoM, returnM: loop ? toGoM + closingM : 2 * toGoM + outM, ...rest };
+  // Someone who joined a loop partway round may already have been from its finish to its start (a metre for rounding).
+  const closingAhead = s.reversed ? s.atM - toGoM <= 1 : s.atM + toGoM >= L - 1;
+  return { towards: "end", doneM: outM, toGoM, returnM: loop ? toGoM + (closingAhead ? closingM : 0) : 2 * toGoM + outM, ...rest };
 }
