@@ -54,26 +54,62 @@ const BREAK_SLACK_M = 100;
 /** The longest break to hold the alert for: over a longer one a real wrong turn would be told far too late. */
 const MAX_HOLD_M = 500;
 
+/** The two ends of piece `l` are numbers 2l and 2l + 1. */
+const pieceOf = (end: number) => end >> 1;
+
+/**
+ * The gaps in the mapped trail: where a piece, or a group of pieces, is more than HOLD_BREAK_M from all the rest. Each
+ * has the end nearest the other side on both sides, and how far across it is from there. `group` says which pieces are
+ * joined, directly or through others. `toPiece[e][l]` is how far end `e` is from piece `l`.
+ */
+function gapsBetween(toPiece: number[][]): { gaps: { end: number; m: number }[]; group: number[] } {
+  let now = toPiece[0]?.map((_, l) => l) ?? [];
+  let group = now;
+  const gaps: { end: number; m: number }[] = [];
+  /** The end in group `a` nearest to group `b`. */
+  const nearest = (a: number, b: number) =>
+    toPiece.map((row, end) => ({ end, m: now[pieceOf(end)] === a ? Math.min(...row.filter((_, l) => now[l] === b)) : Infinity })).reduce((x, y) => (y.m < x.m ? y : x));
+  // Join the two groups nearest each other until there's one left.
+  for (;;) {
+    const ids = [...new Set(now)];
+    const pairs = ids.flatMap((a) => ids.filter((b) => b > a).map((b) => {
+      const sides = [nearest(a, b), nearest(b, a)];
+      return { a, b, sides, m: Math.min(...sides.map((s) => s.m)) };
+    }));
+    if (!pairs.length) return { gaps, group };
+    const { a, b, sides, m } = pairs.reduce((x, y) => (y.m < x.m ? y : x));
+    now = now.map((g) => (g === b ? a : g));
+    // A gap can open partway along a piece, whose nearest end may then be nowhere near it.
+    if (m > HOLD_BREAK_M) gaps.push(...sides.filter((s) => s.m <= m + BREAK_SLACK_M));
+    else group = now;
+  }
+}
+
 /** Each trail's ends to hold the alert at, and how far from them. Kept, as working them out measures every piece and this is asked on every fix. */
 const holds = new WeakMap<FollowTrail, { end: Position; withinM: number }[]>();
 function holdsOf(trail: FollowTrail) {
   const made = holds.get(trail);
   if (made) return made;
   const drawn = drawnLines(trail);
-  const out = breaks(drawn).flatMap(({ ends, m }, i) =>
-    m <= HOLD_BREAK_M
-      ? []
-      : ends
-          // Where another piece passes the end the trail carries on there: these two are just stored one after the other.
-          .filter((end, k) => nearestOnLines(end, drawn.filter((_, n) => n !== i + k)).distM > OFF_ROUTE.triggerM)
-          .map((end) => ({ end, withinM: Math.min(m, MAX_HOLD_M) + BREAK_SLACK_M })),
-  );
+  const ends = drawn.flatMap((l) => [l[0] as Position, l.at(-1) as Position]);
+  const toPiece = ends.map((end) => drawn.map((l) => nearestOnLines(end, [l]).distM));
+  // Where another piece passes the end the trail carries on there.
+  const loose = (end: number) => toPiece[end]?.every((m, l) => l === pieceOf(end) || m > OFF_ROUTE.triggerM) ?? false;
+  const { gaps, group } = gapsBetween(toPiece);
+  // Most breaks between one piece and the next as stored are only where a side branch starts or finishes. The way over
+  // may not be mapped when the pieces are in different groups, or when it's short and neither end joins another piece.
+  const stored = breaks(drawn).flatMap(({ m }, i) => {
+    const sides = [2 * i + 1, 2 * i + 2];
+    const missing = m > HOLD_BREAK_M && (group[i] !== group[i + 1] || (m <= MAX_BREAK_M && sides.every(loose)));
+    return missing ? sides.map((end) => ({ end, m })) : [];
+  });
+  const out = [...gaps, ...stored].filter(({ end }) => loose(end)).map(({ end, m }) => ({ end: ends[end] as Position, withinM: Math.min(m, MAX_HOLD_M) + BREAK_SLACK_M }));
   holds.set(trail, out);
   return out;
 }
 /**
- * Whether someone last on the trail at `last` may be walking a part of it that isn't mapped: they left at an end of a
- * break where no other piece carries on, and are no further from that end than the break is long (up to a limit), give or take.
+ * Whether someone last on the trail at `last` may be walking a part of it that isn't mapped: they left at an end that
+ * borders a gap, and are no further from that end than the gap is wide (up to a limit), give or take.
  */
 export const inBreak = (last: Position, p: Position, trail: FollowTrail): boolean =>
   holdsOf(trail).some(({ end, withinM }) => distanceM(last, end) <= AT_END_M && distanceM(p, end) <= withinM);
