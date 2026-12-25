@@ -24,6 +24,25 @@ const make = (script: Step[], now = () => Date.now()) => {
   box.subscribe((e) => events.push(e));
   return { box, api, events };
 };
+/** As `make`, but the first request waits: `started` resolves once it's on its way, `release` lets it be answered. */
+const makeHeld = (script: Step[]) => {
+  const api = fakeApi(script);
+  let start = () => {};
+  let release = () => {};
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const answer = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetch = (async (...a: Parameters<typeof globalThis.fetch>) => {
+    start();
+    await answer;
+    return api.fetch(...a);
+  }) as typeof globalThis.fetch;
+  const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch, name: `t${n++}`, autoFlush: false });
+  return { box, api, started, release: () => release() };
+};
 const settle = (box: ReturnType<typeof createOutbox>) => box.flush();
 
 describe("outbox", () => {
@@ -106,30 +125,36 @@ describe("outbox", () => {
   });
 
   it("sends what waits when it comes back online while a send is still failing", async () => {
-    const { box, api } = make(["offline", 201, 201]);
+    const { box, api, started, release } = makeHeld(["offline", 201, 201]);
     const a = await box.enqueue({ method: "POST", path: "/v1/a" });
     const b = await box.enqueue({ method: "POST", path: "/v1/b" });
     const running = box.flush();
+    await started;
     void box.flush(); // the "online" event, before the first send has failed
+    release();
     await running;
     expect(api.calls.map((c) => c.key)).toEqual([a, a, b]);
     expect(await box.entries()).toEqual([]);
   });
 
   it("tries only once more for flushes asked for while a send is failing, if it's still offline", async () => {
-    const { box, api } = make([]);
+    const { box, api, started, release } = makeHeld([]);
     await box.enqueue({ method: "POST", path: "/v1/a" });
     const running = box.flush();
+    await started;
     for (let i = 0; i < 5; i++) void box.flush();
+    release();
     await running;
     expect(api.calls).toHaveLength(2);
   });
 
   it.each([401, 429, 503])("doesn't try again at once after a %i, even if a flush was asked for meanwhile", async (status) => {
-    const { box, api } = make([status, 201]);
+    const { box, api, started, release } = makeHeld([status, 201]);
     await box.enqueue({ method: "POST", path: "/v1/a" });
     const running = box.flush();
+    await started;
     void box.flush();
+    release();
     await running;
     expect(api.calls).toHaveLength(1);
   });

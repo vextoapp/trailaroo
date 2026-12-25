@@ -672,17 +672,25 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
     sharedUploader = up;
     r.on((e) => void up[e.type](e.recording).catch(() => {})); // logged by the uploader
     let askAgain: ReturnType<typeof setTimeout> | undefined;
+    let latest = 0;
+    const resume = () => void up.resume().catch((e) => console.error("upload: couldn't resume", e));
     const carryOn = (tries = 0) => {
       clearTimeout(askAgain);
       forgetAccount();
+      const attempt = ++latest;
+      const epoch = sessionEpoch();
       const me = signedInAccount();
-      void up.resume().catch((e) => console.error("upload: couldn't resume", e));
+      if (tries === 0) resume();
       // "online" can fire just before requests get through. With no answer to who is signed in, nothing goes up, so it's
-      // asked again after a while (longer each time). Not while offline: the next "online" does it.
+      // asked again after a while (longer each time), and uploads carry on once there's an answer. Not while offline (the
+      // next "online" does it), nor for another session: writes with no owner would go out under it unasked.
       void me.then((id) => {
-        if (id !== undefined || !isSignedIn() || !sessionShared() || !navigator.onLine) return;
-        clearTimeout(askAgain);
-        askAgain = setTimeout(() => carryOn(tries + 1), backoffMs(tries + 1));
+        if (attempt !== latest || sessionEpoch() !== epoch || !sessionShared()) return;
+        if (id !== undefined) {
+          if (tries > 0) resume();
+        } else if (isSignedIn() && navigator.onLine) {
+          askAgain = setTimeout(() => navigator.onLine && sessionEpoch() === epoch && carryOn(tries + 1), backoffMs(tries + 1));
+        }
       });
     };
     window.addEventListener("online", () => carryOn());
