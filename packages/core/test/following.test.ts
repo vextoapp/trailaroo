@@ -288,3 +288,38 @@ describe("onTrailAt", () => {
     expect(onTrailAt(undefined, at(0, 800))).toBe(false);
   });
 });
+
+describe("a loop that finishes 200 m from its start", () => {
+  const corners: [number, number][] = [[0, 0], [1000, 0], [1000, 1000], [0, 1000], [0, 200]];
+  const trail = trailOf(corners, "loop");
+  it("doesn't give a way back along the trail when the shorter way crosses those 200 m, which aren't mapped", () => {
+    expect(last(walk(trail, path(...corners))).startM).toBeNull();
+    // 400 m before the finish, then 1 km after the start.
+    expect(last(walk(trail, path(...corners.slice(0, 4), [0, 600]))).startM).toBeNull();
+    expect(last(walk(trail, path([0, 0], [1000, 0]))).startM).toBeCloseTo(1000, 0);
+  });
+  it("counts a finish within 100 m of the start as joined to it", () => {
+    const near = [...corners.slice(0, 4), [0, 80]] as [number, number][];
+    expect(last(walk(trailOf(near, "loop"), path(...near))).startM).toBeCloseTo(80, 0);
+    expect(last(walk(trailOf(near, "loop"), path(...near.slice(0, 4), [0, 600]))).startM).toBeCloseTo(600, 0);
+  });
+  it("counts them in what's left of the day, but not in what's left of the trail", () => {
+    const r = last(walk(trail, path(...corners.slice(0, 4), [0, 600])));
+    expect(r.toGoM).toBeCloseTo(400, 0);
+    expect(r.returnM).toBeCloseTo(600, 0);
+  });
+  it("counts them only while they're still ahead, for someone who joined partway round", () => {
+    // Joined 400 m before the finish, which is still to come.
+    const before = last(walk(trail, path([0, 600], [0, 400])));
+    expect(before.returnM).toBeCloseTo((before.toGoM as number) + 200, 0);
+    const after = last(walk(trail, path([0, 600], [0, 200], [0, 0], [1000, 0], [1000, 1000], [0, 1000], [0, 900])));
+    expect(after.toGoM).toBeCloseTo(300, -1);
+    expect(after.returnM).toBeCloseTo(300, -1);
+  });
+  it("counts them the same way for someone going round the other way", () => {
+    const before = last(walk(trail, path([1000, 0], [500, 0])));
+    expect(before.returnM).toBeCloseTo((before.toGoM as number) + 200, 0);
+    const after = last(walk(trail, path([1000, 0], [0, 0], [0, 200], [0, 1000], [500, 1000])));
+    expect(after.returnM).toBeCloseTo(after.toGoM as number, 0);
+  });
+});
