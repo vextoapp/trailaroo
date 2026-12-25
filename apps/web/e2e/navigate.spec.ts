@@ -504,7 +504,7 @@ test("a trail whose map is in separate pieces never says how far is left, and th
   await expect(progress(page)).toHaveText(why);
 });
 
-const sunLine = /(Back before|after) sunset/;
+const sunLine = /(back before|after) sunset/i;
 /** Starts recording at the first of `lines` and walks along it to its end. */
 async function walkAll(context: BrowserContext, page: Page, slug: string): Promise<Position[]> {
   const line = (await trailLines(page, slug)).flat();
@@ -522,7 +522,7 @@ test("round a loop that finishes away from its start, the sunset line stays unti
   const start = line[0] as Position, finish = line.at(-1) as Position;
   await expect(progress(page)).toContainText(/You've been all the way round\. Where you started is 19\d m away in a straight line\./);
   await expect(progress(page)).toContainText(sunLine);
-  await expect(progress(page)).toContainText(/up to|At least/);
+  await expect(progress(page)).toContainText(/You could be back before sunset\. .+ up to|At least .+ after sunset\./);
   expect(await serious(page)).toEqual([]);
   // Off the trail's map, and after a reload, it's still there.
   const part = (k: number): Position => [finish[0] + (start[0] - finish[0]) * k, finish[1] + (start[1] - finish[1]) * k];
@@ -543,7 +543,7 @@ test("round a loop that finishes away from its start, the sunset line stays unti
 test("at the far end of a one-way trail it says the way back is only if they walk it, and stops once they're back", async ({ page, context }) => {
   const line = await walkAll(context, page, "memorial-bird-walk-12046272");
   await expect(progress(page)).toContainText(/You're at the end of the trail\. It's 3\d\d m back the way you came\./);
-  await expect(progress(page)).toContainText(/sunset, if you walk back\./);
+  await expect(progress(page)).toContainText(/Back before sunset, if you walk back\. .+ where you joined the trail|after sunset, if you walk back\./);
   await walk(context, page, line.toReversed(), { speedMps: 2 });
   await expect(progress(page)).toContainText("You're back where you started.");
   await expect(progress(page)).not.toContainText(sunLine);

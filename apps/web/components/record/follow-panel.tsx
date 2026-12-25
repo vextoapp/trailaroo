@@ -34,7 +34,7 @@ function Stat({ value, label }: { value?: string; label: string }) {
 const SUN = {
   end: ["record.sun.before.title", "record.sun.before.body", "record.sun.after.title", "record.sun.after.body"],
   return: ["record.sun.before.title", "record.sun.before.return", "record.sun.after.title", "record.sun.after.return"],
-  straight: ["record.sun.before.title", "record.sun.before.straight", "record.sun.after.straight.title", "record.sun.after.straight"],
+  straight: ["record.sun.before.straight.title", "record.sun.before.straight", "record.sun.after.straight.title", "record.sun.after.straight"],
   ifBack: ["record.sun.before.ifBack.title", "record.sun.before.ifBack", "record.sun.after.ifBack.title", "record.sun.after.body"],
 } as const;
 

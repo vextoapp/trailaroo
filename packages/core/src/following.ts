@@ -151,7 +151,8 @@ export function progressOf(s: Following, trail: FollowTrail): TrailProgress | nu
 
 /**
  * Whether they've been back where the recording started since they went all the way, or turned back and came to the end
- * of the way back. Worked out with each fix from the one before (`was`), so it stays true on the way to the car.
+ * of the way back. Worked out with each fix from the one before (`was`), so it stays true on the way to the car, but not
+ * for someone who had turned back and then carries on along the trail past where they joined: that's on to its other end.
  */
 export function beenBack(was: boolean, s: Following | undefined, trail: FollowTrail, p: Position, accuracy: number, start: Position): boolean {
   const r = s && progressOf(s, trail);

@@ -366,6 +366,11 @@ describe("being back where the recording started", () => {
     expect(last(back(oneWay, path([0, 0], [0, 800], [0, 0])))).toBe(true);
     expect(last(back(oneWay, path([0, 0], [0, 800], [0, 0], [0, 300])))).toBe(false);
   });
+  it("goes when they carry on past where they joined, to the other end", () => {
+    expect(last(back(oneWay, path([0, 1000], [0, 1500], [0, 1000])))).toBe(true);
+    expect(last(back(oneWay, path([0, 1000], [0, 1500], [0, 960])))).toBe(true);
+    expect(last(back(oneWay, path([0, 1000], [0, 1500], [0, 700])))).toBe(false);
+  });
   it("isn't for passing near the start with more of the trail to go", () => {
     // A hairpin: 700 m along, the trail comes back to 40 m from where it began.
     const hairpin = trailOf([[0, 0], [0, 350], [40, 350], [40, 0], [900, 0]], "one-way");

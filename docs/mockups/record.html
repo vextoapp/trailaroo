@@ -378,7 +378,7 @@
         <p class="way way-done"><strong>You've been all the way round.</strong> Where you started is 1.5 km away in a straight line. The way there isn't on this trail's map, so it may be further.</p>
         <!-- The far end of a one-way trail. The app can't know whether they're walking back or being picked up. -->
         <p class="way way-end"><strong>You're at the end of the trail.</strong> It's 8.2 km back the way you came.</p>
-        <!-- Within 50 m of where they started, after going round or turning back. It stays like this, with no sunset line, when they walk on to the car. A loop that wasn't walked all the way round, or a one-way trail: "You're back where you started." -->
+        <!-- Within 50 m of where they started, after going round or turning back. It stays like this, with no sunset line, when they walk on to the car, unless they carry on along the trail. A loop that wasn't walked all the way round, or a one-way trail: "You're back where you started." -->
         <p class="way way-home"><strong>You've been all the way round, and you're back where you started.</strong></p>
         <!-- Under any of these, one line whenever a wrong turn might not raise the alert, and why. -->
         <p class="alerts-weak">GPS is weak here, so a wrong-turn alert may come late.</p>
@@ -391,13 +391,13 @@
         <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset.</strong> At this pace you finish 2 h 20 min before it.</p>
         <p class="sun-late"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>About 40 min after sunset.</strong> Sunset is at 8:02 pm. Take a headlamp.</p>
         </div>
-        <!-- A straight line is the shortest it can be, so these say "up to" and "at least". -->
+        <!-- A straight line is the shortest it can be, so these say "could", "up to" and "at least". -->
         <div class="way way-done">
-        <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset.</strong> At this pace you're back where you started up to 2 h 10 min before it.</p>
+        <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>You could be back before sunset.</strong> At this pace you're back where you started up to 2 h 10 min before it.</p>
         <p class="sun-late"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>At least 40 min after sunset.</strong> That's to get back where you started. Sunset is at 8:02 pm. Take a headlamp.</p>
         </div>
         <div class="way way-end">
-        <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset, if you walk back.</strong> At this pace you're back where you started 1 h 15 min before it.</p>
+        <p class="sun-ok"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>Back before sunset, if you walk back.</strong> At this pace you're back where you joined the trail 1 h 15 min before it.</p>
         <p class="sun-late"><svg class="icon-s" aria-hidden="true" style="display: inline; vertical-align: -3px"><use href="icons.svg#i-sunset"/></svg> <strong>About 40 min after sunset, if you walk back.</strong> Sunset is at 8:02 pm. Take a headlamp.</p>
         </div>
       </div>
