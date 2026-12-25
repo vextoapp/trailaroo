@@ -504,6 +504,51 @@ test("a trail whose map is in separate pieces never says how far is left, and th
   await expect(progress(page)).toHaveText(why);
 });
 
+const sunLine = /(back before|after) sunset/i;
+/** Starts recording at the first of `lines` and walks along it to its end. */
+async function walkAll(context: BrowserContext, page: Page, slug: string): Promise<Position[]> {
+  const line = (await trailLines(page, slug)).flat();
+  await startGps(context, page, line[0] as Position);
+  await page.goto(`/record?trail=${slug}`);
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(progress(page)).toBeVisible();
+  await walk(context, page, line, { speedMps: 2 });
+  return line;
+}
+
+test("round a loop that finishes away from its start, the sunset line stays until they're back there", async ({ page, context }) => {
+  // 345 m long, and it finishes 193 m from where it starts.
+  const line = await walkAll(context, page, "blood-rock-3877792");
+  const start = line[0] as Position, finish = line.at(-1) as Position;
+  await expect(progress(page)).toContainText(/You've been all the way round\. Where you started is 19\d m away in a straight line\./);
+  await expect(progress(page)).toContainText(sunLine);
+  await expect(progress(page)).toContainText(/You could be back before sunset\. .+ up to|At least .+ after sunset\./);
+  expect(await serious(page)).toEqual([]);
+  // Off the trail's map, and after a reload, it's still there.
+  const part = (k: number): Position => [finish[0] + (start[0] - finish[0]) * k, finish[1] + (start[1] - finish[1]) * k];
+  await walk(context, page, [finish, part(0.5)], { speedMps: 2 });
+  await page.reload();
+  await expect(progress(page)).toContainText(/Where you started is \d+ m away/);
+  await expect(progress(page)).toContainText(sunLine);
+  await walk(context, page, [part(0.5), start], { speedMps: 2 });
+  const back = "You've been all the way round, and you're back where you started.";
+  await expect(progress(page)).toContainText(back);
+  await expect(progress(page)).not.toContainText(sunLine);
+  // On to the car.
+  await walk(context, page, [start, [start[0] + 100 / lonM(start[1]), start[1]]], { speedMps: 2 });
+  await expect(progress(page)).toContainText(back);
+  await expect(progress(page)).not.toContainText(sunLine);
+});
+
+test("at the far end of a one-way trail it says the way back is only if they walk it, and stops once they're back", async ({ page, context }) => {
+  const line = await walkAll(context, page, "memorial-bird-walk-12046272");
+  await expect(progress(page)).toContainText(/You're at the end of the trail\. It's 3\d\d m back the way you came\./);
+  await expect(progress(page)).toContainText(/Back before sunset, if you walk back\. .+ where you joined the trail|after sunset, if you walk back\./);
+  await walk(context, page, line.toReversed(), { speedMps: 2 });
+  await expect(progress(page)).toContainText("You're back where you started.");
+  await expect(progress(page)).not.toContainText(sunLine);
+});
+
 test("a gap can be filled along the trail, and its distance is marked estimated", async ({ page, context }) => {
   const { line } = await follow(context, page);
   await page.goto("about:blank");

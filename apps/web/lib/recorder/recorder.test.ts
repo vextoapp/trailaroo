@@ -619,6 +619,28 @@ describe("following a trail", () => {
     expect((await b.r.resume())?.following).toEqual(a.now()?.following);
   });
 
+  it("keeps that they've been back where the recording started, also after a reload", async () => {
+    const s = setup();
+    const rec = await s.r.start({ ...START, trail });
+    let t = 0;
+    const to = async (...easts: number[]) => {
+      for (const i of easts) {
+        s.clock.now = t += 10_000;
+        s.gps.emit(fix(t, i));
+      }
+      await s.r.points(rec.id);
+    };
+    await to(0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200);
+    expect(s.last().recording?.beenBack).toBe(false);
+    await to(180, 160, 140, 120, 100, 80);
+    expect(s.last().recording?.beenBack).toBe(false);
+    await to(60, 40, 20, 0);
+    expect(s.last().recording?.beenBack).toBe(true);
+    const again = setup(s.db);
+    again.clock.now = t + 1000;
+    expect((await again.r.resume())?.beenBack).toBe(true);
+  });
+
   it("raises one alert for each time off the trail", async () => {
     const f = await following();
     await f.go(0, 30);
@@ -937,7 +959,7 @@ describe("following a trail", () => {
         let r = { trail: t } as Parameters<typeof onTrail>[0];
         for (const [k, p] of along(lines.flat()).entries()) {
           const was = r.offRoute?.off;
-          r = { ...r, ...onTrail(r, { t: k, lon: p[0], lat: p[1], ele: null, accuracy: 5, speed: 1, heading: null }, true, false) };
+          r = { ...r, ...onTrail(r, { t: k, lon: p[0], lat: p[1], ele: null, accuracy: 5, speed: 1, heading: null }, true, false, lines[0]?.[0] as Position) };
           if (r.offRoute?.off && !was) wrong.push(t.slug);
         }
       }

@@ -243,8 +243,8 @@ export default function RecordScreen() {
   // Where they are: the last fix, or after a reload the last point saved, until GPS answers.
   const here = snap?.lastFix ?? track.at(-1);
   const at: Position | undefined = here && [here.lon, here.lat];
-  const start0 = track[0];
-  const ways = useWays({ on: active && !pocket, here: at, trail: open?.trail, off: open?.offRoute?.off === true, start: start0 && [start0.lon, start0.lat] });
+  const start0: Position | undefined = track[0] && [track[0].lon, track[0].lat];
+  const ways = useWays({ on: active && !pocket, here: at, trail: open?.trail, off: open?.offRoute?.off === true, start: start0 });
 
   const tryAgain = () => rec && void rec.resume().catch(console.error);
   const start = async (o: StartOptions) => {
@@ -442,7 +442,7 @@ export default function RecordScreen() {
         </p>
       </div>
       <LiveStats rec={r} stats={snap.stats} statsAt={statsAt} preset={presetFor(r.activity)} points={points.current} lastFix={snap.lastFix} autoPaused={snap.autoPaused} now={now}>
-        {r.trail && <FollowPanel rec={r} trail={r.trail} movingS={numbers.movingS} distanceM={numbers.distanceM} now={now} at={at} note={alerts} />}
+        {r.trail && <FollowPanel rec={r} trail={r.trail} movingS={numbers.movingS} distanceM={numbers.distanceM} now={now} at={at} start={start0} note={alerts} />}
         <div className="ways">
           {ways.noCompass && <p className="meta">{rt("record.compass.noCompass")}</p>}
           <RouteBack ways={ways} onShow={showWay} />
