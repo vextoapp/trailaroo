@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import trailFile from "../data/trails.json";
 import { distanceM, lineLengthM, multiLineLengthM, nearestOnLines, type Position } from "../src/geo";
 import { bearingDeg, type FollowTrail, followTrailOf, inBreak, nearestOnTrail, OFF_ROUTE, type OffRoute, offRoute, progress, repairer, repairLine, sunset, timeToGoS, toDms } from "../src/navigation";
 import type { Gap } from "../src/recording";
@@ -253,6 +254,43 @@ describe("inBreak", () => {
     expect(inBreak(m(0), m(-60), trail)).toBe(false);
     expect(inBreak(m(1700), m(1760), trail)).toBe(false);
     expect(inBreak(m(1200), m(1220, 60), trail)).toBe(false);
+  });
+  it("is false at the tip of a dead-end branch, or where a trail with one finishes: nothing is missing there", () => {
+    // The branch leaves from halfway along, so its start is stored 500 m from the main piece's end.
+    const branch = { ...trail, lines: [[m(0), m(1000)], [m(500), m(500, 300)]] };
+    expect(inBreak(m(990), m(1060), branch)).toBe(false);
+    const tipFirst = { ...trail, lines: [[m(0), m(1000)], [m(500, 300), m(500)]] };
+    expect(inBreak(m(500, 290), m(500, 360), tipFirst)).toBe(false);
+    // The way back from a short branch is less than 100 m, but it's mapped.
+    const short = { ...trail, lines: [[m(500), m(500, 80)], [m(480), m(1000)]] };
+    expect(inBreak(m(500, 80), m(500, 140), short)).toBe(false);
+  });
+  it("holds at the gap between two groups of pieces, wherever the pieces are in the list", () => {
+    // A side branch is stored between the two pieces either side of a 500 m gap.
+    const between = { ...trail, lines: [[m(0), m(500)], [m(300, 200), m(300)], [m(1000), m(1500)]] };
+    expect(inBreak(m(490), m(1090), between)).toBe(true);
+    expect(inBreak(m(1010), m(410), between)).toBe(true);
+    expect(inBreak(m(300, 190), m(300, 260), between)).toBe(false);
+  });
+  it("doesn't hold at a trailhead because a gap opens partway along its piece", () => {
+    const partway = { ...trail, lines: [[m(0), m(1000)], [m(500, 60), m(500, 500)]] };
+    expect(inBreak(m(500, 70), m(500, 30), partway)).toBe(true);
+    expect(inBreak(m(0), m(-60), partway)).toBe(false);
+  });
+  it("holds at a break of up to 100 m that neither end joins, though the pieces meet elsewhere", () => {
+    const ring = (gapM: number) => ({ ...trail, lines: [[m(0), m(500)], [m(500 + gapM), m(500 + gapM, 300), m(0, 300), m(0, 20)]] });
+    expect(inBreak(m(490), m(540), ring(80))).toBe(true);
+    expect(inBreak(m(580), m(540), ring(80))).toBe(true);
+    // A longer one looks the same as two dead ends, where a real wrong turn would be told late.
+    expect(inBreak(m(490), m(540), ring(150))).toBe(false);
+  });
+  it("on the region's trails, holds at a real gap and not at a side branch", () => {
+    const real = (slug: string) => followTrailOf(trailFile.trails.find((t) => t.slug === slug) as unknown as FollowTrail);
+    const north = ([lon, lat]: Position, n: number): Position => [lon, lat + n / 111_195];
+    const heldAt = (t: FollowTrail) => t.lines.flatMap((l) => [l[0] as Position, l.at(-1) as Position]).filter((p) => inBreak(p, north(p, 60), t));
+    const murramarang = real("murramarang-south-coast-walk-2702047");
+    expect(heldAt(murramarang)).toEqual([murramarang.lines[0]?.at(-1), murramarang.lines[1]?.[0]]);
+    expect(heldAt(real("heritage-walk-trail-19539304"))).toEqual([]);
   });
 });
 
