@@ -22,6 +22,9 @@
   .demo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); margin-bottom: var(--space-4); border: 1.5px dashed var(--border); border-radius: var(--radius-m); font-size: var(--step--1); }
   .demo .segmented button { min-height: 36px; padding: 0 var(--space-3); font-size: var(--step--1); }
   body[data-log="empty"] .log-list, body[data-log="loading"] .log-list, body[data-log="unreadable"] .log-list, body:not([data-log="empty"]) .log-empty, body:not([data-log="failed"]) .log-failed, body:not([data-log="loading"]) .log-loading, body:not([data-log="unreadable"]) .log-unreadable { display: none; }
+  .wait-row { flex-wrap: wrap; }
+  .wait-row > .grow { flex-basis: 15rem; }
+  body:not([data-wait="choose"]) .wait-choose, body:not([data-wait="other"]) .wait-other { display: none; }
   .log-note { margin-top: var(--space-2); }
 </style>
 </head>
@@ -37,6 +40,12 @@
       <button type="button" data-set="log=failed" aria-pressed="false">Account list didn't load</button>
       <button type="button" data-set="log=loading" aria-pressed="false">Loading</button>
       <button type="button" data-set="log=unreadable" aria-pressed="false">Phone unreadable</button>
+    </div>
+    <span class="meta">Not sent yet:</span>
+    <div class="segmented" role="group" aria-label="Not sent yet state">
+      <button type="button" data-set="wait=none" aria-pressed="true">Nothing</button>
+      <button type="button" data-set="wait=choose" aria-pressed="false">Needs you</button>
+      <button type="button" data-set="wait=other" aria-pressed="false">Another account's</button>
     </div>
   </div>
   <div class="profile-head">
@@ -67,6 +76,20 @@
         </ul>
         <p class="meta log-note">Newest first. Time is moving time. Hikes marked “On this phone, not saved yet” are saved the next time you are online and signed in.</p>
         </div>
+      </section>
+
+      <!-- Only there when something waits (reviews, saves and reports; hikes are in the logbook). Never says what another account wrote. -->
+      <section class="wait-choose" aria-labelledby="wait-h">
+        <h2 id="wait-h">Not sent yet</h2>
+        <ul class="rows">
+          <li class="row wait-row"><span class="grow"><strong>Review</strong><span class="meta">Written on this phone on Sun 23 Nov, but not clear by whom. Is it yours?</span></span><span class="actions"><button type="button" class="btn">Send as me</button><button type="button" class="btn btn-quiet">Discard</button></span></li>
+          <li class="row wait-row"><span class="grow"><strong>Change to your lists</strong><span class="meta">Not sent: it waited on this phone for more than 6 days.</span></span><span class="actions"><button type="button" class="btn">Send again</button><button type="button" class="btn btn-quiet">Discard</button></span></li>
+          <li class="row wait-row"><span class="grow"><strong>Request to delete an account</strong><span class="meta">Asked for on this phone on Sun 23 Nov, and not done. To delete your account, use Delete account on this page.</span></span><span class="actions"><button type="button" class="btn btn-quiet">Discard</button></span></li>
+        </ul>
+      </section>
+      <section class="wait-other" aria-labelledby="wait-h2">
+        <h2 id="wait-h2">Not sent yet</h2>
+        <p class="meta">2 things written on this phone are waiting for the account that wrote them. They send when that account signs in here.</p>
       </section>
 
       <section aria-labelledby="contrib-h">
