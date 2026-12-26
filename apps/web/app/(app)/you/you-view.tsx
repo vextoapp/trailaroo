@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { Contributions } from "@/components/you/contributions";
 import { authClient } from "@/lib/auth-client";
-import { markSignedIn } from "@/lib/signed-in";
+import { markSignedIn, sessionEpoch } from "@/lib/signed-in";
 
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
 const EditProfileSheet = dynamic(() => import("@/components/you/edit-profile-sheet"), { ssr: false });
@@ -14,6 +14,7 @@ const DeleteAccountSheet = dynamic(() => import("@/components/you/delete-account
 // The logbook reads the phone's recordings: the recorder, Dexie and the record strings load only with it.
 // Its space is kept while it loads, so the sections below don't jump.
 const Logbook = dynamic(() => import("@/components/you/logbook").then((m) => m.Logbook), { ssr: false, loading: () => <div className="logbook-slot" /> });
+const WaitingWrites = dynamic(() => import("@/components/you/waiting-writes").then((m) => m.WaitingWrites), { ssr: false });
 
 type Me = { id: string; name: string; handle: string; image: string | null; trustLevel: number; role: "member" | "steward" | "staff" };
 type State = { kind: "loading" } | { kind: "signed-out" } | { kind: "signed-in"; me: Me } | { kind: "offline" };
@@ -36,10 +37,13 @@ export function YouView() {
 
   const load = useCallback(async () => {
     try {
+      const asOf = sessionEpoch();
       const res = await fetch("/v1/me", { cache: "no-store" });
       if (res.ok) {
-        markSignedIn(true);
-        setState({ kind: "signed-in", me: (await res.json()) as Me });
+        const me = (await res.json()) as Me;
+        // Someone else may have signed in in another tab while this was on its way: then the name isn't kept.
+        markSignedIn(true, sessionEpoch() === asOf ? me.id : undefined);
+        setState({ kind: "signed-in", me });
       } else {
         markSignedIn(false);
         setState({ kind: "signed-out" });
@@ -108,6 +112,7 @@ export function YouView() {
       {(state.kind === "offline" || state.kind === "signed-out") && (
         <div className="section">
           <Logbook />
+          <WaitingWrites />
         </div>
       )}
       {state.kind === "signed-in" && (
@@ -127,6 +132,7 @@ export function YouView() {
           </div>
           <div className="settings section">
             <Logbook />
+            <WaitingWrites />
             <section aria-labelledby="contrib-h">
               <h2 id="contrib-h">{ct("you.contributions")}</h2>
               <Contributions />
@@ -190,11 +196,13 @@ export function YouView() {
           }}
         />
       )}
-      {sheet === "delete" && (
+      {sheet === "delete" && state.kind === "signed-in" && (
         <DeleteAccountSheet
+          account={state.me.id}
           onClose={() => setSheet(undefined)}
           onDeleted={() => {
             setSheet(undefined);
+            void import("@/lib/outbox").then((m) => m.dropWritesOf(state.me.id)).catch(() => {});
             markSignedIn(false);
             setState({ kind: "signed-out" });
             setNote("delete.done");

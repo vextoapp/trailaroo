@@ -2,6 +2,33 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lighthouse", () => ({ identifyMember: async () => {} }));
 
+describe("naming the account when signing in", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("knows the account at once, and keeps the session while it's the same account", async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
+    vi.stubGlobal("document", { cookie: "ta_signed_in=1" });
+    vi.stubGlobal("location", { protocol: "http:" });
+    vi.stubGlobal("window", { dispatchEvent: () => true });
+    const { markSignedIn, sessionEpoch } = await import("./signed-in");
+    const { lastAccount } = await import("./account");
+    markSignedIn(true, "account-a");
+    expect(lastAccount()).toBe("account-a");
+    const first = sessionEpoch();
+    markSignedIn(true, "account-a"); // opening You again
+    expect(sessionEpoch()).toBe(first);
+    markSignedIn(true, "account-b");
+    expect(sessionEpoch()).not.toBe(first);
+    expect(lastAccount()).toBe("account-b");
+    markSignedIn(true);
+    expect(lastAccount()).toBeUndefined();
+  });
+});
+
 describe("the session marker when the browser won't keep it", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -25,6 +52,18 @@ describe("the session marker when the browser won't keep it", () => {
       autoPauseOn: false, offRouteOn: false, ownerPending: a, upload: { created: false, sentSeq: 0, finishQueued: false, saved: false },
     } as const;
     expect(inLogbook({ ...pending, pauses: [], autoPauses: [], gaps: [] }, "account-b", b)).toBe(false);
+  });
+
+  it("still changes for this tab at a sign-in that names the account", async () => {
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked, removeItem: blocked });
+    vi.stubGlobal("document", { cookie: "ta_signed_in=1" });
+    vi.stubGlobal("location", { protocol: "http:" });
+    vi.stubGlobal("window", { dispatchEvent: () => true });
+    const { markSignedIn, sessionEpoch, sessionShared } = await import("./signed-in");
+    const before = sessionEpoch();
+    markSignedIn(true, "account-b");
+    expect(sessionEpoch()).not.toBe(before);
+    expect(sessionShared()).toBe(false);
   });
 
   it("hides a hike waiting for its owner once the marker can't be written, though storage still reads", async () => {

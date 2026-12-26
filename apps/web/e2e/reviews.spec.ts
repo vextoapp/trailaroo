@@ -60,3 +60,76 @@ test("a staff review goes live, shows its rating, and Explore can sort and filte
   await expect(card.getByRole("img", { name: /Rated 5\.0 out of 5/ })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Sort" })).toHaveValue("rated");
 });
+
+test("a review written with no signal waits for its writer, not for whoever signs in next", async ({ page, context }, info) => {
+  test.setTimeout(90_000);
+  const [alex, sam] = [newEmail("alex"), newEmail("sam")];
+  await signInByEmail(page, alex);
+  await page.goto(`/trails/${FIXTURE_SLUG}#write-review`);
+  const sheet = page.getByRole("dialog", { name: /^Review / });
+  await sheet.locator("label[for=star-4]").click();
+  await sheet.getByLabel(/What was it like/).fill("Written by Alex, out of range.");
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "Post review" }).click();
+  await expect(reviewsSection(page).getByRole("status").filter({ hasText: "Saved on this phone" })).toBeVisible();
+
+  // Alex's session is gone by the time there's signal, and Sam signs in.
+  await context.clearCookies();
+  await context.setOffline(false);
+  await signInByEmail(page, sam);
+  const notSent = page.getByRole("region", { name: "Not sent yet" });
+  await expect(notSent.getByText("1 thing written on this phone is waiting for the account that wrote it.")).toBeVisible();
+  await expect(notSent.getByRole("button")).toHaveCount(0);
+  await expect(page.getByText("Reviews, photos and reports you post show here")).toBeVisible(); // nothing went out as Sam
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.screenshot({ path: info.outputPath("waiting-other.png"), fullPage: true });
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByText("Sign in to write reviews")).toBeVisible();
+  await signInByEmail(page, alex);
+  await expect(notSent).toBeHidden();
+  await expect
+    .poll(async () => {
+      const res = await page.request.get("/v1/me/contributions");
+      return (await res.text()).includes('"review"');
+    })
+    .toBe(true);
+});
+
+test("asks whose an old waiting write is, and sends it only on a yes", async ({ page }, info) => {
+  await signInByEmail(page, newEmail("claims"));
+  // As the app kept writes before each had an owner.
+  await page.evaluate(
+    (slug) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("trailaroo");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("outbox", "readwrite");
+          const at = Date.now() - 24 * 60 * 60 * 1000;
+          const write = (path: string, method: string) => tx.objectStore("outbox").add({ key: crypto.randomUUID(), method, path, createdAt: at, attempts: 0, state: "queued" });
+          write(`/v1/me/favourites/${slug}`, "PUT");
+          write("/v1/me", "DELETE");
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    FIXTURE_SLUG,
+  );
+  await page.reload();
+  const notSent = page.getByRole("region", { name: "Not sent yet" });
+  await expect(notSent.getByRole("listitem")).toHaveCount(2);
+  await expect(notSent.getByRole("button", { name: /^Send as me/ })).toHaveCount(1); // never for deleting an account
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.screenshot({ path: info.outputPath("waiting-choose.png"), fullPage: true });
+
+  await notSent.getByRole("button", { name: /^Send as me: Change to your lists/ }).click();
+  await expect(notSent.getByRole("listitem")).toHaveCount(1);
+  await notSent.getByRole("button", { name: /^Discard: Request to delete an account/ }).click();
+  await expect(notSent).toBeHidden();
+  await expect.poll(async () => (await page.request.get(`/v1/me/lists?trail=${FIXTURE_SLUG}`)).text()).toContain('"contains":true');
+  expect((await page.request.get("/v1/me")).ok()).toBe(true);
+});

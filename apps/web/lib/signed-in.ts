@@ -73,19 +73,38 @@ export function onSessionChange(fn: () => void): () => void {
   };
 }
 
-export function markSignedIn(on: boolean): void {
+const accountNow = (epoch: string, id: string) => JSON.stringify({ epoch, id });
+/** Whether `id` is already the account known for this session. */
+function sameSession(id: string): boolean {
+  try {
+    return !unshared && isSignedIn() && localStorage.getItem(LOGBOOK_ACCOUNT_KEY) === accountNow(sessionEpoch(), id);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `id`: the account, when it's known, so what's written before the API is next asked has an owner (lib/account.ts reads
+ * it). The account already known for this session is still the same session: what waits for it keeps waiting for it.
+ */
+export function markSignedIn(on: boolean, id?: string): void {
+  if (!(on && id && sameSession(id))) startSession(on ? id : undefined);
+  // biome-ignore lint/suspicious/noDocumentCookie: a plain flag cookie; the Cookie Store API isn't in Safari.
+  document.cookie = `${NAME}=${on ? "1" : ""}; Path=/; Max-Age=${on ? 60 * 60 * 24 * 60 : 0}; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
+  void identifyMember(on);
+  window.dispatchEvent(new Event(SIGNED_IN_EVENT));
+}
+
+function startSession(id: string | undefined): void {
   thisTab = newEpoch();
   try {
     localStorage.setItem(SESSION_KEY, thisTab);
-    localStorage.removeItem(LOGBOOK_ACCOUNT_KEY);
+    if (id) localStorage.setItem(LOGBOOK_ACCOUNT_KEY, accountNow(thisTab, id));
+    else localStorage.removeItem(LOGBOOK_ACCOUNT_KEY);
     unshared = false;
   } catch {
     // Not kept: other tabs still see the old marker, so they're told it can't be trusted.
     unshared = true;
     channel?.postMessage("unshared");
   }
-  // biome-ignore lint/suspicious/noDocumentCookie: a plain flag cookie; the Cookie Store API isn't in Safari.
-  document.cookie = `${NAME}=${on ? "1" : ""}; Path=/; Max-Age=${on ? 60 * 60 * 24 * 60 : 0}; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
-  void identifyMember(on);
-  window.dispatchEvent(new Event(SIGNED_IN_EVENT));
 }

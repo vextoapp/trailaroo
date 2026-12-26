@@ -1,0 +1,77 @@
+"use client";
+import { ct } from "@trailaroo/core/community-i18n";
+import { useEffect, useRef, useState } from "react";
+import { type OutboxEntry, outbox } from "@/lib/outbox";
+import { dayText } from "@/lib/recorder/format";
+import { logbookAccount } from "@/lib/recorder/hike";
+import { isSignedIn, onSessionChange, sessionEpoch, sessionShared } from "@/lib/signed-in";
+import { waitingWrites, writeKind } from "@/lib/waiting-writes";
+
+type Shown = ReturnType<typeof waitingWrites> & { me: string | undefined };
+
+/** "Not sent yet" on You (docs/mockups/profile.html): nothing at all unless a write needs explaining or a decision. */
+export function WaitingWrites() {
+  const [shown, setShown] = useState<Shown>();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    let latest = 0;
+    const refresh = async () => {
+      const mine = ++latest;
+      const me = await logbookAccount();
+      const entries = await outbox().entries();
+      if (!live || mine !== latest) return;
+      const followed = sessionShared();
+      // Signed in, but the API hasn't said as whom yet: nothing can be said about whose these are.
+      setShown(me === undefined && followed && isSignedIn() ? undefined : { me, ...waitingWrites(entries, me, followed ? sessionEpoch() : undefined) });
+    };
+    const update = () => void refresh().catch((e) => console.error("waiting writes:", e));
+    update();
+    const offs = [outbox().subscribe(update), onSessionChange(update)];
+    return () => {
+      live = false;
+      for (const off of offs) off();
+    };
+  }, []);
+
+  if (!shown || shown.others + shown.unclaimed.length + shown.expired.length === 0) return null;
+  const { me, others, unclaimed, expired } = shown;
+
+  const row = (e: OutboxEntry, note: string, action: "status.sendAsMe" | "status.sendAgain", send: () => Promise<unknown>) => {
+    const kind = writeKind(e);
+    const what = ct(`waiting.kind.${kind}`);
+    const day = dayText(e.createdAt);
+    // The row goes once it's dealt with: the heading takes the focus, so keyboard users aren't dropped.
+    const act = (task: () => Promise<unknown>) => () => {
+      heading.current?.focus();
+      void task().catch((err) => console.error("waiting writes:", err));
+    };
+    return (
+      <li key={e.key} className="row wait-row">
+        <span className="grow">
+          <strong>{what}</strong>
+          <span className="meta">{kind === "deleteAccount" ? ct("waiting.deleteNote", { day }) : note}</span>
+        </span>
+        <span className="actions">
+          {/* An old request to delete an account is never sent from here: it's asked for again, with its confirmation. */}
+          {kind !== "deleteAccount" && <button type="button" className="btn" aria-label={ct("waiting.actionFor", { action: ct(action), what, day })} onClick={act(send)}>{ct(action)}</button>}
+          <button type="button" className="btn btn-quiet" aria-label={ct("waiting.actionFor", { action: ct("status.discard"), what, day })} onClick={act(() => outbox().discard(e.key))}>{ct("status.discard")}</button>
+        </span>
+      </li>
+    );
+  };
+
+  return (
+    <section aria-labelledby="wait-h">
+      <h2 id="wait-h" ref={heading} tabIndex={-1}>{ct("waiting.title")}</h2>
+      {me !== undefined && unclaimed.length + expired.length > 0 && (
+        <ul className="rows">
+          {unclaimed.map((e) => row(e, ct("waiting.whose", { day: dayText(e.createdAt) }), "status.sendAsMe", () => outbox().claim(e.key, me)))}
+          {expired.map((e) => row(e, ct("status.expired"), "status.sendAgain", () => outbox().retry(e.key)))}
+        </ul>
+      )}
+      {others > 0 && <p className="meta log-note">{others === 1 ? ct("waiting.othersOne") : ct("waiting.others", { count: others })}</p>}
+    </section>
+  );
+}

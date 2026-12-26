@@ -176,7 +176,7 @@ describe("outbox", () => {
     const api = fakeApi([200, 200]);
     const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch: api.fetch, name: `t${n++}`, autoFlush: false, account: async () => who.id });
     const edit = await box.enqueue({ method: "PATCH", path: "/v1/activities/a", body: { name: "Mine" }, owner: "account-a" });
-    const other = await box.enqueue({ method: "POST", path: "/v1/x" });
+    const other = await box.enqueue({ method: "POST", path: "/v1/x", owner: "account-b" });
     await box.flush(); // B is signed in: A's edit waits, and isn't refused for being sent under B
     expect(api.calls.map((c) => c.key)).toEqual([other]);
     who.id = undefined; // signed out (or offline): it still waits

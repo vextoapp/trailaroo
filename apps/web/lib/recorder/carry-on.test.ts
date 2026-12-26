@@ -160,12 +160,17 @@ describe("uploads once the signal returns", () => {
   it("doesn't send a write the server asked to wait with, while there's still no answer", async () => {
     const { outbox } = await import("../outbox");
     nav.onLine = true;
+    // Known from earlier in this session, so its writes go out though the API can't say who it is now.
+    kept.set("ta-session", "s");
+    kept.set("ta-logbook-account", JSON.stringify({ epoch: "s", id: "account-a" }));
     writeStatus = 429;
     for (let i = 0; i < 3; i++) {
       await outbox().enqueue({ method: "PUT", path: "/v1/me/favourites/x" });
       await outbox().flush();
     }
+    expect(sent.length).toBeGreaterThan(0);
     await wait(5000); // its own first wait is over: the next is much longer than the recorder's
+    asked = 0;
     online();
     await idle();
     sent = [];
