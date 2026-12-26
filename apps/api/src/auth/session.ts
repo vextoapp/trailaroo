@@ -14,8 +14,14 @@ export const sessionMiddleware = (auth: Auth) =>
     await next();
   });
 
-/** 401 unless someone is signed in. */
+/**
+ * 401 unless someone is signed in. The app's outbox names the account each write is for (X-Account-Id): if the cookie
+ * is someone else's by now, it's a 409 and nothing runs, so a write can't land in the wrong account.
+ */
 export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
-  if (!c.get("user")) return c.json({ error: "sign_in_required" }, 401);
+  const user = c.get("user");
+  if (!user) return c.json({ error: "sign_in_required" }, 401);
+  const meant = c.req.header("x-account-id");
+  if (meant !== undefined && meant !== user.id) return c.json({ error: "wrong_account" }, 409);
   await next();
 });
