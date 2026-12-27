@@ -132,6 +132,101 @@ export function orderPieces(lines: Position[][]): Position[][] {
 }
 
 /**
+ * A stretch between two junctions, or a straight link over a short break (`line` null). `a` and `b` are its ends' keys;
+ * `piece` is the one it was cut from.
+ */
+type Stretch = { a: string; b: string; line: Position[] | null; piece: number };
+
+/** Whether every stretch can be reached from `from`. */
+function allReached(stretches: Stretch[], from: string): boolean {
+  const seen = new Set([from]);
+  let left = stretches;
+  for (;;) {
+    const next = left.filter((s) => !seen.has(s.a) && !seen.has(s.b));
+    if (next.length === left.length) return !left.length;
+    for (const s of left) if (seen.has(s.a) || seen.has(s.b)) seen.add(s.a).add(s.b);
+    left = next;
+  }
+}
+
+/**
+ * The pieces as one continuous walk that uses every mapped stretch exactly once, or null when there isn't one. Pieces
+ * are cut at junctions, so a side trip or a loop's access path is walked where it leaves the trail. A new line starts
+ * only after a break of up to `maxLinkM`: a small gap, or the way back from a short dead end. Starts at the end of the
+ * walk nearest `start`, but at a dead end rather than a junction: that's the far end of the path to a loop, where people
+ * set off. When the walk ends where it began, it starts at `start` itself.
+ */
+export function inOneWalk(lines: Position[][], start: Position, maxLinkM: number): Position[][] | null {
+  const key = (p: Position) => `${p[0]},${p[1]}`;
+  const at = new Map<string, Position>();
+  const degree = new Map<string, number>();
+  const pieces = lines.map((l) => l.filter((p, i) => i === 0 || key(p) !== key(l[i - 1] as Position))).filter((l) => l.length > 1);
+  for (const l of pieces) for (const [i, p] of l.entries()) {
+    at.set(key(p), p);
+    degree.set(key(p), (degree.get(key(p)) ?? 0) + (i === 0 || i === l.length - 1 ? 1 : 2));
+  }
+  const stretches: Stretch[] = [];
+  for (const [piece, l] of pieces.entries()) {
+    let from = 0;
+    for (let i = 1; i < l.length; i++) {
+      const k = key(l[i] as Position);
+      if (i < l.length - 1 && degree.get(k) === 2 && k !== key(start)) continue;
+      stretches.push({ a: key(l[from] as Position), b: k, line: l.slice(from, i + 1), piece });
+      from = i;
+    }
+  }
+
+  // A walk can only begin or end where an odd number of stretches meet, so all but two of those must be linked in pairs.
+  const odd = [...degree].filter(([, d]) => d % 2).map(([k]) => k);
+  const metres = (a: string, b: string) => distanceM(at.get(a) as Position, at.get(b) as Position);
+  let links: Stretch[] | null = null, ends: string[] = [], linkedM = Infinity;
+  const pair = (left: string[], unpaired: string[], made: Stretch[], m: number) => {
+    if (unpaired.length > 2 || m >= linkedM) return;
+    const [a, ...others] = left;
+    if (a === undefined) {
+      if (allReached([...stretches, ...made], stretches[0]?.a ?? "")) { links = made; ends = unpaired; linkedM = m; }
+      return;
+    }
+    pair(others, [...unpaired, a], made, m);
+    for (const b of others) {
+      const linkM = metres(a, b);
+      if (linkM <= maxLinkM) pair(others.filter((o) => o !== b), unpaired, [...made, { a, b, line: null, piece: -1 }], m + linkM);
+    }
+  };
+  pair(odd, [], [], 0);
+  if (!links) return null;
+
+  // Fleury's algorithm: never take a stretch that cuts off part of what's left. Of those it can take, carry on along
+  // the same piece if possible, then prefer one in its mapped direction, and take a link only when it has to.
+  const nearest = (keys: string[]) => keys.reduce((a, b) => (distanceM(start, at.get(b) as Position) < distanceM(start, at.get(a) as Position) ? b : a));
+  const deadEnds = ends.filter((k) => degree.get(k) === 1);
+  let here = nearest([deadEnds, ends, stretches.map((s) => s.a)].find((keys) => keys.length) as string[]);
+  let left = [...stretches, ...(links as Stretch[])], last: Stretch | undefined;
+  const walk: Position[][] = [[]];
+  while (left.length) {
+    const far = (s: Stretch) => (s.a === here ? s.b : s.a);
+    const carriesOn = (s: Stretch) => s.piece === last?.piece && Math.abs(stretches.indexOf(s) - stretches.indexOf(last)) === 1;
+    const order = (s: Stretch) => {
+      if (!s.line) return 3;
+      if (carriesOn(s)) return 0;
+      return s.a === here ? 1 : 2;
+    };
+    const next = left
+      .filter((s) => (s.a === here || s.b === here) && allReached(left.filter((o) => o !== s), far(s)))
+      .reduce((a, b) => (order(b) < order(a) ? b : a));
+    if (next.line) {
+      const line = next.a === here ? next.line : [...next.line].reverse();
+      const current = walk.at(-1) as Position[];
+      current.push(...(current.length ? line.slice(1) : line));
+      last = next;
+    } else walk.push([]);
+    here = far(next);
+    left = left.filter((s) => s !== next);
+  }
+  return walk;
+}
+
+/**
  * The unmapped distance in a route split into pieces: the shortest straight links that would join
  * every piece, in metres. Pieces that share a point, or where one ends on the other (a junction), count as joined.
  */

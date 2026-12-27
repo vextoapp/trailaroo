@@ -11,7 +11,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
-import { bbox, gapsM, inMultiPolygon, multiLineLengthM, orderPieces, type Position, simplify, stitch } from "../../packages/core/src/geo";
+import { bbox, gapsM, inMultiPolygon, inOneWalk, multiLineLengthM, orderPieces, type Position, simplify, stitch } from "../../packages/core/src/geo";
+import { inSeparatePieces, MAX_BREAK_M } from "../../packages/core/src/navigation";
 import { ACTIVE_REGION } from "../../packages/core/src/regions";
 import { routeTagTags } from "../../packages/core/src/suitability";
 import { type SurfaceKind, surfaceKind, surfaceRuns } from "../../packages/core/src/surface";
@@ -122,7 +123,7 @@ for (const r of relations) {
   if (wayMembers.some((m) => !ways.get(m.ref)?.every((n) => nodes.has(n)))) { skip("incomplete in the region extract"); continue; }
   if (r.members.some((m) => m.type === "r")) { skip("route of routes"); continue; }
   const segments = wayMembers.map((m) => (ways.get(m.ref) ?? []).map((n) => nodes.get(n)).filter((p): p is Position => !!p));
-  const lines = orderPieces(stitch(segments));
+  let lines = orderPieces(stitch(segments));
   if (!lines.length) { skip("no ways"); continue; }
   // Many disconnected pieces means the mapped route has gaps, so its length can't be trusted yet.
   if (lines.length > MAX_PIECES) { skip("too many gaps to measure"); continue; }
@@ -131,6 +132,11 @@ for (const r of relations) {
   const longest = lines.reduce((a, b) => (b.length > a.length ? b : a));
   if (!inRegion(longest[0] as Position)) { skip("starts outside the region"); continue; }
   if (gapsM(lines) > MAX_GAP_SHARE * lengthM) { skip("gaps over 10% of the mapped length"); gapped.push(name); continue; }
+  let start = longest[0] as Position;
+  // Side trips and loops with an access path are left in pieces that end partway along each other. Where one walk covers
+  // it all, store that, so the distance along the lines is the distance along the trail. Otherwise leave it as it is.
+  const walk = inSeparatePieces({ lines }) ? inOneWalk(lines, start, MAX_BREAK_M) : null;
+  if (walk) { lines = walk; start = walk[0]?.[0] as Position; }
   // Surface of each way, keyed by its node pairs, so it survives stitching the ways into lines.
   const pairKind = new Map<string, SurfaceKind>();
   const key = (a: Position, b: Position) => `${a[0]},${a[1]}|${b[0]},${b[1]}`;
@@ -153,7 +159,7 @@ for (const r of relations) {
     name,
     family,
     lengthM,
-    start: round(longest[0] as Position),
+    start: round(start),
     bbox: bbox(lines).map(round6) as Trail["bbox"],
     ...optional("from"),
     ...optional("to"),
