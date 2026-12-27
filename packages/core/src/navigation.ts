@@ -54,16 +54,36 @@ const BREAK_SLACK_M = 100;
 /** The longest break to hold the alert for: over a longer one a real wrong turn would be told far too late. */
 const MAX_HOLD_M = 500;
 
+/** Two pieces this close partway along are joined there: twice what simplifying the lines can move them, and rounding. */
+const MEET_M = 10;
+
 /** The two ends of piece `l` are numbers 2l and 2l + 1. */
 const pieceOf = (end: number) => end >> 1;
+
+/** Whether two lines cross. Flat, which is accurate enough over one trail. */
+function cross(a: Position[], b: Position[]): boolean {
+  const side = (p: Position, q: Position, r: Position) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return a.slice(1).some((q, i) => b.slice(1).some((s, j) => {
+    const p = a[i] as Position, r = b[j] as Position;
+    return side(p, q, r) !== side(p, q, s) && side(r, s, p) !== side(r, s, q);
+  }));
+}
+/** Whether two pieces meet anywhere along them. Simplifying can drop the point they share, so near enough counts too. */
+const meet = (a: Position[], b: Position[]): boolean =>
+  cross(a, b) || a.some((p) => nearestOnLines(p, [b]).distM <= MEET_M) || b.some((p) => nearestOnLines(p, [a]).distM <= MEET_M);
 
 /**
  * The gaps in the mapped trail: where a piece, or a group of pieces, is more than HOLD_BREAK_M from all the rest. Each
  * has the end nearest the other side on both sides, and how far across it is from there. `group` says which pieces are
  * joined, directly or through others. `toPiece[e][l]` is how far end `e` is from piece `l`.
  */
-function gapsBetween(toPiece: number[][]): { gaps: { end: number; m: number }[]; group: number[] } {
-  let now = toPiece[0]?.map((_, l) => l) ?? [];
+function gapsBetween(drawn: Position[][], toPiece: number[][]): { gaps: { end: number; m: number }[]; group: number[] } {
+  let now = drawn.map((_, l) => l);
+  // Pieces that meet partway along are joined, however far off their ends are.
+  for (const [i, a] of drawn.entries()) for (const [j, b] of drawn.slice(0, i).entries()) {
+    const from = now[i], to = now[j] as number;
+    if (from !== to && meet(a, b)) now = now.map((g) => (g === from ? to : g));
+  }
   let group = now;
   const gaps: { end: number; m: number }[] = [];
   /** The end in group `a` nearest to group `b`. */
@@ -95,7 +115,7 @@ function holdsOf(trail: FollowTrail) {
   const toPiece = ends.map((end) => drawn.map((l) => nearestOnLines(end, [l]).distM));
   // Where another piece passes the end the trail carries on there.
   const loose = (end: number) => toPiece[end]?.every((m, l) => l === pieceOf(end) || m > OFF_ROUTE.triggerM) ?? false;
-  const { gaps, group } = gapsBetween(toPiece);
+  const { gaps, group } = gapsBetween(drawn, toPiece);
   // Most breaks between one piece and the next as stored are only where a side branch starts or finishes. The way over
   // may not be mapped when the pieces are in different groups, or when it's short and neither end joins another piece.
   const stored = breaks(drawn).flatMap(({ m }, i) => {

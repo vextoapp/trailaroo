@@ -3,6 +3,7 @@ import trailFile from "../data/trails.json";
 import { distanceM, lineLengthM, multiLineLengthM, nearestOnLines, type Position } from "../src/geo";
 import { bearingDeg, type FollowTrail, followTrailOf, inBreak, nearestOnTrail, OFF_ROUTE, type OffRoute, offRoute, progress, repairer, repairLine, sunset, timeToGoS, toDms } from "../src/navigation";
 import type { Gap } from "../src/recording";
+import { trailSchema } from "../src/trail";
 
 /** A position `east` and `north` metres from a point near Canberra, on the same sphere as geo.ts. */
 const M_PER_DEG = (Math.PI / 180) * 6_371_008.8;
@@ -277,6 +278,15 @@ describe("inBreak", () => {
     expect(inBreak(m(500, 70), m(500, 30), partway)).toBe(true);
     expect(inBreak(m(0), m(-60), partway)).toBe(false);
   });
+  it("is false when the pieces cross or touch partway along: they're joined there, however far off their ends are", () => {
+    const crossing = { ...trail, lines: [[m(0), m(500), m(1000)], [m(500, -500), m(500), m(500, 500)]] };
+    expect(inBreak(m(10), m(-60), crossing)).toBe(false);
+    // The point they share can be simplified away, which leaves no point of either near the crossing.
+    const simplified = { ...trail, lines: [[m(0), m(1000)], [m(500, -500), m(500, 500)]] };
+    expect(inBreak(m(10), m(-60), simplified)).toBe(false);
+    const touching = { ...trail, lines: [[m(0), m(1000)], [m(0, 500), m(500, 5), m(1000, 500)]] };
+    expect(inBreak(m(10), m(-60), touching)).toBe(false);
+  });
   it("holds at a break of up to 100 m that neither end joins, though the pieces meet elsewhere", () => {
     const ring = (gapM: number) => ({ ...trail, lines: [[m(0), m(500)], [m(500 + gapM), m(500 + gapM, 300), m(0, 300), m(0, 20)]] });
     expect(inBreak(m(490), m(540), ring(80))).toBe(true);
@@ -285,7 +295,7 @@ describe("inBreak", () => {
     expect(inBreak(m(490), m(540), ring(150))).toBe(false);
   });
   it("on the region's trails, holds at a real gap and not at a side branch", () => {
-    const real = (slug: string) => followTrailOf(trailFile.trails.find((t) => t.slug === slug) as unknown as FollowTrail);
+    const real = (slug: string) => followTrailOf(trailSchema.parse(trailFile.trails.find((t) => t.slug === slug)));
     const north = ([lon, lat]: Position, n: number): Position => [lon, lat + n / 111_195];
     const heldAt = (t: FollowTrail) => t.lines.flatMap((l) => [l[0] as Position, l.at(-1) as Position]).filter((p) => inBreak(p, north(p, 60), t));
     const murramarang = real("murramarang-south-coast-walk-2702047");
