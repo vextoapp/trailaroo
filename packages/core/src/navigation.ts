@@ -29,7 +29,7 @@ const REPAIR_WITHIN_M = 50;
  * it gets the same slack as the gap's two ends together (50 m each): enough for a road or car park, but not for pieces
  * that are stored in an odd order or kilometres apart.
  */
-const MAX_BREAK_M = 2 * REPAIR_WITHIN_M;
+export const MAX_BREAK_M = 2 * REPAIR_WITHIN_M;
 /** The breaks between one piece and the next as stored: the two ends and how far apart they are. (A loop's end and start aren't pieces to join.) */
 function breaks(drawn: Position[][]): { ends: [Position, Position]; m: number }[] {
   return drawn.slice(1).map((l, i) => {
@@ -37,13 +37,13 @@ function breaks(drawn: Position[][]): { ends: [Position, Position]; m: number }[
     return { ends, m: distanceM(...ends) };
   });
 }
-const drawnLines = (trail: FollowTrail) => trail.lines.filter((l) => l.length > 1);
+const drawnLines = (trail: Pick<FollowTrail, "lines">) => trail.lines.filter((l) => l.length > 1);
 /**
  * Whether the trail's map is in separate pieces: more than MAX_BREAK_M between the end of one and the start of the next.
- * Mostly they're only stored out of order; sometimes part of the trail isn't mapped. Either way the distance along the
- * lines isn't the distance along the trail, so there's no telling how far is left.
+ * Mostly a side branch leaves from partway along another piece; sometimes part of the trail isn't mapped. Either way the
+ * distance along the lines isn't the distance along the trail, so there's no telling how far is left.
  */
-export const inSeparatePieces = (trail: FollowTrail): boolean => breaks(drawnLines(trail)).some((b) => b.m > MAX_BREAK_M);
+export const inSeparatePieces = (trail: Pick<FollowTrail, "lines">): boolean => breaks(drawnLines(trail)).some((b) => b.m > MAX_BREAK_M);
 
 /** Crossing a break wider than this means being more than 25 m from both pieces, so off the trail as far as the alert knows. */
 const HOLD_BREAK_M = 2 * OFF_ROUTE.triggerM;

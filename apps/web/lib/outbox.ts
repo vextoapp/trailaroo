@@ -60,8 +60,11 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     }, backoffMs(attempts));
   };
 
-  /** "next": go on to the next entry. "stop": keep the order and stop (offline, signed out, or the server asks to wait). */
-  async function sendOne(entry: OutboxEntry): Promise<"next" | "stop"> {
+  /**
+   * "next": go on to the next entry. The others keep the order and stop. "offline": the request got no answer.
+   * "stop": signed out, or the server asks to wait.
+   */
+  async function sendOne(entry: OutboxEntry): Promise<"next" | "stop" | "offline"> {
     if (now() - entry.createdAt > MAX_AGE_MS) {
       await db.outbox.update(entry.key, { state: "expired" });
       emit({ type: "expired", key: entry.key });
@@ -77,7 +80,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
         credentials: "same-origin",
       });
     } catch {
-      return "stop"; // offline or the server can't be reached: keep the order; the "online" event or the next start resends
+      return "offline"; // offline or the server can't be reached: keep the order; the "online" event or the next start resends
     }
     const body: unknown = await res.json().catch(() => null);
     if (res.ok) {
@@ -114,7 +117,8 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
 
   /**
    * Sends queued writes oldest first, stopping at the first one that can't be sent yet. One flush runs at a time;
-   * a flush asked for while one runs makes it go round again, so a write added mid-flush isn't left waiting.
+   * a flush asked for while one runs makes it go round again, so a write added mid-flush isn't left waiting, nor is
+   * the queue when "online" fires before the last offline send has failed. Not when the server answered "wait".
    */
   function flush(): Promise<void> {
     if (flushing) {
@@ -126,16 +130,14 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
         do {
           again = false;
           const queued = (await db.outbox.orderBy("createdAt").toArray()).filter((e) => e.state === "queued");
-          let stopped = false;
+          let result: Awaited<ReturnType<typeof sendOne>> = "next";
           for (const entry of queued) {
             // A write for one account waits while anyone else is signed in; the writes behind it still go.
             if (entry.owner !== undefined && account && (await account()) !== entry.owner) continue;
-            if ((await sendOne(entry)) === "stop") {
-              stopped = true;
-              break;
-            }
+            result = await sendOne(entry);
+            if (result !== "next") break;
           }
-          if (stopped) break;
+          if (result === "stop") break;
         } while (again);
       } finally {
         flushing = undefined;
