@@ -1,7 +1,7 @@
 import { APP_NAME, t } from "@trailaroo/core";
 import type { Metadata } from "next";
 
-export const metadata: Metadata = { title: t("privacy.title") };
+export const metadata: Metadata = { title: t("privacy.title"), alternates: { canonical: "/privacy" } };
 
 /** What we count and keep (docs/mockups/privacy.html). */
 export default function Privacy() {
