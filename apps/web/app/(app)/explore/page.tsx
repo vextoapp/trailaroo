@@ -7,7 +7,7 @@ import { asPhoto, TrailCover } from "@/components/trail-cover";
 import { listTrails } from "@/lib/trails";
 import { type ExploreCard, ExploreView } from "../explore-view";
 
-export const metadata: Metadata = { title: t("explore.title") };
+export const metadata: Metadata = { title: t("explore.title"), alternates: { canonical: "/explore" } };
 
 export const revalidate = 300;
 

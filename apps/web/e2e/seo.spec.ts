@@ -40,3 +40,10 @@ test("The New here strip is in the server HTML, so showing it never pushes the t
   const html = await (await request.get("/trails/black-mountain-summit-walk-11325858")).text();
   expect(html).toContain('class="newhere"');
 });
+
+test("robots.txt points to a sitemap that lists the public pages and no private ones", async ({ request }) => {
+  expect(await (await request.get("/robots.txt")).text()).toMatch(/^Sitemap: .+\/sitemap\.xml$/m);
+  const xml = await (await request.get("/sitemap.xml")).text();
+  for (const path of ["/explore", "/trails/black-mountain-summit-walk-11325858"]) expect(xml).toContain(`${path}</loc>`);
+  for (const path of ["/saved", "/you", "/record", "/moderation"]) expect(xml).not.toContain(`${path}</loc>`);
+});
