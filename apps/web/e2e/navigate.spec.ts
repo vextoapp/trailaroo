@@ -695,7 +695,28 @@ test("a gap choice still waiting to go shows after a reload, goes with the next 
     if (patches.length === 2 && answer.gaps[0]) answer.gaps[0].addedM = 150;
     return route.fulfill({ response: res, json: answer });
   });
+  // It shows as chosen only once it's saved on the phone, or a reload in between would lose it. The save is held open here.
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    let hold = true;
+    window.addEventListener("save-now", () => { hold = false; }, { once: true });
+    // Dexie commits as soon as the add is done, which would end the hold.
+    const commit = IDBTransaction.prototype.commit;
+    IDBTransaction.prototype.commit = function (this: IDBTransaction) { if (!hold) commit.call(this); };
+    IDBObjectStore.prototype.add = function (this: IDBObjectStore, ...args: Parameters<typeof add>) {
+      const wait = () => { if (hold) this.count().onsuccess = wait; };
+      if (this.name === "outbox") {
+        wait();
+        document.documentElement.dataset.saving = "yes";
+      }
+      return add.apply(this, args);
+    };
+  });
   await fill(page, 1, /^Follow the trail, /).click();
+  await expect(page.locator("html")).toHaveAttribute("data-saving", "yes");
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "false");
+  await page.evaluate(() => window.dispatchEvent(new Event("save-now")));
   await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "true");

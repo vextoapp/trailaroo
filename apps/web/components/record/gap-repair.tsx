@@ -63,8 +63,8 @@ export function GapNotice({ gap, trail, onChoose }: { gap: Gap; trail?: FollowTr
 
 /**
  * A finished hike's gaps and how to change them. On the phone the recording is changed and sent again; a hike only in
- * the account is changed through the outbox, one choice at a time, and shown changed straight away. Once the account
- * answers, its gaps and stats (`answer`) are shown, with any choice still waiting over them.
+ * the account is changed through the outbox, one choice at a time, and shown changed once it's saved there. Once the
+ * account answers, its gaps and stats (`answer`) are shown, with any choice still waiting over them.
  */
 export function useGapRepair(source: { kind: "local"; recording: Recording } | { kind: "server"; activity: ApiActivityDetail; queued: QueuedChoice[] }) {
   const stored = source.kind === "local" ? source.recording.gaps : source.activity.gaps;
@@ -115,13 +115,10 @@ export function useGapRepair(source: { kind: "local"; recording: Recording } | {
       const owner = await signedInAccount();
       if (!owner) throw new Error("can't tell whose hike this is");
       const key = uuidv7();
+      // Shown as chosen only once it's saved on the phone, or a reload in between would lose it. The account can't
+      // have answered yet: sending starts after the save.
+      await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: { gapRepairs: [{ from, repair: choice.repair }] }, key, owner });
       setChosen((list) => [...list, { key, from, repair: choice.repair }]);
-      try {
-        await outbox().enqueue({ method: "PATCH", path: `/v1/activities/${id}`, body: { gapRepairs: [{ from, repair: choice.repair }] }, key, owner });
-      } catch (e) {
-        setChosen((list) => list.filter((c) => c.key !== key));
-        throw e;
-      }
     } catch (e) {
       console.error(e);
       setFailed(true);
