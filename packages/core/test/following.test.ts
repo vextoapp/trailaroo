@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import trailFile from "../data/trails.json";
-import { type Following, follow, onTrailAt, progressOf, TURN_M } from "../src/following";
+import { beenBack, type Following, follow, onTrailAt, progressOf, TURN_M } from "../src/following";
 import { distanceM, lineLengthM, multiLineLengthM, type Position } from "../src/geo";
 import { type FollowTrail, followTrailOf, inSeparatePieces } from "../src/navigation";
 
@@ -321,5 +321,71 @@ describe("a loop that finishes 200 m from its start", () => {
     expect(before.returnM).toBeCloseTo((before.toGoM as number) + 200, 0);
     const after = last(walk(trail, path([1000, 0], [0, 0], [0, 200], [0, 1000], [500, 1000])));
     expect(after.returnM).toBeCloseTo(after.toGoM as number, 0);
+  });
+});
+
+it("knows the far end of a one-way trail, and only that", () => {
+  expect(last(walk(oneWay, path([0, 0], [0, 1990]))).atEnd).toBe(true);
+  expect(last(walk(oneWay, path([0, 2000], [0, 10]))).atEnd).toBe(true);
+  expect(last(walk(oneWay, path([0, 0], [0, 1900]))).atEnd).toBe(false);
+  expect(last(walk(oneWay, path([0, 0], [0, 2000], [0, 1900]))).atEnd).toBe(false);
+  expect(walk(oneWay, path([0, 2000], [0, 1900]))[0]?.atEnd).toBe(false);
+  expect(last(walk(loop, path([0, 0], [0, 1000], [1000, 1000], [1000, 0], [0, 0]))).atEnd).toBe(false);
+});
+
+describe("being back where the recording started", () => {
+  /** As the recorder keeps it: worked out with each fix, from the one before. */
+  const back = (trail: FollowTrail, fixes: Position[], o: { start?: Position; accuracy?: number } = {}) => {
+    let s: Following | undefined, was = false;
+    return fixes.map((p) => {
+      s = follow(s, p, o.accuracy ?? 5, trail).following;
+      was = beenBack(was, s, trail, p, o.accuracy ?? 5, o.start ?? (fixes[0] as Position));
+      return was;
+    });
+  };
+  const wideCorners: [number, number][] = [[0, 0], [1000, 0], [1000, 1000], [0, 1000], [0, 200]];
+  const wide = trailOf(wideCorners, "loop");
+  it("comes with the finish, on a loop that ends where it started", () => {
+    const all = back(loop, path([0, 0], [0, 1000], [1000, 1000], [1000, 0], [0, 0]));
+    expect(all.slice(0, -20)).not.toContain(true);
+    expect(last(all)).toBe(true);
+  });
+  it("waits for the walk from the finish to the start, then stays on the way to the car", () => {
+    expect(last(back(wide, path(...wideCorners)))).toBe(false);
+    expect(last(back(wide, path(...wideCorners, [0, 60])))).toBe(false);
+    expect(last(back(wide, path(...wideCorners, [0, 40])))).toBe(true);
+    expect(last(back(wide, path(...wideCorners, [0, 0], [-300, 0])))).toBe(true);
+  });
+  it("is measured to where the recording started, not where the trail does", () => {
+    const start = at(-300, 0), round = path([0, 0], [0, 1000], [1000, 1000], [1000, 0], [0, 0]);
+    expect(last(back(loop, round, { start }))).toBe(false);
+    expect(last(back(loop, [...round, ...path([0, 0], [-300, 0])], { start }))).toBe(true);
+  });
+  it("comes when they've turned back and got there, and goes when they head out again", () => {
+    expect(last(back(oneWay, path([0, 0], [0, 800], [0, 100])))).toBe(false);
+    expect(last(back(oneWay, path([0, 0], [0, 800], [0, 0])))).toBe(true);
+    expect(last(back(oneWay, path([0, 0], [0, 800], [0, 0], [0, 300])))).toBe(false);
+  });
+  it("goes when they carry on past where they joined, to the other end", () => {
+    expect(last(back(oneWay, path([0, 1000], [0, 1500], [0, 1000])))).toBe(true);
+    expect(last(back(oneWay, path([0, 1000], [0, 1500], [0, 960])))).toBe(true);
+    expect(last(back(oneWay, path([0, 1000], [0, 1500], [0, 700])))).toBe(false);
+  });
+  it("isn't for passing near the start with more of the trail to go", () => {
+    // A hairpin: 700 m along, the trail comes back to 40 m from where it began.
+    const hairpin = trailOf([[0, 0], [0, 350], [40, 350], [40, 0], [900, 0]], "one-way");
+    expect(back(hairpin, path([0, 0], [0, 350], [40, 350], [40, 0], [900, 0]))).not.toContain(true);
+    const turned = back(hairpin, path([0, 0], [0, 350], [40, 350], [40, 0], [300, 0], [40, 0]));
+    expect(turned).not.toContain(true);
+  });
+  it("comes at the far end of a one-way trail that ends where it began", () => {
+    const ring = trailOf([[0, 0], [0, 500], [500, 500], [500, 0], [20, 0]], "one-way");
+    expect(last(back(ring, path([0, 0], [0, 500], [500, 500], [500, 0], [20, 0])))).toBe(true);
+  });
+  it("needs a fix good enough to count", () => {
+    const s = last(walk(wide, path(...wideCorners))).s;
+    expect(beenBack(false, s, wide, at(0, 0), 60, at(0, 0))).toBe(false);
+    expect(beenBack(false, s, wide, at(0, 0), 50, at(0, 0))).toBe(true);
+    expect(beenBack(false, undefined, wide, at(0, 0), 5, at(0, 0))).toBe(false);
   });
 });

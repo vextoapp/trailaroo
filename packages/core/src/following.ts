@@ -1,5 +1,6 @@
 import { distanceM, type Position } from "./geo";
 import { type FollowTrail, inSeparatePieces, MAX_BREAK_M, OFF_ROUTE, progress } from "./navigation";
+import { countsForDistance } from "./recording";
 
 /** How far someone has to go back the other way before they count as having turned round. GPS wobble is well under this. */
 export const TURN_M = 60;
@@ -11,6 +12,8 @@ const JUST_JOINED_M = 100;
 const FINISH_M = OFF_ROUTE.triggerM;
 /** This far from the last place on the trail, that place says nothing about where someone is now. */
 const CURRENT_M = 50;
+/** Back where the recording started, this close to it: under trees GPS can be this far out. */
+const HOME_M = 50;
 
 /**
  * Where someone is on the trail they follow, and which way they're going. Kept with the recording, so it survives a
@@ -106,7 +109,10 @@ export type TrailProgress = {
   /** Null on the way back, when "done" means nothing. Both null until it's clear which way they're going. */
   doneM: number | null;
   toGoM: number | null;
-  /** To the end and then back to where they joined: what's left of the day. 0 once finished. */
+  /**
+   * To the end and then back to where they joined: what's left of the day. 0 once finished: what's left then isn't on
+   * the trail, so it's measured from where they are.
+   */
   returnM: number | null;
   /**
    * Along the trail to `trail.start` (not always the first point of its line), the shorter way round on a loop. Null when
@@ -114,6 +120,8 @@ export type TrailProgress = {
    */
   startM: number | null;
   finished: boolean;
+  /** At the far end of a one-way trail: they may walk back, or be picked up. */
+  atEnd: boolean;
 };
 
 /** Null on a trail whose map is in separate pieces: none of these numbers would be true. */
@@ -127,8 +135,8 @@ export function progressOf(s: Following, trail: FollowTrail): TrailProgress | nu
   const viaFinishM = L - fromStartM + closingM, straightM = distanceM(s.p, trail.start);
   const unmapped = closingM > MAX_BREAK_M && (viaFinishM < fromStartM || straightM > fromStartM + CURRENT_M);
   const startM = !loop ? fromStartM : unmapped ? null : Math.max(Math.min(fromStartM, viaFinishM), straightM);
-  if (s.finished) return { towards: "end", doneM: L, toGoM: 0, returnM: 0, startM, finished: true };
-  const rest = { startM, finished: false };
+  if (s.finished) return { towards: "end", doneM: L, toGoM: 0, returnM: 0, startM, finished: true, atEnd: false };
+  const rest = { startM, finished: false, atEnd: false };
   if (!s.clear) return { towards: "end", doneM: null, toGoM: null, returnM: null, ...rest };
   const outM = Math.max(0, (s.reversed ? -1 : 1) * s.netM);
   if (s.back) {
@@ -138,5 +146,17 @@ export function progressOf(s: Following, trail: FollowTrail): TrailProgress | nu
   const toGoM = loop ? Math.max(0, L - outM) : s.reversed ? s.atM : L - s.atM;
   // Someone who joined a loop partway round may already have been from its finish to its start (a metre for rounding).
   const closingAhead = s.reversed ? s.atM - toGoM <= 1 : s.atM + toGoM >= L - 1;
-  return { towards: "end", doneM: outM, toGoM, returnM: loop ? toGoM + (closingAhead ? closingM : 0) : 2 * toGoM + outM, ...rest };
+  return { towards: "end", doneM: outM, toGoM, returnM: loop ? toGoM + (closingAhead ? closingM : 0) : 2 * toGoM + outM, ...rest, atEnd: !loop && toGoM <= FINISH_M };
+}
+
+/**
+ * Whether they've been back where the recording started since they went all the way, or turned back and came to the end
+ * of the way back. Worked out with each fix from the one before (`was`), so it stays true on the way to the car, but not
+ * for someone who had turned back and then carries on along the trail past where they joined: that's on to its other end.
+ */
+export function beenBack(was: boolean, s: Following | undefined, trail: FollowTrail, p: Position, accuracy: number, start: Position): boolean {
+  const r = s && progressOf(s, trail);
+  const walked = r && (r.finished || r.atEnd || (r.towards === "start" && r.toGoM !== null && r.toGoM <= HOME_M));
+  if (!walked) return false;
+  return was || (countsForDistance(accuracy) && distanceM(p, start) <= HOME_M);
 }
