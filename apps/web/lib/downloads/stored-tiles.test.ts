@@ -160,6 +160,22 @@ describe("a database that is slow to open", () => {
     expect(network).not.toHaveBeenCalled();
   });
 
+  it("a cancelled request stops waiting for the database: MapLibre has few slots and frees one only when it settles", async () => {
+    const { db } = await held(); // never answers
+    const cancel = async (network: AddProtocolAction, afterMs: number) => {
+      const abort = new AbortController();
+      const got = withStored(db, network, 20)({ url: tileUrl("terrain"), type: "arrayBuffer" }, abort);
+      setTimeout(() => abort.abort(), afterMs);
+      return got;
+    };
+    await expect(cancel(noSignal, 60)).rejects.toMatchObject({ name: "AbortError" });
+    await expect(cancel(silent, 60)).rejects.toMatchObject({ name: "AbortError" });
+    // Cancelled before the network was even asked.
+    const network = fakeNetwork();
+    await expect(cancel(network, 0)).rejects.toMatchObject({ name: "AbortError" });
+    expect(network).not.toHaveBeenCalled();
+  });
+
   it("says a point is covered however late the answer comes", async () => {
     const { db, answer } = await held();
     let covered: boolean | undefined;

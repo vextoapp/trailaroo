@@ -220,6 +220,28 @@ test("signal returning while the phone's database is still answering leaves no o
 // Longer than the app waits before it also tries the network, which with no signal fails at once.
 const SLOW_MS = 3000;
 
+test("signal returning while the phone's database stays silent still gives an online map", async ({ page }) => {
+  await stubOnline(page);
+  await page.route(TILES, (route) => route.abort());
+  await holdDatabase(page);
+  await page.goto(trailUrl);
+  await trailMap(page).scrollIntoViewIfNeeded();
+  await expect(page.locator(".trail-map canvas")).toBeVisible();
+  await page.evaluate(() => { sessionStorage.setItem("noSignal", "1"); sessionStorage.setItem("holdDatabase", "1"); });
+  await page.reload();
+  await trailMap(page).scrollIntoViewIfNeeded();
+  await expect(page.locator(".trail-map .map-status")).toHaveText("Loading map…");
+  await page.waitForTimeout(300); // the map's code has loaded and is waiting on the database
+  await signalBack(page);
+  await page.waitForTimeout(SLOW_MS);
+  // The database still hasn't answered.
+  await expect(page.locator(".trail-map canvas")).toBeVisible();
+  await expect(page.locator(".trail-map .map-colour")).toBeVisible();
+  await expect(offlineMessage(page)).toHaveCount(0);
+  await releaseDatabase(page);
+  await expect(flyButton(page)).toBeVisible();
+});
+
 test("with no signal, a trail map draws from the phone though its database is slow", async ({ page }) => {
   await stubOnline(page);
   await page.route(TILES, (route) => route.abort());

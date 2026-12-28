@@ -68,17 +68,25 @@ async function fromPhone(db: DownloadsDb, versions: Versions, url: string): Prom
   }
 }
 
+/** Rejects when the request is cancelled. */
+const cancelled = ({ signal }: AbortController) =>
+  new Promise<never>((_, fail) => {
+    if (signal.aborted) fail(signal.reason);
+    signal.addEventListener("abort", () => fail(signal.reason), { once: true });
+  });
+
 /** `network` (the pmtiles protocol), asked only for what isn't stored on the phone. */
 export function withStored(db: DownloadsDb, network: AddProtocolAction, waitMs = WAIT_MS): AddProtocolAction {
   const versions = watchVersions(db, waitMs);
   return async (request, abort) => {
     const phone = () => fromPhone(db, versions.now() ?? NONE, request.url).catch(() => undefined);
-    await versions.soon;
+    if (!versions.now()) await Promise.race([versions.soon, cancelled(abort)]);
     if (versions.now()) return (await phone()) ?? network(request, abort);
     // The database is slow: ask the network too and take whichever has it first. If the network fails (no signal),
-    // the phone may still answer.
+    // the phone may still answer. A cancelled request waits for neither: MapLibre allows only a few at once.
     const fetched = network(request, abort);
-    return Promise.any([fetched, versions.answered.then(phone).then((stored) => stored ?? fetched)]).catch(() => fetched);
+    const either = Promise.any([fetched, versions.answered.then(phone).then((stored) => stored ?? fetched)]).catch(() => fetched);
+    return Promise.race([either, cancelled(abort)]);
   };
 }
 

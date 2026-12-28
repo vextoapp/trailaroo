@@ -327,7 +327,8 @@ export default function TrailMap(props: Props) {
     // With no connection, build the map only if the phone has tiles there.
     if (!navigator.onLine && (offline || !buildOffline)) {
       let left = false;
-      const slow = setTimeout(() => setOffline(true), WAIT_MS); // say so meanwhile; a late yes takes it back
+      // Say so meanwhile (a late yes takes it back), unless signal has returned: then build the map.
+      const slow = setTimeout(() => (navigator.onLine ? setBuildOffline(true) : setOffline(true)), WAIT_MS);
       void storedAt(middle).then((yes) => {
         if (left) return;
         clearTimeout(slow);
