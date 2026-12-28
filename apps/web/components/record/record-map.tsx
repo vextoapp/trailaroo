@@ -1,12 +1,14 @@
 "use client";
 import { ACTIVE_REGION, bbox, type Position } from "@trailaroo/core/client";
 import type { FollowTrail } from "@trailaroo/core/navigation";
+import { ot } from "@trailaroo/core/offline-i18n";
 import { rt } from "@trailaroo/core/record-i18n";
 import type { Fix, Gap, Point, Span } from "@trailaroo/core/recording";
 import type { FeatureCollection } from "geojson";
 import maplibregl, { type FilterSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
+import { canDownload, useDownload } from "@/lib/downloads/index-store";
 import { gapLines, trackLines } from "@/lib/recorder/track-lines";
 import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "../map/basemap";
 
@@ -101,6 +103,9 @@ export default function RecordMap(props: Props) {
   const [drawn, setDrawn] = useState(false); // every tile in view has arrived or failed
   const pushedAt = useRef(0);
   const { points, pauses, gaps, trail, here, followMe, back, point, heading, frame, onPick } = props;
+  const download = useDownload(trail?.slug ?? "");
+  /** The trail being followed isn't on the phone and could be. Not said about a hike that's finished (`fit`). */
+  const couldDownload = trail && !props.fit && !download && canDownload();
 
   // The map is created once per mount; later props go in through setData.
   useEffect(() => {
@@ -230,7 +235,7 @@ export default function RecordMap(props: Props) {
   return (
     <>
       <section ref={el} className="map-canvas" aria-label={props.label ?? rt("record.map.label")} tabIndex={-1} data-picking={onPick ? "" : undefined} />
-      {(offline ? !drawn : !ready) && <p className="map-status" role="status">{rt(offline ? "map.offline" : "map.loading")}</p>}
+      {(offline ? !drawn : !ready) && <p className="map-status" role="status">{!offline ? rt("map.loading") : couldDownload ? rt("map.offline") : ot("map.offlineShort")}</p>}
     </>
   );
 }

@@ -10,6 +10,8 @@ import { cellOf } from "@trailaroo/core/weather";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { DifficultyBadge } from "@/components/difficulty-badge";
+import { DownloadButton } from "@/components/downloads/download-button";
+import { KeptNote } from "@/components/downloads/kept-note";
 import { ElevationProfile } from "@/components/elevation-profile";
 import { Icon } from "@/components/icon";
 import { IntentLink } from "@/components/intent-link";
@@ -186,6 +188,7 @@ export default async function TrailPage({ params }: Params) {
         <RememberViewed slug={trail.slug} name={trail.name} park={trail.park} />
       </div>
       {photos.length ? <PhotoCarousel photos={photos} label={trail.name} priority /> : <TrailCover trail={trail} className="trail-cover" />}
+      <KeptNote slug={trail.slug} />
       <div className="gh-head">
         <h1>{trail.name}</h1>
         <div className="sub">
@@ -209,6 +212,7 @@ export default async function TrailPage({ params }: Params) {
             <StartTrail trail={{ slug: trail.slug, name: trail.name, lines: trail.lines, lengthM: trail.lengthM, start: trail.start, stats: trail.stats && { routeType: trail.stats.routeType } }}>
               <Icon id="i-play" />{tt("trail.startThis")}
             </StartTrail>
+            <DownloadButton slug={trail.slug} />
             <SaveButton slug={trail.slug} name={trail.name} labelled />
             <ShareButton title={trail.name} url={url} label={tt("trail.share")} />
             <a className="btn" href="#getting-there"><Icon id="i-pin" small />{tt("trail.directionsShort")}</a>

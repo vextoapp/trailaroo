@@ -38,7 +38,7 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 .app-main { padding: var(--space-4) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-8) calc(var(--space-4) + env(safe-area-inset-left)); max-width: 1440px; margin: 0 auto; }
 .preview-banner { margin-bottom: var(--space-4); }
 .map > .map-canvas { position: absolute; inset: 0; } /* beats .maplibregl-map { position: relative } */
-.map-status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); pointer-events: none; } /* the map stays usable while the basemap loads */
+.map-status { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-4); text-align: center; color: var(--text-muted); pointer-events: none; } /* the map stays usable while the basemap loads */
 .maplibregl-ctrl-attrib { font-family: var(--font-sans); }
 
 /* ---------- Golden hour, app layout (mirrors docs/mockups home, explore, trail) ---------- */
@@ -60,7 +60,7 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 .explore .float-switch { bottom: calc(var(--space-5) + env(safe-area-inset-bottom)); }
 .trail-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4) 0; }
 .trail-top .newhere { flex: 1; min-width: 240px; }
-html[data-seen-home] .newhere { display: none; }
+html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .trail-cover { position: relative; aspect-ratio: 21 / 8; border-radius: var(--radius-m); overflow: hidden; }
 .trail-cover svg { width: 70%; height: 82%; }
 .cover > .cover-photo { position: absolute; inset: 0; }
@@ -99,6 +99,14 @@ html[data-seen-home] .newhere { display: none; }
 /* Trail page sections (mirror trail.html's page styles) */
 .trail .gh-body > div { min-width: 0; } /* lets the sights row scroll inside the column instead of widening the page */
 .trail .fact-actions { margin-bottom: var(--space-2); }
+.dl-guide .btn { margin-top: var(--space-4); }
+/* The download: its place is kept from the start, so nothing moves when the button or its state arrives. */
+.fact-actions .dl { flex: 1 0 100%; min-height: var(--tap); }
+@media (min-width: 640px) { .trail .fact-actions { align-items: flex-start; } .fact-actions .dl { flex: 0 0 16rem; } } /* a tall state stretches no button beside it */
+.fact-actions .dl[data-boxed] { padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface); }
+.fact-actions .dl > .btn:first-child { width: 100%; }
+.dl:has(> [role="status"]:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; } /* focus goes to the hidden status line */
+.kept-note { margin-top: var(--space-4); }
 .trail .start-trail { min-height: var(--tap-trail); font-size: var(--step-1); }
 @media (max-width: 639px) { .trail .start-trail { flex-basis: 100%; } }
 .share-status { align-self: center; }

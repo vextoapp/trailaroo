@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { tilesAround } from "../../../packages/core/src/tile-cover";
 import { FIXTURE_SLUG } from "./fixtures";
 import { startGps } from "./gps";
-import { landArchive, squareTile } from "./map-file";
+import { landArchive, pixelIs, squareTile } from "./map-file";
 
 test.use({ serviceWorkers: "block" }); // so every tile request reaches the route
 
@@ -68,24 +68,6 @@ async function seed(page: Page, at: Position, maxZoom = 14): Promise<void> {
   );
 }
 
-/** Whether the map's pixel at this share of its width and height is `colour` (a CSS colour or token). */
-async function pixelIs(page: Page, map: ReturnType<typeof recordMap>, x: number, y: number, colour: string): Promise<boolean> {
-  const png = (await map.screenshot()).toString("base64");
-  return page.evaluate(
-    async ({ png, x, y, colour }) => {
-      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-      const g = new OffscreenCanvas(image.width, image.height).getContext("2d");
-      if (!g) return false;
-      g.drawImage(image, 0, 0);
-      const got = g.getImageData(Math.floor(image.width * x), Math.floor(image.height * y), 1, 1).data;
-      g.fillStyle = colour.startsWith("--") ? getComputedStyle(document.documentElement).getPropertyValue(colour).trim() : colour;
-      g.fillRect(0, 0, 1, 1);
-      const want = g.getImageData(0, 0, 1, 1).data;
-      return [0, 1, 2].every((i) => Math.abs((got[i] ?? 0) - (want[i] ?? 0)) <= 3);
-    },
-    { png, x, y, colour },
-  );
-}
 const ME = "#2F80ED"; // record-map.tsx: the position dot
 
 /** From the next load, the app's read of the downloads waits until `releaseDatabase`: a phone slow to answer. */

@@ -1,0 +1,130 @@
+"use client";
+import { DEFAULT_LOCALE } from "@trailaroo/core/client";
+import { type OfflineMessageKey, ot } from "@trailaroo/core/offline-i18n";
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/icon";
+import { type DownloadState, type Entry, entries } from "@/lib/downloads/index-store";
+import { isIosBrowser } from "@/lib/install";
+import { IosGuide } from "./ios-guide";
+import { heldFor, useHeld, useOnline } from "./use-held";
+
+const megabytes = new Intl.NumberFormat(DEFAULT_LOCALE, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
+const sizeOf = (bytes: number) => megabytes.format(Math.max(bytes / 1_000_000, 0.1));
+
+/** What's read out when a download starts and when it ends. The other states are only shown. */
+const SAID: Partial<Record<DownloadState, OfflineMessageKey>> = {
+  waiting: "dl.waiting", downloading: "dl.downloading", updating: "dl.updating", paused: "dl.paused", failed: "dl.failed", "no-room": "dl.noRoom", ready: "dl.ready",
+};
+const TONE = { "i-check": "live", "i-pause": "pending", "i-alert": "removed", "i-clock": undefined, "i-download": undefined } as const;
+type Line = { icon: keyof typeof TONE; words: string; tone?: "pending"; said?: boolean };
+
+const STOPPED: Record<NonNullable<Entry["stopped"]>, Line> = {
+  paused: { icon: "i-pause", words: ot("dl.paused") },
+  failed: { icon: "i-alert", words: ot("dl.failedLine") },
+  "no-room": { icon: "i-alert", words: ot("dl.noRoom") },
+};
+
+function linesFor(state: DownloadState, { percent = 0, bytes, unlisted }: { percent?: number; bytes?: number; unlisted?: boolean }, online: boolean): Line[] {
+  switch (state) {
+    case "waiting": return [{ icon: "i-clock", words: ot("dl.waiting") }];
+    case "downloading": return [{ icon: "i-download", words: ot("dl.downloadingPercent", { n: percent }) }];
+    case "updating": return [{ icon: "i-check", words: ot("dl.ready") }, { icon: "i-download", words: ot("dl.updatingPercent", { n: percent }) }];
+    case "ready": return [{ icon: "i-check", words: bytes ? ot("dl.readySize", { size: sizeOf(bytes) }) : ot("dl.ready") }];
+    case "newer-map": return [{ icon: "i-check", words: ot(online && !unlisted ? "dl.newerMap" : "dl.ready") }];
+    case "broken": return [{ icon: "i-alert", tone: "pending", words: ot(unlisted ? "dl.brokenUnlisted" : "dl.broken") }];
+    default: return [STOPPED[state]];
+  }
+}
+
+/** The button for a state. An unlisted trail has nothing to fetch, and without signal there's no newer map to get. */
+function offerFor(state: DownloadState | undefined, unlisted: boolean | undefined, online: boolean): "download" | "tryAgain" | "update" | undefined {
+  if (unlisted) return undefined;
+  if (state === undefined || state === "no-room" || state === "broken") return "download";
+  if (state === "failed") return "tryAgain";
+  return state === "newer-map" && online ? "update" : undefined;
+}
+
+export default function DownloadStateBox({ slug }: { slug: string }) {
+  const entry = useHeld(slug);
+  const online = useOnline();
+  const [guide, setGuide] = useState(false);
+  /** Tapped, and the list doesn't show it yet: what to show until then, and what the list said. */
+  const [asked, setAsked] = useState<{ as: DownloadState; was: string }>();
+  /** It couldn't even be written down, so the list has nothing to say about it. */
+  const [lost, setLost] = useState(false);
+  const status = useRef<HTMLParagraphElement>(null);
+
+  const now = `${entry?.state} ${entry?.stopped}`;
+  if (asked && asked.was !== now) setAsked(undefined);
+  const state = asked?.as ?? entry?.state ?? (lost ? "failed" : undefined);
+  // Why an update or a repair stopped. One that only waits for signal says so without any; the rest is about trying again.
+  const stopped = (state === "newer-map" || state === "broken") && !entry?.unlisted && (online || entry?.stopped === "paused") ? entry?.stopped : undefined;
+  const offer = offerFor(state, entry?.unlisted, online);
+
+  const word = stopped ?? state;
+  const saying = word && SAID[word] ? ot(SAID[word]) : "";
+  // Nothing is announced on opening the page, only what happens from then on.
+  const [atFirst] = useState(saying);
+  const [happened, setHappened] = useState(false);
+  if (!happened && saying !== atFirst) setHappened(true);
+  const said = happened ? saying : "";
+
+  // Opening a downloaded trail looks whether it's all still there, then carries on with what isn't finished.
+  useEffect(() => {
+    const held = heldFor(slug);
+    if (!held) return;
+    const look = async () => {
+      const { check, settleMissing } = await import("@/lib/downloads/upkeep");
+      const { downloads } = await import("@/lib/downloads/downloader");
+      await check(held.osmId);
+      for (const missing of await downloads.resume()) await settleMissing(missing);
+    };
+    look().catch((error) => console.error("downloads", error));
+  }, [slug]);
+
+  // The button that was tapped has gone: focus goes to the words in its place.
+  useEffect(() => {
+    if (asked) status.current?.focus();
+  }, [asked]);
+
+  async function start(what: "download" | "update"): Promise<void> {
+    setLost(false);
+    setAsked({ as: what === "update" ? "updating" : "waiting", was: now });
+    try {
+      if (what === "update" && entry) await (await import("@/lib/downloads/upkeep")).updateMap(entry.osmId);
+      else await (await import("@/lib/downloads/downloader")).downloads.add(slug);
+    } catch (error) {
+      console.error("downloads", error);
+      setLost(true);
+    }
+    setAsked(undefined);
+  }
+  const onTap = () => {
+    if (offer === "update") void start("update");
+    else if (isIosBrowser() && entries().length === 0) setGuide(true);
+    else void start("download");
+  };
+
+  const lines = state ? linesFor(state, entry ?? {}, online) : [];
+  const saidLines = stopped ? 0 : lines.length; // with `stopped`, only its own line is read out
+  return (
+    <div className="dl" data-boxed={state ? "" : undefined}>
+      {lines.map((line, i) => <StatusLine key={line.icon} {...line} said={said !== "" && i < saidLines} />)}
+      {(state === "downloading" || state === "updating") && <div className="bar" aria-hidden="true"><span style={{ width: `${entry?.percent ?? 0}%` }} /></div>}
+      {offer && (
+        <button type="button" className="btn" onClick={onTap}>
+          {offer === "download" && <Icon id="i-download" small />}
+          {ot(`dl.${offer}`)}
+        </button>
+      )}
+      {stopped && <StatusLine {...STOPPED[stopped]} said={said !== ""} />}
+      <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said}</p>
+      <IosGuide open={guide} onClose={() => setGuide(false)} onAnyway={() => { setGuide(false); void start("download"); }} />
+    </div>
+  );
+}
+
+/** `said`: the status line has the same words, so this one is only for the eye. */
+function StatusLine({ icon, words, tone, said }: Line) {
+  return <p className="status-line" data-state={tone ?? TONE[icon]} aria-hidden={said || undefined}><Icon id={icon} small />{words}</p>;
+}
