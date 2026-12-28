@@ -1,6 +1,6 @@
 # M5 part 1: download a trail
 
-29 December 2026. Status: draft, waiting for approval.
+29 December 2026. Status: approved by Mohammad, 29 December 2026.
 
 M5 (docs/SPEC.md > M5 Offline and install) is split into three designs, built in this order. This document covers the first only.
 
