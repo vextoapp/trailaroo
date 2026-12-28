@@ -8,7 +8,7 @@ import { CORRIDOR_M, type Tile, tilesAround } from "@trailaroo/core/tile-cover";
 import * as z from "zod/mini";
 import { trailSchema } from "../recorder/kept-trails";
 import { TILES_URL } from "../tiles";
-import { type Download, type DownloadsDb, headerKey, MAX_ZOOM, type MapFile, openDownloads, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
+import { type Download, type DownloadsDb, headerKey, isNewer, MAX_ZOOM, type MapFile, openDownloads, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
 import { type DownloadState, type Entry, entries, isRunning, publish, setLeftovers } from "./index-store";
 import { hostedMap, MapChanged, type MapSource } from "./map-source";
 import * as pagePack from "./page-pack";
@@ -205,6 +205,9 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   async function sweep(): Promise<void> {
     const { rows, damaged } = await readAll();
     if (damaged) return; // it may be using them
+    // A kept page runs the code it came with for as long as it's kept. What a later release stores isn't in these rows,
+    // so nothing is cleared here: the mark makes that release's own code do it.
+    if (isNewer(db)) return setLeftovers(true);
     const packs = rows.flatMap(({ active, pending }) => [active, pending]).filter((pack) => pack !== undefined);
     const tiles = new Set(packs.flatMap((pack) => pack.tiles));
     const headers = new Set(packs.flatMap((pack) => FILES.map((file) => headerKey(pack[file], file))));

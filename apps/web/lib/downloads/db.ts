@@ -29,11 +29,20 @@ export type DownloadsDb = Dexie & {
   headers: EntityTable<StoredHeader, "key">;
 };
 
+/** Goes up with every change to the tables. Older kept pages then leave clearing to the newer code (`isNewer`). */
+const VERSION = 1;
+
 export function openDownloads(name = "trailaroo-offline"): DownloadsDb {
   const db = new Dexie(name) as DownloadsDb;
-  db.version(1).stores({ downloads: "osmId, slug", tiles: "key", headers: "key" });
+  db.version(VERSION).stores({ downloads: "osmId, slug", tiles: "key", headers: "key" });
   return db;
 }
+
+/**
+ * Whether a later release has changed the phone's database, so it may hold things this code doesn't know about. Only once
+ * it's open. `db.verno` can't say: it stays at this code's own version. The browser's number is Dexie's times ten.
+ */
+export const isNewer = (db: DownloadsDb): boolean => db.backendDB().version > VERSION * 10;
 
 const packSchema = z.object({ basemap: z.string(), terrain: z.string(), tiles: z.array(z.string()), files: z.array(z.string()), trail: trailSchema, bytes: z.number(), at: z.number() });
 const downloadSchema = z.object({

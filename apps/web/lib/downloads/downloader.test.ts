@@ -1,10 +1,11 @@
 import "fake-indexeddb/auto"; // before Dexie, which looks for IndexedDB as it loads
 import type { Position } from "@trailaroo/core/client";
 import { CORRIDOR_M, type Tile, tilesAround } from "@trailaroo/core/tile-cover";
+import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Download, type DownloadsDb, headerKey, MAX_ZOOM, type MapFile, openDownloads, tileKey } from "./db";
 import { createDownloads } from "./downloader";
-import { type DownloadState, type Entry, entries, subscribe } from "./index-store";
+import { type DownloadState, type Entry, entries, hasDownloads, subscribe } from "./index-store";
 import { MapChanged, type MapSource } from "./map-source";
 import { APP_FILES, MAP_ASSETS, MAP_FILES, PAGES } from "./page-pack";
 
@@ -1193,4 +1194,69 @@ it("never clears pieces while a download can't be read: it may be using them", a
   await downloads.add("far-3");
   await expectWhole("far-3");
   expect(await storedTiles()).toEqual(expect.arrayContaining(keysOf("near-1", "v1")));
+});
+
+describe("a kept page's code, after a later release has changed the phone's database", () => {
+  const AREA_FILE = "/_next/static/chunks/areas.js";
+  /** Opens the phone's database as that release would, and stores a map area that no download names. */
+  async function laterRelease() {
+    vi.spyOn(console, "warn").mockImplementation(() => {}); // Dexie says it's making way for the upgrade
+    const later = new Dexie(db.name);
+    later.version(2).stores({ downloads: "osmId, slug", tiles: "key", headers: "key", areas: "id" });
+    await later.table("areas").put({ id: 1, tiles: ["area-tile"] });
+    await later.table("tiles").put({ key: "area-tile", data: new ArrayBuffer(1) });
+    await later.table("headers").put({ key: "area-header" });
+    later.close();
+    for (const [name, url] of [[APP_FILES, AREA_FILE], [MAP_ASSETS, "/map/area.json"], [PAGES, "/trails/area"]] as const) await store(name).put(url, new Response("area"));
+  }
+  async function expectAreaWhole() {
+    expect(await db.tiles.get("area-tile")).toBeDefined();
+    expect(await db.headers.get("area-header")).toBeDefined();
+    expect([held(APP_FILES), held(MAP_ASSETS), held(PAGES)]).toEqual([expect.arrayContaining([AREA_FILE]), expect.arrayContaining(["/map/area.json"]), expect.arrayContaining(["/trails/area"])]);
+  }
+
+  it.each([["one", () => tab().remove(1)], ["all", () => tab().removeAll()]])("removing %s takes it off the list, and leaves the pieces for the newer code to clear", async (_name, remove) => {
+    await tab().add("near-1");
+    await laterRelease();
+    const had = await storedTiles();
+    await remove();
+    expect(await db.downloads.count()).toBe(0);
+    expect(entries()).toEqual([]);
+    expect(await storedTiles()).toEqual(had);
+    await expectAreaWhole();
+    expect(hasDownloads()).toBe(true); // so the newer code looks, though the list is empty
+  });
+
+  it("a database upgraded while this page is open counts too", async () => {
+    const downloads = tab();
+    await downloads.add("near-1");
+    await laterRelease();
+    await downloads.resume();
+    await downloads.remove(1);
+    await expectAreaWhole();
+  });
+
+  it("a download that loses signal pauses, and finishes later", async () => {
+    await laterRelease();
+    before = afterTiles(20, noSignal);
+    await tab().add("near-1");
+    expect(entry(1)?.state).toBe("paused");
+    await expectAreaWhole();
+    before = () => {};
+    nav.onLine = true;
+    await tab().resume();
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1");
+    await expectAreaWhole();
+  });
+
+  it("a full phone says so, and marks what it couldn't clear", async () => {
+    await laterRelease();
+    vi.spyOn(db.tiles, "put").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    await tab().add("near-1");
+    expect(entry(1)?.state).toBe("no-room");
+    expect(await row(1)).toMatchObject({ stop: "no-room" });
+    await expectAreaWhole();
+    expect(localStorage.getItem("ta-downloads-left")).toBe("1");
+  });
 });
