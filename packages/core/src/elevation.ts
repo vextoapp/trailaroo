@@ -74,3 +74,11 @@ export function routeType(lines: Position[][], roundtrip?: string): RouteType {
   const loose = ends.some((p, i) => !ends.some((q, j) => j !== i && distanceM(p, q) <= 300));
   return loose ? "one-way" : "loop";
 }
+
+/**
+ * Where people set off on a trail stored as one walk (inOneWalk). A loop keeps `mapped`, where OSM's route begins: mostly
+ * a car park or sign, while the walk may start at the tip of a side path, such as a lookout. A one-way trail starts at
+ * its end, not partway along.
+ */
+export const startPin = (walk: Position[][], mapped: Position, roundtrip?: string): Position =>
+  routeType(walk, roundtrip) === "loop" ? mapped : (walk[0]?.[0] ?? mapped);
