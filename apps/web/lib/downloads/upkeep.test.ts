@@ -579,7 +579,31 @@ describe("refresh", () => {
     expect((await row(1))?.active?.at).toBe(clock);
   });
 
+  /** The order copies are gone through in: random, so the tests set it. `restoreAllMocks` puts it back. */
+  const inOrder = () => void vi.spyOn(Math, "random").mockReturnValue(0);
+  const inReverse = () => {
+    let next = 1;
+    vi.spyOn(Math, "random").mockImplementation(() => { next /= 2; return next; });
+  };
+
+  it("a copy that always fails doesn't keep the others from being refreshed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    trails["mid-2"] = { osmId: 2, line: [[149.9, -34.2], [149.905, -34.2]] };
+    const { refresh } = await withDownloads("near-1", "mid-2", "far-3");
+    const then = clock;
+    before = (what) => { if (what === "/v1/trails/near-1") throw new Error("HTTP 500"); };
+    const refreshed = async () => (await db.downloads.toArray()).map((d) => d.active?.at);
+    clock += 25 * HOUR;
+    inOrder();
+    await through(refresh());
+    expect(await refreshed()).toEqual([then, then, then]); // it came first, so this time it stopped there
+    inReverse();
+    await through(refresh());
+    expect(await refreshed()).toEqual([then, clock, clock]);
+  });
+
   it("on a connection that never answers it stops after the first copy", async () => {
+    inOrder();
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { refresh } = await withDownloads("near-1", "far-3");
     const was = await everything();
@@ -600,6 +624,7 @@ describe("refresh", () => {
   });
 
   it("goes on to the next after one that's gone, and after one another tab has just done", async () => {
+    inOrder();
     vi.spyOn(console, "error").mockImplementation(() => {});
     trails["mid-2"] = { osmId: 2, line: [[149.9, -34.2], [149.905, -34.2]] };
     const { downloads, refresh } = await withDownloads("near-1", "mid-2", "far-3");

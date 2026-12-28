@@ -111,7 +111,9 @@ export function createUpkeep({ downloads = phoneDownloads, map = hostedMap, lock
         if (old.length === 0) return;
         await offerNewerMaps().catch(logged);
         // Without an answer for one there'll be none for the rest, and a download the person asks for waits meanwhile.
-        for (const d of old) if (!(await renew(d, { map: false, when: isOld }))) return;
+        // In a new order each time, so one that always fails doesn't keep the same others waiting for ever.
+        const shuffled = old.map((d) => ({ d, place: Math.random() })).sort((a, b) => a.place - b.place);
+        for (const { d } of shuffled) if (!(await renew(d, { map: false, when: isOld }))) return;
       })),
     /** Fetches the newer map for one download, or for all that have one waiting. */
     updateMap: (osmId?: number): Promise<void> => quietly(async () => {
