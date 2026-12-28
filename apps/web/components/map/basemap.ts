@@ -30,14 +30,13 @@ export function ensureProtocol(): DownloadsDb {
 export const storedAt = (at: Position) => coversPoint(ensureProtocol(), at);
 
 /**
- * When signal returns, a map that was built or had an error without it asks again for its map and terrain tiles, in
- * place: the view and the other layers stay. `also` runs then too. Returns the function that stops listening.
+ * When signal returns, a map that was built without it or has had an error asks again for its map and terrain tiles, in
+ * place: the view and the other layers stay. Errors count while the phone says it's online too: on weak signal it does,
+ * and a map whose file never answered asks for nothing by itself. `also` runs then too. Returns the function that stops listening.
  */
 export function retryWhenBack(map: maplibregl.Map, also?: () => void): () => void {
   let missed = !navigator.onLine;
-  map.on("error", () => {
-    if (!navigator.onLine) missed = true;
-  });
+  map.on("error", () => { missed = true; });
   const back = () => {
     if (!missed) return;
     missed = false;
