@@ -1,9 +1,9 @@
 "use client";
 import { DEFAULT_LOCALE } from "@trailaroo/core/client";
 import { type OfflineMessageKey, ot } from "@trailaroo/core/offline-i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
-import { type DownloadState, type Entry, entries } from "@/lib/downloads/index-store";
+import type { DownloadState, Entry } from "@/lib/downloads/index-store";
 import { isIosBrowser } from "@/lib/install";
 import { IosGuide } from "./ios-guide";
 import { heldFor, useHeld, useOnline } from "./use-held";
@@ -32,6 +32,7 @@ function linesFor(state: DownloadState, { percent = 0, bytes, unlisted }: { perc
     case "ready": return [{ icon: "i-check", words: bytes ? ot("dl.readySize", { size: sizeOf(bytes) }) : ot("dl.ready") }];
     case "newer-map": return [{ icon: "i-check", words: ot(online && !unlisted ? "dl.newerMap" : "dl.ready") }];
     case "broken": return [{ icon: "i-alert", tone: "pending", words: ot(unlisted ? "dl.brokenUnlisted" : "dl.broken") }];
+    case "failed": return [unlisted ? { icon: "i-alert", words: ot("dl.failedUnlisted") } : STOPPED.failed];
     default: return [STOPPED[state]];
   }
 }
@@ -50,24 +51,33 @@ export default function DownloadStateBox({ slug }: { slug: string }) {
   const [guide, setGuide] = useState(false);
   /** Tapped, and the list doesn't show it yet: what to show until then, and what the list said. */
   const [asked, setAsked] = useState<{ as: DownloadState; was: string }>();
-  /** It couldn't even be written down, so the list has nothing to say about it. */
-  const [lost, setLost] = useState(false);
+  /** What was tapped couldn't even be written down, so the list knows nothing about it: what the list said then. */
+  const [lost, setLost] = useState<string>();
   const status = useRef<HTMLParagraphElement>(null);
 
   const now = `${entry?.state} ${entry?.stopped}`;
   if (asked && asked.was !== now) setAsked(undefined);
-  const state = asked?.as ?? entry?.state ?? (lost ? "failed" : undefined);
-  // Why an update or a repair stopped. One that only waits for signal says so without any; the rest is about trying again.
-  const stopped = (state === "newer-map" || state === "broken") && !entry?.unlisted && (online || entry?.stopped === "paused") ? entry?.stopped : undefined;
+  if (lost !== undefined && lost !== now) setLost(undefined);
+  const state = asked?.as ?? entry?.state ?? (lost !== undefined ? "failed" : undefined);
+  /** Why an update or a repair stopped. */
+  const stop = lost !== undefined && state !== "failed" ? "failed" : (state === "newer-map" || state === "broken") && !entry?.unlisted ? entry?.stopped : undefined;
+  // One that only waits for signal says so without any; the rest is about trying again.
+  const stopped = online || stop === "paused" || lost !== undefined ? stop : undefined;
   const offer = offerFor(state, entry?.unlisted, online);
+  const lines = state ? linesFor(state, entry ?? {}, online) : [];
 
-  const word = stopped ?? state;
-  const saying = word && SAID[word] ? ot(SAID[word]) : "";
-  // Nothing is announced on opening the page, only what happens from then on.
-  const [atFirst] = useState(saying);
-  const [happened, setHappened] = useState(false);
-  if (!happened && saying !== atFirst) setHappened(true);
-  const said = happened ? saying : "";
+  const word = stop ?? state;
+  const saying = word === "failed" && entry?.unlisted ? ot("dl.failedUnlisted") : word && SAID[word] ? ot(SAID[word]) : "";
+  // Nothing is announced on opening the page, only what happens from then on. Signal coming or going isn't news, so this
+  // goes by `stop`, not by whether it's shown.
+  const [heard, setHeard] = useState(saying);
+  const [said, setSaid] = useState("");
+  if (saying !== heard) {
+    setHeard(saying);
+    setSaid(saying);
+  }
+  /** What's shown is also what was last read out. */
+  const covered = said !== "" && said === saying && stop === stopped;
 
   // Opening a downloaded trail looks whether it's all still there, then carries on with what isn't finished.
   useEffect(() => {
@@ -87,37 +97,45 @@ export default function DownloadStateBox({ slug }: { slug: string }) {
     if (asked) status.current?.focus();
   }, [asked]);
 
+  // The button can also go by itself (signal lost, a repair that starts): if it had focus, the same.
+  const hadFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!offer && hadFocus.current) {
+      if (!covered) setSaid(lines[0]?.words ?? "");
+      status.current?.focus();
+    }
+    hadFocus.current = false;
+  });
+
   async function start(what: "download" | "update"): Promise<void> {
-    setLost(false);
+    setLost(undefined);
     setAsked({ as: what === "update" ? "updating" : "waiting", was: now });
     try {
       if (what === "update" && entry) await (await import("@/lib/downloads/upkeep")).updateMap(entry.osmId);
       else await (await import("@/lib/downloads/downloader")).downloads.add(slug);
     } catch (error) {
       console.error("downloads", error);
-      setLost(true);
+      setLost(now);
     }
     setAsked(undefined);
   }
   const onTap = () => {
     if (offer === "update") void start("update");
-    else if (isIosBrowser() && entries().length === 0) setGuide(true);
+    else if (isIosBrowser() && !entry && lost === undefined) setGuide(true);
     else void start("download");
   };
 
-  const lines = state ? linesFor(state, entry ?? {}, online) : [];
-  const saidLines = stopped ? 0 : lines.length; // with `stopped`, only its own line is read out
   return (
     <div className="dl" data-boxed={state ? "" : undefined}>
-      {lines.map((line, i) => <StatusLine key={line.icon} {...line} said={said !== "" && i < saidLines} />)}
+      {lines.map((line) => <StatusLine key={line.icon} {...line} said={said === line.words || (covered && !stopped)} />)}
       {(state === "downloading" || state === "updating") && <div className="bar" aria-hidden="true"><span style={{ width: `${entry?.percent ?? 0}%` }} /></div>}
       {offer && (
-        <button type="button" className="btn" onClick={onTap}>
+        <button ref={(el) => () => { hadFocus.current = document.activeElement === el; }} type="button" className="btn" onClick={onTap}>
           {offer === "download" && <Icon id="i-download" small />}
           {ot(`dl.${offer}`)}
         </button>
       )}
-      {stopped && <StatusLine {...STOPPED[stopped]} said={said !== ""} />}
+      {stopped && <StatusLine {...STOPPED[stopped]} said={covered} />}
       <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said}</p>
       <IosGuide open={guide} onClose={() => setGuide(false)} onAnyway={() => { setGuide(false); void start("download"); }} />
     </div>

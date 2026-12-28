@@ -8,8 +8,9 @@ import type { FeatureCollection } from "geojson";
 import maplibregl, { type FilterSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
-import { canDownload, useDownload } from "@/lib/downloads/index-store";
+import { canDownload } from "@/lib/downloads/index-store";
 import { gapLines, trackLines } from "@/lib/recorder/track-lines";
+import { useHeld } from "../downloads/use-held";
 import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "../map/basemap";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -103,7 +104,7 @@ export default function RecordMap(props: Props) {
   const [drawn, setDrawn] = useState(false); // every tile in view has arrived or failed
   const pushedAt = useRef(0);
   const { points, pauses, gaps, trail, here, followMe, back, point, heading, frame, onPick } = props;
-  const download = useDownload(trail?.slug ?? "");
+  const download = useHeld(trail?.slug ?? "");
   /** The trail being followed isn't on the phone and could be. Not said about a hike that's finished (`fit`). */
   const couldDownload = trail && !props.fit && !download && canDownload();
 

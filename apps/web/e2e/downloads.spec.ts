@@ -8,7 +8,7 @@ import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { build } from "esbuild";
 import type * as Downloader from "../lib/downloads/downloader";
 import { newEmail, signInByEmail } from "./auth";
-import { FIXTURE_SLUG } from "./fixtures";
+import { ACT_SLUG, FIXTURE_SLUG } from "./fixtures";
 import { startGps } from "./gps";
 import { pixelIs } from "./map-file";
 import { serveMap } from "./map-fixture";
@@ -245,7 +245,8 @@ test("a downloaded trail opens, shows its map and can be recorded in flight mode
   await expect(page.getByText("Hermitage Foreshore Walk")).toBeVisible();
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
-  await expect(page.locator(".live-map canvas")).toBeVisible();
+  // The harbour, west of the start: the stored map, not just the dot and the route.
+  await expect.poll(async () => { await page.clock.runFor(1000); return pixelIs(page, page.locator(".live-map .map-canvas"), 0.04, 0.5, "--map-water"); }, { timeout: 15_000 }).toBe(true);
   await expect(page.getByText("The map needs a connection")).toHaveCount(0);
   expect(map.requests.length).toBe(asked); // no tile was asked of the network
 });
@@ -366,6 +367,48 @@ test("a download from before a rename is moved when the new address is opened", 
   }
 });
 
+/**
+ * Records with no signal (and nothing asked of the real tile server), and waits until the record map has said `words`. It
+ * says them only until every tile in view has failed, so what it says is written down as it goes.
+ */
+async function expectRecordMapSays(page: Page, url: string, words: string): Promise<void> {
+  await page.addInitScript(() => {
+    const said = new Set<string>();
+    Object.assign(window, { said });
+    new MutationObserver(() => { const at = document.querySelector(".live-map .map-status"); if (at?.textContent) said.add(at.textContent); }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await page.goto(url);
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect.poll(async () => { await page.clock.runFor(100); return page.evaluate(() => [...(window as unknown as { said: Set<string> }).said].filter((s) => s !== "Loading map…")); }).toEqual([words]);
+}
+
+test("after a rename, the map doesn't suggest downloading a trail that's here", async ({ page, context }) => {
+  await startGps(context, page, [151.2652, -33.8517]);
+  await context.route("https://tiles.trailaroo.com/**", (route) => route.abort("internetdisconnected"));
+  await page.addInitScript(({ osmId }) => {
+    localStorage.setItem("ta-downloads", JSON.stringify({ all: [{ osmId, slug: `old-name-${osmId}`, state: "ready" }] }));
+    Object.defineProperty(navigator, "onLine", { get: () => false });
+    // The app would find nothing on the phone and empty the list; storage it can't write keeps it.
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) { if (key !== "ta-downloads") set.call(this, key, value); };
+  }, { osmId: OSM_ID });
+  await page.goto(trailUrl);
+  await expect(page.locator(".trail-map .map-status")).toHaveText("The map needs a connection.");
+  await expectRecordMapSays(page, `/record?trail=${FIXTURE_SLUG}`, "The map needs a connection.");
+});
+
+for (const [what, url, wording] of [
+  ["following a trail that isn't here", `/record?trail=${FIXTURE_SLUG}`, "The map needs a connection. Download the trail to use its map offline."],
+  ["following none", "/record", "The map needs a connection."],
+] as const) {
+  test(`the record map with no signal, ${what}`, async ({ page, context }) => {
+    await context.route("https://tiles.trailaroo.com/**", (route) => route.abort("internetdisconnected"));
+    await startGps(context, page, [151.2652, -33.8517]);
+    await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
+    await expectRecordMapSays(page, url, wording);
+  });
+}
+
 test("expired alerts stay hidden in a downloaded trail offline", async ({ page, context }) => {
   await serveMap(context);
   await page.clock.install();
@@ -481,6 +524,169 @@ test("Try again carries on, with focus on its words", async ({ page, context }) 
   await expect(words(page)).toHaveText([READY], { timeout: 20_000 });
 });
 
+/** The trail page once the app has had its look at the downloads: there are none, so it won't look again and put the list right. */
+async function openSettled(page: Page): Promise<void> {
+  await page.goto(trailUrl);
+  await expect(button(page, "Download")).toBeVisible();
+  await page.waitForLoadState();
+  await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
+}
+
+/** Writes the quick list alone, as another tab would: nothing is on the phone. */
+const setList = (page: Page, entry: object, percent?: number) =>
+  page.evaluate(({ entry, percent, slug, osmId }) => {
+    localStorage.setItem("ta-downloads", JSON.stringify({ all: [{ osmId, slug, ...entry }], progress: percent && { osmId, percent } }));
+    window.dispatchEvent(new Event("trailaroo:downloads"));
+  }, { entry, percent, slug: FIXTURE_SLUG, osmId: OSM_ID });
+
+/** Answers for the app's own code with `status` while `on()`, for the files that contain `marker`. */
+const failCode = (context: BrowserContext, marker: string, on: () => boolean) =>
+  context.route("**/_next/static/chunks/*.js", async (route) => {
+    const res = await route.fetch();
+    return on() && (await res.text()).includes(marker) ? route.fulfill({ status: 404 }) : route.fulfill({ response: res });
+  });
+
+test("when signal takes the focused Update button away, focus goes to the words", async ({ page, context }) => {
+  await serveMap(context);
+  await openSettled(page);
+  await setList(page, { state: "newer-map", bytes: 6_400_000 });
+  await button(page, "Update").focus();
+  await context.setOffline(true);
+  await expect(button(page, "Update")).toHaveCount(0);
+  await expect(status(page)).toBeFocused();
+  await expect(status(page)).toHaveText("Works offline");
+});
+
+test("when a repair starts by itself under the focused Download button, focus goes to the words", async ({ page, context }) => {
+  await serveMap(context);
+  await openSettled(page);
+  await setList(page, { state: "broken" });
+  await button(page, "Download").focus();
+  await setList(page, { state: "downloading" }, 10);
+  await expect(words(page)).toHaveText(["Downloading, 10%"]);
+  await expect(status(page)).toBeFocused();
+  await expect(status(page)).toHaveText("Downloading");
+});
+
+test("a button that goes away without focus takes none", async ({ page, context }) => {
+  await serveMap(context);
+  await openSettled(page);
+  await setList(page, { state: "newer-map", bytes: 6_400_000 });
+  await expect(button(page, "Update")).toBeVisible();
+  const share = page.locator(".fact-actions").getByRole("button", { name: "Share", exact: true });
+  await share.focus();
+  await context.setOffline(true);
+  await expect(button(page, "Update")).toHaveCount(0);
+  await expect(share).toBeFocused();
+});
+
+for (const [what, entry, tap, line] of [
+  ["Update", { state: "newer-map", bytes: 6_400_000 }, "Update", "Works offline. Newer map available:"],
+  ["repair", { state: "broken" }, "Download", "Needs downloading again"],
+] as const) {
+  test(`a tapped ${what} whose code can't load says it didn't finish`, async ({ page, context }) => {
+    await serveMap(context);
+    await failCode(context, 'trailaroo-downloads"', () => true); // the downloader, which both need
+    await openSettled(page);
+    await setList(page, entry);
+    await button(page, tap).click();
+    await expect(words(page)).toHaveText([line, "Download didn't finish."]);
+    await expect(status(page)).toHaveText("Download didn't finish");
+    await expect(button(page, tap)).toBeVisible();
+  });
+}
+
+/** Counts the page's own failed requests for code. `gaveUp(n)` waits for `n` more, and for the page to have acted on them: the loader asks twice for each file. */
+function codeFailures(page: Page): { gaveUp: (n: number) => Promise<void> } {
+  let failed = 0;
+  let seen = 0;
+  const isCode = (url: string) => url.includes("/_next/static/chunks/") && url.endsWith(".js");
+  page.on("requestfailed", (r) => { if (isCode(r.url())) failed++; });
+  page.on("response", (r) => { if (isCode(r.url()) && !r.ok()) failed++; });
+  return {
+    gaveUp: async (n) => {
+      await expect.poll(() => failed - seen).toBeGreaterThanOrEqual(n);
+      seen = failed;
+      await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
+    },
+  };
+}
+
+test("the button comes back with signal when its code couldn't load", async ({ page, context }) => {
+  await serveMap(context);
+  const code = codeFailures(page);
+  let broken = true;
+  await failCode(context, "data-boxed", () => broken);
+  await page.goto(trailUrl);
+  await code.gaveUp(2);
+  await expect(box(page)).toBeVisible(); // its place
+  await expect(box(page).getByRole("button")).toHaveCount(0);
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await code.gaveUp(2); // refused again, and still not given up on
+  await expect(box(page)).toBeVisible();
+  broken = false;
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await expect(button(page, "Download")).toBeVisible();
+});
+
+test("a kept page whose note and button lost their code gets both back with signal", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await page.evaluate(async () => {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) {
+        if (!req.url.endsWith(".js")) continue;
+        const code = await (await cache.match(req))?.text();
+        if (code?.includes("data-boxed") || code?.includes("kept-note")) await cache.delete(req);
+      }
+    }
+  });
+  const code = codeFailures(page);
+  await openOffline(page, context, trailUrl);
+  await expect(heading(page)).toBeVisible();
+  await code.gaveUp(4);
+  await expect(box(page)).toBeVisible(); // its place
+  await expect(words(page)).toHaveCount(0);
+  await expect(note(page)).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(words(page)).toHaveText([READY]);
+  await expect(note(page)).toHaveText(/^Saved /);
+});
+
+test("signal coming and going doesn't announce an old failure again", async ({ page, context }) => {
+  await serveMap(context);
+  await openSettled(page);
+  await setList(page, { state: "newer-map", stopped: "no-room", bytes: 6_400_000 });
+  await expect(status(page)).toHaveText("Not enough room on this phone");
+  await page.evaluate(() => {
+    // With signal the app would look, find nothing on the phone and empty the list; storage it can't write keeps it.
+    Storage.prototype.setItem = () => {};
+    const said: string[] = [];
+    Object.assign(window, { said });
+    const region = document.querySelector(".fact-actions .dl [role=status]");
+    if (region) new MutationObserver(() => said.push(region.textContent ?? "")).observe(region, { childList: true, subtree: true, characterData: true });
+  });
+  for (const offline of [true, false, true, false]) {
+    await context.setOffline(offline);
+    await expect(button(page, "Update")).toHaveCount(offline ? 0 : 1);
+  }
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([]);
+});
+
+test("Download tapped with no signal waits, then finishes by itself", async ({ page, context }) => {
+  await serveMap(context);
+  await openSettled(page);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await context.setOffline(true);
+  await button(page, "Download").click();
+  await expect(words(page)).toHaveText(["Paused. Carries on when you have signal"]);
+  await context.setOffline(false);
+  await expect(words(page)).toHaveText([READY], { timeout: 20_000 });
+});
+
 /** Every state the button can be in, as the quick list has it; what's on show, and the button if there's one. */
 const STATES: { name: string; entry?: object; percent?: number; lines: string[]; offers?: string; offline?: { lines: string[]; offers?: string } }[] = [
   { name: "not downloaded", lines: [], offers: "Download" },
@@ -497,23 +703,15 @@ const STATES: { name: string; entry?: object; percent?: number; lines: string[];
   { name: "update paused", entry: { state: "newer-map", stopped: "paused", bytes: 6_400_000 }, lines: ["Works offline. Newer map available:", "Paused. Carries on when you have signal"], offers: "Update", offline: { lines: ["Works offline", "Paused. Carries on when you have signal"] } },
   { name: "pieces missing", entry: { state: "broken" }, lines: ["Needs downloading again"], offers: "Download" },
   { name: "repair with no room", entry: { state: "broken", stopped: "no-room" }, lines: ["Needs downloading again", "Not enough room on this phone"], offers: "Download" },
+  { name: "never finished, no longer listed", entry: { state: "failed", unlisted: true }, lines: ["This trail is no longer listed, so it can't be downloaded."] },
   { name: "pieces missing, no longer listed", entry: { state: "broken", unlisted: true }, lines: ["Parts of this download are missing, and the trail is no longer listed, so it can't be downloaded again."] },
 ];
 
 for (const { name, entry, percent, lines, offers, offline } of STATES) {
   test(`the button when ${name}: its words, and accessible`, async ({ page, context }) => {
     await serveMap(context);
-    await page.goto(trailUrl);
-    await expect(button(page, "Download")).toBeVisible();
-    // The app has had its look at the downloads: there are none, so it won't look again and put the list right.
-    await page.waitForLoadState();
-    await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
-    // The list alone: nothing is on the phone, so the app has no reason to look and put it right.
-    await page.evaluate(({ entry, percent, slug, osmId }) => {
-      if (!entry) return;
-      localStorage.setItem("ta-downloads", JSON.stringify({ all: [{ osmId, slug, ...entry }], progress: percent && { osmId, percent } }));
-      window.dispatchEvent(new Event("trailaroo:downloads"));
-    }, { entry, percent, slug: FIXTURE_SLUG, osmId: OSM_ID });
+    await openSettled(page);
+    if (entry) await setList(page, entry, percent);
     const check = async (lines: string[], offers?: string) => {
       await expect(words(page)).toHaveText(lines);
       await expect(box(page).getByRole("button")).toHaveCount(offers ? 1 : 0);
@@ -553,9 +751,21 @@ test.describe("in a browser on an iPhone", () => {
     expect(map.requests.length).toBe(asked);
 
     await button(page, "Download").click();
-    await guide.getByRole("button", { name: "Download in Safari anyway" }).click();
+    await guide.getByRole("button", { name: "Download here anyway" }).click();
     await expect(guide).toBeHidden();
     await expect(status(page)).toBeFocused();
     await expect(words(page)).toHaveText(READY, { timeout: 20_000 });
+
+    // That was for this trail: repairing it needs no guide, and another trail has its own.
+    await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off")); // so the app doesn't repair it first
+    await change(page, "lose a tile");
+    await page.reload();
+    await button(page, "Download").click();
+    await expect(guide).toBeHidden();
+    await expect(words(page)).toHaveText([READY], { timeout: 20_000 });
+    await page.goto(`/trails/${ACT_SLUG}`);
+    await button(page, "Download").click();
+    await expect(guide).toBeVisible();
+    expect(await listed(page)).toHaveLength(1);
   });
 });

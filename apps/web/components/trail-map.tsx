@@ -9,12 +9,13 @@ import maplibregl, { type ExpressionSpecification, type LayerSpecification, type
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useRouter } from "next/navigation";
 import { type MouseEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
-import { canDownload, useDownload } from "@/lib/downloads/index-store";
+import { canDownload } from "@/lib/downloads/index-store";
 import { WAIT_MS } from "@/lib/downloads/stored-tiles";
 import type { BBox } from "@/lib/location";
 import { CONDITIONS_EVENT, HIGHLIGHT_EVENT, type SharedConditions, sharedConditions } from "@/lib/map-events";
 import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
+import { useHeld } from "./downloads/use-held";
 import { SCRUB_EVENT } from "./elevation-profile";
 import type { Photo } from "./home-photos";
 import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "./map/basemap";
@@ -253,7 +254,7 @@ export default function TrailMap(props: Props) {
   const [colour, setColour] = useState<RouteColour>("plain");
   const colourNow = useRef(colour);
   colourNow.current = colour;
-  const download = useDownload(props.mode === "one" ? props.slug : "");
+  const download = useHeld(props.mode === "one" ? props.slug : "");
   // Trail page: what hikers last reported at each water point, from the page's copy until the Conditions list shares
   // a fresh one. Expiry is checked here, in the browser, so a cached page never shows a report past its time.
   const [conditions, setConditions] = useState<ApiCondition[]>(() => (props.mode === "one" ? (sharedConditions(props.slug) ?? props.conditions) : []));
