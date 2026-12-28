@@ -14,7 +14,7 @@ import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
 import { SCRUB_EVENT } from "./elevation-profile";
 import type { Photo } from "./home-photos";
-import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, storedAt } from "./map/basemap";
+import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "./map/basemap";
 import { PhotoCredit } from "./photo-credit";
 import type { Flight, FlyState } from "./trail/flyover";
 
@@ -242,7 +242,7 @@ export default function TrailMap(props: Props) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
-  const [stored, setStored] = useState(false); // no connection, but the phone holds the map here
+  const [buildOffline, setBuildOffline] = useState(false); // build the map though there may be no connection
   const [online, setOnline] = useState(true); // the connection now; `offline` means the map couldn't load
   const onlineNow = useRef(true); // the same, for checks after an await
   const [areaButton, setAreaButton] = useState(false);
@@ -324,9 +324,13 @@ export default function TrailMap(props: Props) {
     const [west, south, east, north] = props.mode === "one" ? props.bbox : props.focus;
     const middle: Position = [(west + east) / 2, (south + north) / 2];
     // With no connection, build the map only if the phone has tiles there.
-    if (!navigator.onLine && !stored) {
+    if (!navigator.onLine && (offline || !buildOffline)) {
       let left = false;
-      void storedAt(middle).then((yes) => { if (!left) (yes ? setStored : setOffline)(true); });
+      void storedAt(middle).then((yes) => {
+        if (left) return;
+        if (yes || navigator.onLine) setBuildOffline(true); // signal may be back by now
+        else setOffline(true);
+      });
       return () => { left = true; };
     }
     const all = props.mode === "all";
@@ -367,16 +371,20 @@ export default function TrailMap(props: Props) {
       });
       map.on("moveend", markCenter);
     }
-    map.on("load", () => {
+    const markReady = () => {
       // The list may have changed while the style loaded (also after reconnecting): draw what it shows now.
       if (all) explore.current = showTrails(map, node, explore.current);
       // So may the water reports.
       const p = latest.current;
       if (p.mode === "one") map.getSource<maplibregl.GeoJSONSource>("pois")?.setData(poisFC(p.pois, waterNow.current));
       setReady(true);
-    });
+    };
+    map.on("load", markReady); // once every tile in view has arrived or failed
+    // With tiles on the phone here, don't wait for the others: on weak signal one may never do either.
+    map.once("style.load", () => void storedAt(middle).then((yes) => { if (yes && mapRef.current === map) markReady(); }));
+    const stopRetrying = retryWhenBack(map, () => { if (all) map.getSource<maplibregl.GeoJSONSource>("trails")?.setData(data); });
     map.on("error", (e) => {
-      if (!navigator.onLine && !map.loaded()) void storedAt(middle).then((yes) => { if (!yes && mapRef.current === map) setOffline(true); });
+      if (!navigator.onLine && !map.loaded()) void storedAt(middle).then((yes) => { if (!yes && !navigator.onLine && mapRef.current === map) setOffline(true); });
       console.error("map", e.error);
       // MapLibre counts a failed source as done but draws no new frame, and "load" is only checked while drawing:
       // a failure that lands after the map went idle (tile server down, slow device) would leave it loading forever.
@@ -485,13 +493,14 @@ export default function TrailMap(props: Props) {
       window.removeEventListener(CONDITIONS_EVENT, onConditions);
       resize.disconnect();
       listeners.abort();
+      stopRetrying();
       map.remove();
       mapRef.current = null;
       // A re-created map (after reconnecting) must load its own style before the modes show or touch terrain.
       styleLoaded.current = false;
       setReady(false);
     };
-  }, [offline, stored]);
+  }, [offline, buildOffline]);
 
   // Trail page: mark water points with what hikers reported.
   useEffect(() => {

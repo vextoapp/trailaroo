@@ -8,7 +8,7 @@ import maplibregl, { type FilterSpecification, type StyleSpecification } from "m
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import { gapLines, trackLines } from "@/lib/recorder/track-lines";
-import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, storedAt } from "../map/basemap";
+import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "../map/basemap";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const lineFC = (lines: Position[][]): FeatureCollection =>
@@ -98,6 +98,7 @@ export default function RecordMap(props: Props) {
   latest.current = props;
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [drawn, setDrawn] = useState(false); // every tile in view has arrived or failed
   const pushedAt = useRef(0);
   const { points, pauses, gaps, trail, here, followMe, back, point, heading, frame, onPick } = props;
 
@@ -127,7 +128,10 @@ export default function RecordMap(props: Props) {
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(node);
-    map.on("load", () => setReady(true));
+    // Ready as soon as the sources exist: where you are and the track never wait for tiles, which may not arrive.
+    map.on("style.load", () => setReady(true));
+    map.on("load", () => setDrawn(true));
+    const stopRetrying = retryWhenBack(map, () => setOffline(false));
     map.on("click", (ev) => latest.current.onPick?.([ev.lngLat.lng, ev.lngLat.lat]));
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Enter" || ev.target !== map.getCanvas()) return;
@@ -142,7 +146,7 @@ export default function RecordMap(props: Props) {
     map.on("error", (ev) => {
       if (!navigator.onLine && !map.loaded()) {
         const c = map.getCenter();
-        void storedAt([c.lng, c.lat]).then((yes) => { if (!yes) setOffline(true); });
+        void storedAt([c.lng, c.lat]).then((yes) => { if (!yes && !navigator.onLine) setOffline(true); });
       }
       console.error("map", ev.error);
       map.triggerRepaint();
@@ -153,9 +157,11 @@ export default function RecordMap(props: Props) {
       window.removeEventListener("themechange", onTheme);
       node.removeEventListener("keydown", onKey);
       resize.disconnect();
+      stopRetrying();
       map.remove();
       mapRef.current = null;
       setReady(false);
+      setDrawn(false);
     };
   }, []);
 
@@ -224,7 +230,7 @@ export default function RecordMap(props: Props) {
   return (
     <>
       <section ref={el} className="map-canvas" aria-label={props.label ?? rt("record.map.label")} tabIndex={-1} data-picking={onPick ? "" : undefined} />
-      {!ready && <p className="map-status" role="status">{rt(offline ? "map.offline" : "map.loading")}</p>}
+      {(offline ? !drawn : !ready) && <p className="map-status" role="status">{rt(offline ? "map.offline" : "map.loading")}</p>}
     </>
   );
 }

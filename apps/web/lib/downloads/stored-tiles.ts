@@ -29,19 +29,24 @@ function versionsOf(downloads: Download[]): Versions {
 }
 
 const NONE: Versions = { basemap: [], terrain: [] };
+/** How long a map waits for the phone's database: one that never answers must not stall it. */
+const WAIT_MS = 2000;
+const after = <T>(ms: number, value: T) => new Promise<T>((done) => setTimeout(done, ms, value));
 const readVersions = (db: DownloadsDb): Promise<Versions> => db.downloads.toArray().then(versionsOf, () => NONE);
 
 /** The versions in use, held in memory and re-read when the downloads change (in this tab or another). */
-function watchVersions(db: DownloadsDb): () => Promise<Versions> {
+function watchVersions(db: DownloadsDb, waitMs: number): () => Promise<Versions> {
+  let current = NONE;
+  const keep = (versions: Versions) => {
+    current = versions;
+  };
   // Read once outright: liveQuery says nothing at all when the database can't open.
-  let current = readVersions(db);
+  const first = Promise.race([readVersions(db).then(keep), after(waitMs, undefined)]);
   liveQuery(() => db.downloads.toArray()).subscribe({
-    next: (downloads) => {
-      current = Promise.resolve(versionsOf(downloads));
-    },
+    next: (downloads) => keep(versionsOf(downloads)),
     error: (error) => console.error("downloads", error),
   });
-  return () => current;
+  return () => first.then(() => current);
 }
 
 /** The stored answer to a map request, or undefined when the phone has none. */
@@ -64,16 +69,33 @@ async function fromPhone(db: DownloadsDb, versions: Versions, url: string): Prom
 }
 
 /** `network` (the pmtiles protocol), asked only for what isn't stored on the phone. */
-export function withStored(db: DownloadsDb, network: AddProtocolAction): AddProtocolAction {
-  const versions = watchVersions(db);
+export function withStored(db: DownloadsDb, network: AddProtocolAction, waitMs = WAIT_MS): AddProtocolAction {
+  const versions = watchVersions(db, waitMs);
   return async (request, abort) => (await fromPhone(db, await versions(), request.url).catch(() => undefined)) ?? network(request, abort);
 }
 
+/**
+ * `create`'s handler, made anew after a request fails: pmtiles keeps a failed header or directory for good, so the
+ * same one would never ask again, even once signal returns.
+ */
+export function renewedOnFailure(create: () => AddProtocolAction): AddProtocolAction {
+  let current = create();
+  return async (request, abort) => {
+    const used = current;
+    try {
+      return await used(request, abort);
+    } catch (error) {
+      if (used === current && !abort.signal.aborted) current = create();
+      throw error;
+    }
+  };
+}
+
 /** Whether a map centred on `at` has something stored to draw. */
-export async function coversPoint(db: DownloadsDb, at: Position): Promise<boolean> {
+export async function coversPoint(db: DownloadsDb, at: Position, waitMs = WAIT_MS): Promise<boolean> {
   const tile = tilesAround([[at]], 0, COVER_ZOOM).at(-1);
   if (!tile) return false;
-  for (const version of (await readVersions(db)).basemap) {
+  for (const version of (await Promise.race([readVersions(db), after(waitMs, NONE)])).basemap) {
     const stored = tileSchema.safeParse(await db.tiles.get(tileKey(version, "basemap", tile)).catch(() => undefined));
     if (stored.success && stored.data.data.byteLength > 0) return true;
   }

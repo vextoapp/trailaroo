@@ -2,9 +2,10 @@ import "fake-indexeddb/auto"; // before Dexie, which looks for IndexedDB as it l
 import type { Position } from "@trailaroo/core/client";
 import { tilesAround } from "@trailaroo/core/tile-cover";
 import type { AddProtocolAction } from "maplibre-gl";
+import { Protocol } from "pmtiles";
 import { describe, expect, it, vi } from "vitest";
 import { type DownloadsDb, headerKey, type MapFile, openDownloads, type Pack, tileKey } from "./db";
-import { coversPoint, withStored } from "./stored-tiles";
+import { coversPoint, renewedOnFailure, withStored } from "./stored-tiles";
 
 const HERE: Position = [149.13, -35.28];
 const TILE = [14, 14_981, 9_904] as const;
@@ -96,6 +97,46 @@ describe("withStored", () => {
     db.close(); // as in a private window or with storage blocked: every read fails
     expect((await ask(withStored(db, fakeNetwork()), tileUrl("basemap"))).data).toBe("net");
     await expect(coversPoint(db, HERE)).resolves.toBe(false);
+  });
+});
+
+describe("a database that is slow to open", () => {
+  /** Every read waits until `answer` is called, as when the browser never finishes opening the database. */
+  async function held() {
+    const db = open();
+    await download(db, 1, { active: pack("v1", 1) });
+    await store(db, "v1-map", bytes(5));
+    db.close({ disableAutoOpen: false });
+    let answer = () => {};
+    const opened = new Promise<void>((done) => { answer = done; });
+    db.on("ready", () => opened);
+    void db.open();
+    return { db, answer };
+  }
+
+  it("lets tiles go to the network after a short wait, and uses the answer when it comes", async () => {
+    const { db, answer } = await held();
+    const tiles = withStored(db, fakeNetwork(), 20);
+    expect((await ask(tiles, tileUrl("basemap"))).data).toBe("net");
+    answer();
+    await vi.waitFor(async () => expect((await ask(tiles, tileUrl("basemap"))).data).toEqual(new Uint8Array([5])));
+  });
+
+  it("counts as not covering a point", async () => {
+    const { db } = await held();
+    await expect(coversPoint(db, HERE, 20)).resolves.toBe(false);
+  });
+});
+
+describe("renewedOnFailure", () => {
+  it("asks again after a failed request: pmtiles keeps a failed header for good", async () => {
+    const fetch = vi.fn(async () => { throw new TypeError("Failed to fetch"); });
+    vi.stubGlobal("fetch", fetch);
+    const network = renewedOnFailure(() => new Protocol().tile);
+    await expect(ask(network, tileUrl("basemap"))).rejects.toThrow("Failed to fetch");
+    await expect(ask(network, tileUrl("basemap"))).rejects.toThrow("Failed to fetch");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
   });
 });
 

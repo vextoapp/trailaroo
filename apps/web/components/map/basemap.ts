@@ -5,7 +5,7 @@ import { ACTIVE_REGION, type Position, t } from "@trailaroo/core/client";
 import maplibregl, { type LayerSpecification, type StyleSpecification } from "maplibre-gl";
 import { Protocol } from "pmtiles";
 import { type DownloadsDb, openDownloads } from "@/lib/downloads/db";
-import { coversPoint, withStored } from "@/lib/downloads/stored-tiles";
+import { coversPoint, renewedOnFailure, withStored } from "@/lib/downloads/stored-tiles";
 import { TILES_URL } from "@/lib/tiles";
 
 // Basemap (Protomaps) and terrain (Mapterhorn) extracts for the region, on R2 behind the Cloudflare CDN
@@ -21,13 +21,35 @@ let downloads: DownloadsDb | undefined;
 export function ensureProtocol(): DownloadsDb {
   if (!downloads) {
     downloads = openDownloads();
-    maplibregl.addProtocol("pmtiles", withStored(downloads, new Protocol().tile));
+    maplibregl.addProtocol("pmtiles", withStored(downloads, renewedOnFailure(() => new Protocol().tile)));
   }
   return downloads;
 }
 
 /** Whether the phone holds map tiles at `at`, so a map there can be drawn with no connection. */
 export const storedAt = (at: Position) => coversPoint(ensureProtocol(), at);
+
+/**
+ * When signal returns, a map that was built or had an error without it asks again for its map and terrain tiles, in
+ * place: the view and the other layers stay. `also` runs then too. Returns the function that stops listening.
+ */
+export function retryWhenBack(map: maplibregl.Map, also: () => void): () => void {
+  let missed = !navigator.onLine;
+  map.on("error", () => {
+    if (!navigator.onLine) missed = true;
+  });
+  const back = () => {
+    if (!missed) return;
+    missed = false;
+    for (const id of ["basemap", "terrain"]) {
+      const source = map.getSource<maplibregl.VectorTileSource>(id);
+      source?.setUrl(source.url); // reloads every tile in view, failed ones too
+    }
+    also();
+  };
+  window.addEventListener("online", back);
+  return () => window.removeEventListener("online", back);
+}
 
 export const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 export const themeNow = (): "dark" | "light" => (document.documentElement.dataset.theme === "light" ? "light" : "dark");
