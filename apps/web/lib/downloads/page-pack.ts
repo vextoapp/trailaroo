@@ -29,7 +29,17 @@ export async function fetchPage(slug: string, signal: AbortSignal): Promise<stri
   return res.text();
 }
 
-const APP_FILE = /\/_next\/static\/[^"'\\\s<>()?#]+/g;
+/**
+ * The app files that `html`'s own link and script tags name. The rest of a page has text that hikers wrote, on show and
+ * again in Next.js's inline scripts, so nothing there counts. (In text and attributes React writes `<`, `>` and `"` as
+ * entities, so outside those scripts a tag is a real one.)
+ */
+function filesNamed(html: string): string[] {
+  const tags = html.replace(/(<script\b[^>]*>).*?<\/script>/gs, "$1").match(/<(?:link|script)\b[^>]*>/g) ?? [];
+  return [...new Set(tags.flatMap((tag) => /\s(?:href|src)="(\/_next\/static\/[^"?#]+)/.exec(tag)?.[1] ?? []))];
+}
+/** A font's address, and nothing that could lead anywhere else. */
+const FONT = /^\/_next\/static\/media\/(?!.*\.\.)[\w.-]+$/;
 /** Every build has this file, under its own id. */
 const BUILD = /^\/_next\/static\/([^/]+)\/_buildManifest\.js$/;
 
@@ -50,8 +60,8 @@ export async function keepAppFiles(html: string, signal?: AbortSignal): Promise<
   const [build] = builds;
   if (!build || builds.length > 1 || !html.includes(build)) throw new ReleaseMismatch("the page is from another release");
   // The precache holds scripts and styles only, so fonts are all that may be missing from it.
-  const fonts = [...new Set(html.match(APP_FILE))].filter((path) => !installed.has(path));
-  if (!fonts.every((path) => path.startsWith("/_next/static/media/"))) throw new ReleaseMismatch("the page names files that aren't installed");
+  const fonts = filesNamed(html).filter((path) => !installed.has(path));
+  if (!fonts.every((path) => FONT.test(path))) throw new ReleaseMismatch("the page names files that aren't installed");
 
   const kept = await caches.open(APP_FILES);
   const files = [...installed].filter(([path]) => path.startsWith("/_next/static/"));

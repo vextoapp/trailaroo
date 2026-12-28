@@ -128,6 +128,44 @@ describe("keepAppFiles", () => {
     expect(held(APP_FILES)).toEqual([]);
   });
 
+  /** A page with a hiker's review on it, as React writes text and as Next.js repeats it in its data. */
+  const reviewed = (review: string, ...files: string[]) => {
+    const text = review.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const data = JSON.stringify(JSON.stringify({ review })).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+    return page("one", CHUNK, ...files).replace("</body>", `<p title="${text}">${text}</p><script>self.__next_f.push([1,${data}])</script></body>`);
+  };
+  it.each([
+    "/_next/static/nope",
+    "/_next/static/chunks/newer.js",
+    "/_next/static/media/../../../v1/me",
+    `<link href="/_next/static/media/theirs.woff2"/>`,
+    `<script src="/_next/static/chunks/newer.js"></script>`,
+  ])("takes no file names from what a hiker wrote: %s", async (review) => {
+    install(CHUNK, manifestOf("one"));
+    const kept = await keepAppFiles(reviewed(review, FONT));
+    expect(kept.urls.sort()).toEqual([CHUNK, FONT, manifestOf("one")].sort());
+    expect(network.mock.calls.map(([url]) => url)).toEqual([FONT]);
+  });
+
+  it("takes no file names from an inline script, even one with a whole tag in it", async () => {
+    install(CHUNK, manifestOf("one"));
+    const html = page("one", CHUNK).replace("</body>", `<script type="application/ld+json">{"x":"<link href="/_next/static/media/theirs.woff2"/>"}</script></body>`);
+    expect((await keepAppFiles(html)).urls.sort()).toEqual([CHUNK, manifestOf("one")].sort());
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("refuses a page whose script tag names a file that isn't installed", async () => {
+    install(CHUNK, manifestOf("one"));
+    const html = page("one", CHUNK).replace("</head>", `<script src="/_next/static/chunks/newer.js" async=""></script></head>`);
+    await expect(keepAppFiles(html)).rejects.toBeInstanceOf(ReleaseMismatch);
+  });
+
+  it.each(["/_next/static/media/../../../v1/me", "/_next/static/media/..", "/_next/static/media/a/b.woff2", "/_next/static/media/%2e%2e/a.woff2"])("asks for no font under a name like %s", async (path) => {
+    install(CHUNK, manifestOf("one"));
+    await expect(keepAppFiles(page("one", CHUNK, path))).rejects.toBeInstanceOf(ReleaseMismatch);
+    expect(network).not.toHaveBeenCalled();
+  });
+
   it("a dropped connection isn't a mismatch, and writes nothing", async () => {
     install(CHUNK, manifestOf("one"));
     network.mockRejectedValue(new TypeError("Failed to fetch"));
