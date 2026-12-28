@@ -24,7 +24,7 @@
 - First-load JS under 200 KB. Dexie, pmtiles and the downloader load only from lazy chunks; `packages/core/test/client-imports.test.ts` must keep passing.
 - Strings through i18n, TypeScript strict, no `any`, Zod (`zod/mini` in client code) on everything read back from storage or network.
 - WCAG 2.2 AA. Progress is announced at the start and end only. No state relies on colour alone.
-- State words, verbatim: "Download", "Waiting to download", "Downloading, {n}%", "Paused. Carries on when you have signal", "Download didn't finish. Try again", "Not enough room on this phone", "Works offline", "Works offline. Newer map available: Update", "Needs downloading again".
+- State words, verbatim: "Download", "Waiting to download", "Downloading, {n}%", "Paused. Carries on when you have signal", "Download didn't finish. Try again", "Not enough room on this phone", "Works offline", "Works offline. Newer map available: Update", "Needs downloading again". While an update runs: "Works offline" with "Updating, {n}%" under it. Update and Update all are hidden with no signal.
 - Before using a pmtiles, Serwist, Dexie or MapLibre call not already in the repo, look it up with Context7.
 - Playwright uses fixed ports 3100 and 3195–3199, shared by every session on this Mac. If they're busy, wait; never stop a process you didn't start.
 
@@ -259,7 +259,7 @@ export function settleMissing(slug: string): Promise<{ movedTo: string } | "unli
 **Files:** Modify `components/save-sheet.tsx`, `app/(app)/explore-view.tsx` (the card, beside its heart), `lib/install.ts`. Test: `e2e/downloads.spec.ts`.
 
 - [ ] **Step 1: Failing e2e tests**
-  - `"saving a trail downloads it"`: the sheet goes from "Downloading for offline" to "Works offline, {size}".
+  - `"saving a trail downloads it"`: the sheet goes from "Downloading, {n}%" to "Works offline, {size}".
   - `"with the setting off, saving doesn't download"`.
   - `"in Safari on an iPhone, saving shows the guide"`: iPhone user agent; the guide's text, no tile requests; "Download in Safari anyway" downloads that trail; saving a second trail shows the guide again.
   - `"unsaving keeps the download"`: "Still on this phone", and "Delete download" removes it.
