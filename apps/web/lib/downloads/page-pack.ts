@@ -1,0 +1,133 @@
+// A trail page kept on the phone with everything it needs to run: the app files of its own release, so it still opens
+// after a new version of the app replaces them, and the map's lettering and icons. Runs in the page, from lazy chunks
+// only; the service worker (app/sw.ts) reads these caches.
+export const PAGES = "offline-pages-v1";
+export const APP_FILES = "offline-app-v1";
+export const MAP_ASSETS = "offline-map-v1";
+
+/** The page and the installed app files aren't from the same release (or a release is landing now): try again later. */
+export class ReleaseMismatch extends Error {
+  override name = "ReleaseMismatch";
+}
+/** The server says there's no such trail. */
+export class NotListed extends Error {
+  override name = "NotListed";
+}
+
+type Kept = { urls: string[]; bytes: number };
+/** Tells the service worker to pass the request straight to the network and keep no copy. */
+const DIRECT = { "X-Offline-Download": "1" };
+const pagePath = (slug: string) => `/trails/${slug}`;
+
+/** The trail's page as the server has it now. */
+export async function fetchPage(slug: string, signal: AbortSignal): Promise<string> {
+  const res = await fetch(pagePath(slug), { headers: DIRECT, cache: "no-store", signal });
+  if (res.status === 404) throw new NotListed(slug);
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${slug}`);
+  return res.text();
+}
+
+const APP_FILE = /\/_next\/static\/[^"'\\\s<>()?#]+/g;
+/** Every build has this file, under its own id. */
+const BUILD = /^\/_next\/static\/([^/]+)\/_buildManifest\.js$/;
+
+/** Copies the app files of the release `html` came from, all or none. */
+export async function keepAppFiles(html: string): Promise<Kept> {
+  // Until the first install finishes, only some of the files are there.
+  if (!(await navigator.serviceWorker.getRegistration())?.active) throw new ReleaseMismatch("the app is still installing");
+  const name = (await caches.keys()).find((n) => n.includes("-precache-"));
+  if (!name) throw new ReleaseMismatch("no app files on this phone");
+  const precache = await caches.open(name);
+  // By path: a key can also carry a revision.
+  const installed = new Map((await precache.keys()).map((request) => [new URL(request.url).pathname, request]));
+
+  // A new release adds its files beside the old ones, and once they're all there it clears the old ones away. So a
+  // single build in the precache is a whole one, and it must be the page's: naming files that are all here isn't
+  // enough, because the page loads others later.
+  const builds = [...installed.keys()].flatMap((path) => BUILD.exec(path)?.[1] ?? []);
+  const [build] = builds;
+  if (!build || builds.length > 1 || !html.includes(build)) throw new ReleaseMismatch("the page is from another release");
+  const named = new Set(html.match(APP_FILE));
+  const fonts = [...named].filter((path) => path.startsWith("/_next/static/media/") && !installed.has(path));
+  if ([...named].some((path) => !installed.has(path) && !fonts.includes(path))) throw new ReleaseMismatch("the page names files that aren't installed");
+
+  const kept = await caches.open(APP_FILES);
+  const files = [...installed].filter(([path]) => path.startsWith("/_next/static/"));
+  return store(APP_FILES, await Promise.all([
+    ...files.map(async ([path, request]) => {
+      const file = await precache.match(request, { ignoreVary: true });
+      if (!file) throw new ReleaseMismatch("a release landed during the copy");
+      return read(path, file);
+    }),
+    // The precache holds scripts and styles only.
+    ...fonts.map(async (path) => {
+      const font = (await kept.match(path, { ignoreVary: true })) ?? (await fetch(path, { headers: DIRECT }));
+      if (font.status === 404) throw new ReleaseMismatch("the page's font is gone");
+      return read(path, font);
+    }),
+  ]));
+}
+
+const FONTS = ["Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic"];
+const RANGES = ["0-255", "256-511", "512-767", "8192-8447"];
+/** Everything in public/map that a map asks for, in both themes. */
+const MAP_FILES = [
+  ...FONTS.flatMap((font) => RANGES.map((range) => `/map/fonts/${encodeURI(font)}/${range}.pbf`)),
+  ...["light", "dark"].flatMap((theme) => ["", "@2x"].flatMap((size) => ["json", "png"].map((type) => `/map/sprites/${theme}${size}.${type}`))),
+];
+
+/** Keeps the map's lettering and icons, fetching only what isn't kept yet. */
+export async function keepMapAssets(): Promise<Kept> {
+  const kept = await caches.open(MAP_ASSETS);
+  return store(MAP_ASSETS, await Promise.all(MAP_FILES.map(async (path) => read(path, (await kept.match(path, { ignoreVary: true })) ?? (await fetch(path, { headers: DIRECT }))))));
+}
+
+/** Keeps the photos that can be fetched. They're optional, so nothing here fails a download. */
+export async function keepPhotos(urls: string[]): Promise<Kept> {
+  const kept = await caches.open(MAP_ASSETS);
+  const all = await Promise.all(
+    urls.map(async (url): Promise<Kept> => {
+      try {
+        return await store(MAP_ASSETS, [await read(url, (await kept.match(url, { ignoreVary: true })) ?? (await fetch(url, { mode: "cors" })))]);
+      } catch {
+        return { urls: [], bytes: 0 };
+      }
+    }),
+  );
+  return { urls: all.flatMap((p) => p.urls), bytes: all.reduce((sum, p) => sum + p.bytes, 0) };
+}
+
+export async function putPage(slug: string, html: string, savedAt: number): Promise<void> {
+  const cache = await caches.open(PAGES);
+  await cache.put(pagePath(slug), new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "X-Saved-At": String(savedAt) } }));
+}
+
+/** Deletes pages and files that no download uses any more; working out which is the caller's job. */
+export async function dropFiles(unused: { slugs: string[]; urls: string[] }): Promise<void> {
+  const drop = async (name: string, urls: string[]) => {
+    const cache = await caches.open(name);
+    await Promise.all(urls.map((url) => cache.delete(url, { ignoreVary: true })));
+  };
+  await Promise.all([drop(PAGES, unused.slugs.map(pagePath)), drop(APP_FILES, unused.urls), drop(MAP_ASSETS, unused.urls)]);
+}
+
+type Read = { url: string; response: Response; bytes: number };
+/** Reads a file to the end, so nothing is stored until every byte has arrived. */
+async function read(url: string, response: Response): Promise<Read> {
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+  return { url, bytes: (await response.clone().arrayBuffer()).byteLength, response };
+}
+
+/** Writes the files not already in the cache. If one can't be written (no room), takes back those that were. */
+async function store(name: string, files: Read[]): Promise<Kept> {
+  const cache = await caches.open(name);
+  const before = new Set((await cache.keys()).map((request) => request.url));
+  const added = files.filter((f) => !before.has(new URL(f.url, location.origin).href));
+  try {
+    for (const f of added) await cache.put(f.url, f.response);
+  } catch (error) {
+    await Promise.all(added.map((f) => cache.delete(f.url, { ignoreVary: true })));
+    throw error;
+  }
+  return { urls: files.map((f) => f.url), bytes: files.reduce((sum, f) => sum + f.bytes, 0) };
+}
