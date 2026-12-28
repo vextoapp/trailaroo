@@ -20,8 +20,8 @@ const offlineMessage = (page: Page) => page.getByText("The map needs a connectio
 /** What the phone holds is water, and what the tile server sends is land, so the two can be told apart. */
 const STORED_TILE = squareTile("water");
 
-/** A tile server that fails every request until `up` is called, then serves the basemap. */
-async function tileServer(page: Page): Promise<{ up: () => void }> {
+/** A tile server that fails every request until `up` is called, then serves the basemap until `down`. */
+async function tileServer(page: Page): Promise<{ up: () => void; down: () => void }> {
   const archive = landArchive();
   let working = false;
   await page.route(TILES, (route) => {
@@ -29,7 +29,7 @@ async function tileServer(page: Page): Promise<{ up: () => void }> {
     if (!working || !route.request().url().endsWith("basemap.pmtiles")) return route.abort();
     return route.fulfill({ status: 206, body: archive.subarray(Number(from), Number(to) + 1), headers: { "access-control-allow-origin": "*" } });
   });
-  return { up: () => { working = true; } };
+  return { up: () => { working = true; }, down: () => { working = false; } };
 }
 
 /** A tile server that never answers: weak signal. */
@@ -40,9 +40,10 @@ const stubOnline = (page: Page) =>
   page.addInitScript(() => {
     let online = !sessionStorage.getItem("noSignal");
     Object.defineProperty(navigator, "onLine", { get: () => online });
-    Object.assign(window, { signalBack: () => { online = true; window.dispatchEvent(new Event("online")); } });
+    Object.assign(window, { signalBack: () => { online = true; window.dispatchEvent(new Event("online")); }, signalLost: () => { online = false; window.dispatchEvent(new Event("offline")); } });
   });
 const signalBack = (page: Page) => page.evaluate(() => (window as unknown as { signalBack(): void }).signalBack());
+const signalLost = (page: Page) => page.evaluate(() => (window as unknown as { signalLost(): void }).signalLost());
 
 /** A download covering `at`: water at every zoom near it, up to `maxZoom`. The app must already have made the database. */
 async function seed(page: Page, at: Position, maxZoom = 14): Promise<void> {
@@ -255,4 +256,97 @@ test("with no signal, the record map draws from the phone though its database is
   await releaseDatabase(page);
   await expect.poll(async () => { await page.clock.runFor(1000); return pixelIs(page, recordMap(page), 0.3, 0.3, "--map-water"); }).toBe(true);
   await expect(offlineMessage(page)).toHaveCount(0);
+});
+
+const recordWords = (page: Page) => page.locator(".live-map .map-status");
+/** Some seconds of recording, with time for what the map asks for to arrive or fail. */
+async function settle(page: Page): Promise<void> {
+  for (let i = 0; i < 5; i++) {
+    await page.clock.runFor(1000);
+    await page.waitForTimeout(150);
+  }
+}
+/** Whether the record map ever said it needs a connection, from the next load on. */
+async function noteWords(page: Page): Promise<() => Promise<boolean>> {
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.querySelector(".live-map .map-status")?.textContent?.includes("needs a connection")) Object.assign(window, { saidOffline: true });
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  return () => page.evaluate(() => "saidOffline" in window);
+}
+const recordMapIs = (page: Page, x: number, y: number, colour: string) =>
+  expect.poll(async () => { await page.clock.runFor(1000); return pixelIs(page, recordMap(page), x, y, colour); }, { timeout: 20_000 }).toBe(true);
+
+for (const [what, url] of [["following a trail", `/record?trail=${FIXTURE_SLUG}`], ["following none", "/record"]] as const) {
+  test(`with no signal and nothing stored, the record map keeps saying so until signal returns: ${what}`, async ({ page, context }) => {
+    await page.addInitScript(() => sessionStorage.setItem("noSignal", "1"));
+    await stubOnline(page);
+    const server = await tileServer(page);
+    await startGps(context, page, START);
+    await page.goto(url);
+    await page.getByRole("button", { name: "Start recording" }).click();
+    await settle(page);
+    await expect(recordWords(page)).toContainText("The map needs a connection.");
+    // A little further on: new positions change nothing, and still show.
+    await context.setGeolocation({ longitude: START[0] + 0.002, latitude: START[1], accuracy: 5 });
+    await settle(page);
+    await expect(recordWords(page)).toContainText("The map needs a connection.");
+    await recordMapIs(page, 0.5, 0.5, ME);
+    server.up();
+    await signalBack(page);
+    await recordMapIs(page, 0.3, 0.3, "--map-land");
+    await expect(recordWords(page)).toHaveCount(0);
+  });
+}
+
+test("the record map says nothing of a connection over a stored map, or where only part of it is stored", async ({ page, context }) => {
+  await stubOnline(page);
+  await tileServer(page);
+  await downloadTrail(page);
+  await seed(page, START);
+  await page.evaluate(() => sessionStorage.setItem("noSignal", "1"));
+  const said = await noteWords(page);
+  await startGps(context, page, START);
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await recordMapIs(page, 0.3, 0.3, "--map-water");
+  // Zoomed out past what's stored: its tiles fail around the ones that are there.
+  for (let i = 0; i < 3; i++) await page.locator(".live-map").getByRole("button", { name: "Zoom out" }).click();
+  await settle(page);
+  await recordMapIs(page, 0.45, 0.45, "--map-water");
+  expect(await said()).toBe(false);
+});
+
+test("the record map says nothing of a connection over a map drawn before signal went", async ({ page, context }) => {
+  await stubOnline(page);
+  const server = await tileServer(page);
+  server.up();
+  const said = await noteWords(page);
+  await startGps(context, page, START);
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await recordMapIs(page, 0.3, 0.3, "--map-land");
+  server.down();
+  await signalLost(page);
+  // On to where some of the view was never loaded.
+  await context.setGeolocation({ longitude: START[0] + 0.02, latitude: START[1], accuracy: 5 });
+  await settle(page);
+  await recordMapIs(page, 0.5, 0.5, ME);
+  expect(await said()).toBe(false);
+});
+
+test("the record map says it needs a connection when its tiles failed before signal went", async ({ page, context }) => {
+  await stubOnline(page);
+  await tileServer(page);
+  await startGps(context, page, START);
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await settle(page);
+  await expect(recordWords(page)).toHaveCount(0); // there is a connection
+  await signalLost(page);
+  await settle(page);
+  await expect(recordWords(page)).toContainText("The map needs a connection.");
+  await signalBack(page);
+  await expect(recordWords(page)).toHaveCount(0);
 });
