@@ -1,5 +1,5 @@
 import { distanceM, type Position } from "./geo";
-import { type FollowTrail, inSeparatePieces, MAX_BREAK_M, OFF_ROUTE, progress } from "./navigation";
+import { type FollowTrail, inSeparatePieces, MAX_BREAK_M, OFF_ROUTE, progress, startsAtM } from "./navigation";
 import { countsForDistance } from "./recording";
 
 /** How far someone has to go back the other way before they count as having turned round. GPS wobble is well under this. */
@@ -128,10 +128,11 @@ export type TrailProgress = {
 export function progressOf(s: Following, trail: FollowTrail): TrailProgress | null {
   if (inSeparatePieces(trail)) return null;
   const L = trail.lengthM, loop = trail.routeType === "loop";
-  const fromStartM = Math.abs(s.atM - progress(trail.start, trail, null).atM);
   // A loop's finish can be over a kilometre from its start: at least that far to walk, in a straight line. The two are the
   // same place in `atM`, so the straight line from where they are tells them apart.
   const closingM = loop ? distanceM(trail.lines.at(-1)?.at(-1) as Position, trail.lines[0]?.[0] as Position) : 0;
+  const shorterM = (m: number) => (loop ? Math.min(m, L - m + closingM) : m);
+  const fromStartM = startsAtM(trail).map((m) => Math.abs(s.atM - m)).reduce((a, b) => (shorterM(b) < shorterM(a) ? b : a));
   const viaFinishM = L - fromStartM + closingM, straightM = distanceM(s.p, trail.start);
   const unmapped = closingM > MAX_BREAK_M && (viaFinishM < fromStartM || straightM > fromStartM + CURRENT_M);
   const startM = !loop ? fromStartM : unmapped ? null : Math.max(Math.min(fromStartM, viaFinishM), straightM);

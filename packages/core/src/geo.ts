@@ -153,8 +153,8 @@ function allReached(stretches: Stretch[], from: string): boolean {
  * The pieces as one continuous walk that uses every mapped stretch exactly once, or null when there isn't one. Pieces
  * are cut at junctions, so a side trip or a loop's access path is walked where it leaves the trail. A new line starts
  * only after a break of up to `maxLinkM`: a small gap, or the way back from a short dead end. Starts at the end of the
- * walk nearest `start`, but at a dead end rather than a junction: that's the far end of the path to a loop, where people
- * set off. When the walk ends where it began, it starts at `start` itself.
+ * walk nearest `start`, but at a dead end rather than a junction: that's the tip of a loop's side path, its way in or
+ * just a lookout (the pin is startPin's to choose). When the walk ends where it began, it starts at `start` itself.
  */
 export function inOneWalk(lines: Position[][], start: Position, maxLinkM: number): Position[][] | null {
   const key = (p: Position) => `${p[0]},${p[1]}`;

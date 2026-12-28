@@ -42,6 +42,21 @@ const lollipop = trailOf([[0, 0], [0, 1000], [0, 1600], [600, 1600], [600, 1000]
 /** 1 km out and the same way back, mapped as both legs. */
 const outAndBack = trailOf([[0, 0], [0, 1000], [0, 0]], "loop");
 
+describe("a loop that passes its start pin twice", () => {
+  // From a junction round one 1.6 km square, back through the junction, and round another; the pin is at the junction.
+  const eight = trailOf([[0, 400], [-400, 400], [-400, 0], [0, 0], [400, 0], [400, -400], [0, -400], [0, 0], [0, 400]], "loop");
+  const pinned = { ...eight, start: at(0, 0) };
+  it("is back at the start each time", () => {
+    const first = path([0, 400], [-400, 400], [-400, 0], [0, 0]), round = path([0, 0], [400, 0], [400, -400], [0, -400], [0, 0]);
+    expect(last(walk(pinned, first)).startM).toBeCloseTo(0, 0);
+    expect(last(walk(pinned, [...first, ...round])).startM).toBeCloseTo(0, 0);
+  });
+  it("counts to the nearer of the two along the trail", () => {
+    const fixes = path([0, 400], [-400, 400], [-400, 0], [0, 0], [400, 0], [400, -400], [0, -400], [0, -100]);
+    expect(last(walk(pinned, fixes)).startM).toBeCloseTo(100, 0);
+  });
+});
+
 describe("following a one-way trail", () => {
   it("counts done and to go from its start", () => {
     const r = last(walk(oneWay, path([0, 0], [0, 800])));

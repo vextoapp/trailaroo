@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { difficulty, estimateTimeS } from "../src/difficulty";
-import { climb, resampleProfile, routeType, sampleLine } from "../src/elevation";
+import { climb, resampleProfile, routeType, sampleLine, startPin } from "../src/elevation";
 import type { Position } from "../src/geo";
 
 describe("climb", () => {
@@ -57,4 +57,13 @@ describe("difficulty", () => {
 describe("estimateTimeS", () => {
   it("walks 9 km with 300 m climb in about 2 h 30 min", () => expect(estimateTimeS("foot", 9000, 300)).toBe(9000));
   it("rides 24 km flat in about 2 h", () => expect(estimateTimeS("bike", 24000, 0)).toBe(7200));
+});
+
+describe("startPin", () => {
+  const mapped: Position = [149.002, -35];
+  // A lookout 90 m off a loop: the walk that covers both starts at the lookout.
+  const loop: Position[] = [[149, -35], [149.001, -35], mapped, [149.002, -35.002], [149.001, -35]];
+  it("stays where the loop is mapped from, not at the tip of a side path", () => expect(startPin([loop], mapped)).toEqual(mapped));
+  it("moves to an end of a one-way trail, not partway along it", () => expect(startPin([[[149, -35], mapped, [149.01, -35]]], mapped)).toEqual([149, -35]));
+  it("goes by OSM's roundtrip tag, like the route type", () => expect(startPin([[[149, -35], mapped, [149.01, -35]]], mapped, "yes")).toEqual(mapped));
 });
