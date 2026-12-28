@@ -191,6 +191,13 @@ export function progress(p: Position, trail: FollowTrail, lastAtM: number | null
   return { atM, offM: distM, doneM: atM, toGoM: trail.lengthM - atM };
 }
 
+/** Everywhere the trail passes its start pin, in metres along it: a loop can cross itself there. */
+export function startsAtM(trail: FollowTrail): number[] {
+  const { all, distM, totalM } = passes(trail.start, trail.lines);
+  if (!(totalM > 0)) return [0];
+  return all.filter((n) => n.distM <= distM + SAME_DISTANCE_M).map((n) => (n.atM / totalM) * trail.lengthM);
+}
+
 /** The position along the lines, in the lines' own metres. */
 function locate(p: Position, lines: Position[][], all: Projection[], distM: number, lastM: number | null): number {
   if (lastM === null) {

@@ -137,7 +137,8 @@ for (const r of relations) {
   // Side trips and loops with an access path are left in pieces that end partway along each other. Where one walk covers
   // it all, store that, so the distance along the lines is the distance along the trail. Otherwise leave it as it is.
   const walk = inSeparatePieces({ lines }) ? inOneWalk(lines, start, MAX_BREAK_M) : null;
-  if (walk) { lines = walk; start = startPin(walk, start, tags.roundtrip); }
+  // Rounded as it's stored, so this and the stored route type (trail-stats.ts) agree on what's a loop.
+  if (walk) { lines = walk; start = startPin(walk.map((l) => l.map(round)), start, tags.roundtrip); }
   // Surface of each way, keyed by its node pairs, so it survives stitching the ways into lines.
   const pairKind = new Map<string, SurfaceKind>();
   const key = (a: Position, b: Position) => `${a[0]},${a[1]}|${b[0]},${b[1]}`;
