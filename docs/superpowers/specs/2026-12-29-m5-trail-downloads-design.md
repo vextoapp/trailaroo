@@ -162,7 +162,7 @@ The record screen says before the hike starts whether the map works offline. It 
 ### iPhone
 
 - On an iPhone the Home Screen app and Safari keep separate storage, so a download made in Safari isn't in the installed app. Safari can also clear it after 7 days without a visit.
-- So in Safari on an iPhone, saving a trail doesn't download it automatically. The Save sheet and Download button show a short guide first: "To use this offline, add Trailaroo to your Home Screen, open it there and download this trail." There's a "Download in Safari anyway" button. It covers that one trail, including its repairs and refreshes; the next save shows the guide again.
+- So in Safari on an iPhone, saving a trail doesn't download it automatically. The Save sheet and Download button show a short guide first: "To use this offline, add Trailaroo to your Home Screen, open it there and download this trail." There's a "Download here anyway" button. It covers that one trail, including its repairs and refreshes; the next save shows the guide again.
 - **"Start this trail" in Safari still downloads automatically,** with no guide. The hike is about to happen in that browser, so the download is where it's needed.
 - The separate storage must be confirmed on a real iPhone before the guide's wording is final.
 - On Android, downloads work in the browser. The install button is offered but nothing depends on it.

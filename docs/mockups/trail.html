@@ -136,7 +136,7 @@
   body:not([data-dl="none"], [data-dl="guide"]) .main-actions .dl { min-height: var(--tap); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface); }
   .main-actions .dl > .btn:first-child { width: 100%; }
   /* How the page opened: from the network, or from the download. */
-  body:not([data-page="offline"]) .page-offline, body:not([data-page="gone"]) .page-gone, body:not([data-page="live"]) .newhere { display: none; }
+  body:not([data-page="offline"]) .page-offline, body:not([data-page="kept"]) .page-kept, body:not([data-page="gone"]) .page-gone, body:not([data-page="live"]) .newhere { display: none; }
   /* The map with no signal: inside the download, zoomed out past it, or nothing stored here. */
   .map-far, .map-status { display: none; }
   body[data-mapnet="edge"] .trail-map > svg:not(.map-far), body[data-mapnet="none"] .trail-map > svg, body[data-mapnet="none"] :is(.map-modes, .map-colour, .map-controls) { display: none; }
@@ -177,12 +177,17 @@
       <div class="segmented" role="group" aria-labelledby="page-switch-h">
         <button type="button" data-set="page=live" aria-pressed="true">With signal</button>
         <button type="button" data-set="page=offline" aria-pressed="false">No signal, downloaded</button>
+        <button type="button" data-set="page=kept" aria-pressed="false">Saved copy, signal back</button>
         <button type="button" data-set="page=gone" aria-pressed="false">No longer listed</button>
       </div>
     </div>
     <div class="notice page-offline" data-severity="unknown" role="note">
       <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud-off"/></svg>
       <div>You're offline. Saved 29 December</div>
+    </div>
+    <div class="notice page-kept" data-severity="unknown" role="note">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
+      <div>Saved 29 December</div>
     </div>
     <div class="notice page-gone" data-severity="unknown" role="note">
       <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
@@ -475,6 +480,8 @@
         <button type="button" data-set="dl=stale" aria-pressed="false">Newer map</button>
         <button type="button" data-set="dl=updating" aria-pressed="false">Updating</button>
         <button type="button" data-set="dl=missing" aria-pressed="false">Pieces missing</button>
+        <button type="button" data-set="dl=missinggone" aria-pressed="false">Pieces missing, no longer listed</button>
+        <button type="button" data-set="dl=failedgone" aria-pressed="false">Never finished, no longer listed</button>
       </div>
     </div>
     <div class="main-actions">
@@ -495,14 +502,16 @@
         <p class="status-line" data-dl-in="updating"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Updating, 40%</p>
         <div class="bar" aria-hidden="true" data-dl-in="downloading updating"><span style="width: 40%"></span></div>
         <p class="status-line" data-state="pending" data-dl-in="missing"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Needs downloading again</p>
+        <p class="status-line" data-state="pending" data-dl-in="missinggone"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Parts of this download are missing, and the trail is no longer listed, so it can't be downloaded again.</p>
+        <p class="status-line" data-state="removed" data-dl-in="failedgone"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>This trail is no longer listed, so it can't be downloaded.</p>
         <button type="button" class="btn" data-dl-in="noroom missing" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
       </div>
       <button type="button" class="btn" data-open-sheet="more-sheet">More</button>
     </div>
     <div class="notice dl-guide" role="note" data-dl-in="guide">
       <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
-      <div>To use this offline, add <span data-app-name translate="no"></span> to your Home Screen, open it there and download this trail.</div>
-      <div class="actions"><button type="button" class="btn" data-set="dl=downloading">Download in Safari anyway</button></div>
+      <div><strong>Add to Home Screen first</strong><br>To use this offline, add <span data-app-name translate="no"></span> to your Home Screen, open it there and download this trail.</div>
+      <div class="actions"><button type="button" class="btn" data-set="dl=downloading">Download here anyway</button></div>
     </div>
     <!-- Read out when a download starts and when it stops, never at each step. -->
     <p class="visually-hidden" role="status"><span data-dl-in="downloading">Downloading for offline</span><span data-dl-in="updating">Updating the map. It still works offline</span><span data-dl-in="ready">Works offline</span><span data-dl-in="paused">Paused. Carries on when you have signal</span><span data-dl-in="failed">Download didn't finish</span><span data-dl-in="noroom">Not enough room on this phone</span></p>
@@ -904,9 +913,9 @@
     put(key, value);
     let signal = now.signal === "yes";
     if (is("page", "offline") || is("mapnet", "stored", "edge", "none") || is("dl", "paused") || is("alerts", "offline") || is("weather", "offline")) signal = false;
-    else if (is("page", "live") || is("mapnet", "live") || is("dl", "downloading", "updating") || key === "alerts" || key === "weather") signal = true;
+    else if (is("page", "live", "kept") || is("mapnet", "live") || is("dl", "downloading", "updating") || key === "alerts" || key === "weather") signal = true;
     let onPhone = ["ready", "stale", "updating"].includes(now.dl);
-    if (is("page", "offline", "gone") || is("mapnet", "stored", "edge")) onPhone = true;
+    if (is("page", "offline", "kept", "gone") || is("mapnet", "stored", "edge")) onPhone = true;
     if (is("mapnet", "none")) onPhone = false;
     // A 3D flyover or photo tour needs a map to fly over.
     if (key === "mapmode" && value !== "none" && now.mapnet === "none") signal = true;
@@ -917,6 +926,7 @@
     if (!signal && now.dl === "downloading") put("dl", "paused");
     if (!signal && now.dl === "updating") put("dl", "stale");
     if (!onPhone || (signal && now.page === "offline")) put("page", "live");
+    if (!signal && now.page === "kept") put("page", "offline");
     if (signal) put("mapnet", "live");
     else if (!onPhone) put("mapnet", "none");
     else if (now.mapnet !== "edge" || key === "mapmode") put("mapnet", "stored");

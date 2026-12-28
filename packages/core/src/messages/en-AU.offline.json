@@ -17,9 +17,10 @@
   "dl.updatingPercent": "Updating, {n}%",
   "dl.broken": "Needs downloading again",
   "dl.brokenUnlisted": "Parts of this download are missing, and the trail is no longer listed, so it can't be downloaded again.",
+  "dl.failedUnlisted": "This trail is no longer listed, so it can't be downloaded.",
   "dl.guide.title": "Add to Home Screen first",
   "dl.guide.body": "To use this offline, add {app} to your Home Screen, open it there and download this trail.",
-  "dl.guide.anyway": "Download in Safari anyway",
+  "dl.guide.anyway": "Download here anyway",
   "kept.offline": "You're offline. Saved {date}",
   "kept.unlisted": "No longer listed on {app}. Saved {date}",
   "kept.saved": "Saved {date}"

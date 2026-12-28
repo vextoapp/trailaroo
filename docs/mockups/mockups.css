@@ -554,6 +554,8 @@ body[data-dl="ready"] [data-dl-in]:not([data-dl-in~="ready"]),
 body[data-dl="stale"] [data-dl-in]:not([data-dl-in~="stale"]),
 body[data-dl="updating"] [data-dl-in]:not([data-dl-in~="updating"]),
 body[data-dl="missing"] [data-dl-in]:not([data-dl-in~="missing"]),
+body[data-dl="missinggone"] [data-dl-in]:not([data-dl-in~="missinggone"]),
+body[data-dl="failedgone"] [data-dl-in]:not([data-dl-in~="failedgone"]),
 body[data-dl="still"] [data-dl-in]:not([data-dl-in~="still"]) { display: none !important; }
 /* Updating a map needs signal, so its words and buttons go without it. */
 body:is([data-signal="no"], [data-who="offline"]) .needs-signal { display: none !important; }

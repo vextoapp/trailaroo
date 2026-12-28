@@ -66,7 +66,7 @@
 **Files:** Modify `docs/mockups/{trail,list,saved,explore,record,profile,privacy}.html`, and `mockups.css` only if an existing class can't do it.
 
 - [ ] **Step 1:** Load `frontend-design`. Draw what the design's "Screens" section lists, using the state words above and the mock-ups' existing state switcher (`data-set`), one switch per state. Copy fixed by the design:
-  - Guide: "To use this offline, add Trailaroo to your Home Screen, open it there and download this trail." with "Download in Safari anyway".
+  - Guide: "To use this offline, add Trailaroo to your Home Screen, open it there and download this trail." with "Download here anyway".
   - Setting: "Download trails when I save or start them", help "Usually under 10 MB each".
   - Groups and notes: "Saved, not on this phone", "Download all", "Show all", "Update all", "Still on this phone", "Delete download", "You're offline. Saved 29 December", "No longer listed on Trailaroo. Saved 29 December".
   - "Download a map area" is removed until part 2. The "won't clear it" line shows only in a "storage protected" state.
@@ -251,7 +251,7 @@ export function settleMissing(slug: string): Promise<{ movedTo: string } | "unli
   - `"a private window has no Download button"` (Review Focus 4): with `navigator.serviceWorker` removed by an init script, the button is absent and Save still works.
   - axe on every button state.
 - [ ] **Step 3:** Run `pnpm build && pnpm --filter @trailaroo/web e2e downloads.spec.ts`. Expected: FAIL, no Download button.
-- [ ] **Step 4:** Implement. `DownloadButton` shows the state words; one `role="status"` line announces only the start and the end. On opening, a downloaded trail's button runs `check(osmId)`. In an iPhone browser it opens the guide sheet first (`ios-guide.tsx`, made here and reused in Task 7). `KeptNote` reads `data-saved-at` and `data-unlisted` from `<html>`; when unlisted it calls `settleMissing` first, then either goes to the new address with `location.replace` or shows the note.
+- [ ] **Step 4:** Implement. `DownloadButton` shows the state words; one `role="status"` line announces only the start and the end. On opening, a downloaded trail's button runs `check(osmId)`. In an iPhone browser it opens the guide sheet first for a trail with no download on this phone (`ios-guide.tsx`, made here and reused in Task 7). `KeptNote` reads `data-saved-at` and `data-unlisted` from `<html>`; when unlisted it calls `settleMissing` first, then either goes to the new address with `location.replace` or shows the note.
 - [ ] **Step 5:** Run again on phone and desktop. Expected: PASS. Commit `feat(web): download button and offline trail page`.
 
 ### Task 7: Saving downloads
@@ -261,7 +261,7 @@ export function settleMissing(slug: string): Promise<{ movedTo: string } | "unli
 - [ ] **Step 1: Failing e2e tests**
   - `"saving a trail downloads it"`: the sheet goes from "Downloading, {n}%" to "Works offline, {size}".
   - `"with the setting off, saving doesn't download"`.
-  - `"in Safari on an iPhone, saving shows the guide"`: iPhone user agent; the guide's text, no tile requests; "Download in Safari anyway" downloads that trail; saving a second trail shows the guide again.
+  - `"in Safari on an iPhone, saving shows the guide"`: iPhone user agent; the guide's text, no tile requests; "Download here anyway" downloads that trail; saving a second trail shows the guide again.
   - `"unsaving keeps the download"`: "Still on this phone", and "Delete download" removes it.
   - `"a downloaded trail's card says Works offline"` on Explore.
   - `"on Android in the browser, an Install button is offered once a trail is downloaded"`: dispatch a stub `beforeinstallprompt`; tapping calls its `prompt()`; without the event there's no button, and downloading works either way.
