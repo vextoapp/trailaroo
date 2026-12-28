@@ -20,16 +20,20 @@ const offlineMessage = (page: Page) => page.getByText("The map needs a connectio
 /** What the phone holds is water, and what the tile server sends is land, so the two can be told apart. */
 const STORED_TILE = squareTile("water");
 
-/** A tile server that fails every request until `up` is called, then serves the basemap until `down`. */
-async function tileServer(page: Page): Promise<{ up: () => void; down: () => void }> {
+/**
+ * A tile server that fails every request until `up` is called, then serves the basemap until `down`. `weak`: the map file's
+ * header still answers, and no tile does.
+ */
+async function tileServer(page: Page): Promise<{ up: () => void; down: () => void; weak: () => void }> {
   const archive = landArchive();
   let working = false;
+  let tiles = true;
   await page.route(TILES, (route) => {
     const [, from, to] = /bytes=(\d+)-(\d+)/.exec(route.request().headers().range ?? "") ?? [];
-    if (!working || !route.request().url().endsWith("basemap.pmtiles")) return route.abort();
+    if (!working || (!tiles && from !== "0") || !route.request().url().endsWith("basemap.pmtiles")) return route.abort();
     return route.fulfill({ status: 206, body: archive.subarray(Number(from), Number(to) + 1), headers: { "access-control-allow-origin": "*" } });
   });
-  return { up: () => { working = true; }, down: () => { working = false; } };
+  return { up: () => { working = tiles = true; }, down: () => { working = false; }, weak: () => { working = true; tiles = false; } };
 }
 
 /** A tile server that never answers: weak signal. */
@@ -385,22 +389,27 @@ test("signal returning asks for the map again only after something failed, and o
 const FAR: Position = [START[0] + 0.5, START[1]];
 
 /** A download at START, no signal, and the hiker at FAR, recording. */
-async function recordFar(page: Page, context: BrowserContext): Promise<void> {
+async function recordFar(page: Page, context: BrowserContext): Promise<{ up: () => void }> {
   await stubOnline(page);
-  await tileServer(page);
+  const server = await tileServer(page);
   await downloadTrail(page);
   await seed(page, START);
   await page.evaluate(() => sessionStorage.setItem("noSignal", "1"));
   await startGps(context, page, FAR);
   await page.goto("/record");
   await page.getByRole("button", { name: "Start recording" }).click();
+  return server;
 }
 
 test("far from the only stored map, the record map draws its widest tiles without waiting for the next steps", async ({ page, context }) => {
-  await recordFar(page, context);
+  const server = await recordFar(page, context);
   await walk(context, page, [FAR, [FAR[0] + 0.00002, FAR[1]]], { speedMps: 1 }); // three positions
   await page.clock.resume(); // time goes on, with no new position
   await expect.poll(() => pixelIs(page, recordMap(page), 0.3, 0.3, "--map-water")).toBe(true);
+  // Its detail comes with the signal.
+  server.up();
+  await signalBack(page);
+  await expect.poll(() => pixelIs(page, recordMap(page), 0.3, 0.3, "--map-land")).toBe(true);
 });
 
 test("a finished hike far from the only stored map still draws", async ({ page, context }) => {
@@ -508,3 +517,54 @@ test("a trail map far from the only stored map draws its widest tiles", async ({
   await trailMap(page).scrollIntoViewIfNeeded();
   await expect.poll(() => pixelIs(page, trailMap(page), 0.1, 0.5, "--map-water")).toBe(true);
 });
+
+/** Zooms `map` with its own button, `times` times, with time for its tiles to arrive or fail. */
+async function zoom(page: Page, map: string, way: "in" | "out", times: number): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    await page.locator(map).getByRole("button", { name: `Zoom ${way}` }).click();
+    await page.waitForTimeout(800);
+  }
+}
+
+for (const [what, map] of [["record", ".live-map"], ["trail", ".trail-map"]] as const) {
+  test(`signal returning too weak for tiles takes nothing off the ${what} map`, async ({ page, context }) => {
+    await stubOnline(page);
+    const server = await tileServer(page);
+    server.up();
+    const canvas = page.locator(`${map} .map-canvas`);
+    // Around the middle, wherever the trail or the dot isn't.
+    const land = async () => {
+      for (const [x, y] of [[0.45, 0.4], [0.55, 0.6], [0.45, 0.6], [0.55, 0.4]] as const) if (await pixelIs(page, canvas, x, y, "--map-land")) return true;
+      return false;
+    };
+    if (what === "record") {
+      await startGps(context, page, START);
+      await page.goto("/record");
+      await page.getByRole("button", { name: "Start recording" }).click();
+      await recordMapIs(page, 0.45, 0.4, "--map-land");
+      await page.clock.resume();
+    } else {
+      await page.goto(trailUrl);
+      await canvas.scrollIntoViewIfNeeded();
+    }
+    await expect.poll(land).toBe(true);
+    server.weak();
+    await zoom(page, map, "out", 1); // to tiles that fail: what was there still covers the middle
+    expect(await land()).toBe(true);
+    await signalLost(page);
+    await signalBack(page);
+    await page.waitForTimeout(1000);
+    expect(await land()).toBe(true);
+    await zoom(page, map, "out", 1);
+    expect(await land()).toBe(true);
+    await zoom(page, map, "in", 2);
+    expect(await land()).toBe(true);
+    // Good signal brings the rest.
+    await zoom(page, map, "out", 3);
+    expect(await pixelIs(page, canvas, 0.02, 0.6, "--map-land")).toBe(false);
+    server.up();
+    await signalLost(page);
+    await signalBack(page);
+    await expect.poll(() => pixelIs(page, canvas, 0.02, 0.6, "--map-land")).toBe(true);
+  });
+}
