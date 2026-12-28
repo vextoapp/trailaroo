@@ -45,25 +45,29 @@
           <button type="button" data-set="dl=noroom" aria-pressed="false">No room</button>
           <button type="button" data-set="dl=ready" aria-pressed="true">Ready</button>
           <button type="button" data-set="dl=stale" aria-pressed="false">Newer map</button>
+          <button type="button" data-set="dl=updating" aria-pressed="false">Updating</button>
           <button type="button" data-set="dl=missing" aria-pressed="false">Pieces missing</button>
           <button type="button" data-set="dl=still" aria-pressed="false">Unsaved</button>
         </div>
       </div>
       <section class="sheet-demo" aria-labelledby="sv-title">
-        <div class="sheet-head"><h2 id="sv-title"><span data-dl-in="none guide waiting downloading paused failed noroom ready stale missing">Saved to Favourites</span><span data-dl-in="still">Removed from Favourites</span></h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-head"><h2 id="sv-title"><span data-dl-in="none guide waiting downloading paused failed noroom ready stale updating missing">Saved to Favourites</span><span data-dl-in="still">Removed from Favourites</span></h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
         <div class="sheet-body">
           <div class="dl">
             <button type="button" class="btn" data-dl-in="none" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
             <p class="status-line" data-dl-in="waiting"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Waiting to download</p>
-            <p class="status-line" data-dl-in="downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Downloading for offline<span class="meta num">40%</span></p>
-            <div class="bar" aria-hidden="true" data-dl-in="downloading"><span style="width: 40%"></span></div>
+            <p class="status-line" data-dl-in="downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Downloading, 40%</p>
             <p class="status-line" data-state="pending" data-dl-in="paused"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Carries on when you have signal</p>
             <p class="status-line" data-state="removed" data-dl-in="failed"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Download didn't finish.</p>
             <button type="button" class="btn" data-dl-in="failed" data-set="dl=downloading">Try again</button>
             <p class="status-line" data-state="removed" data-dl-in="noroom"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Not enough room on this phone</p>
             <p class="status-line" data-state="live" data-dl-in="ready"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline, 6.4 MB</p>
-            <p class="status-line" data-state="live" data-dl-in="stale"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline. Newer map available:</p>
-            <button type="button" class="btn" data-dl-in="stale">Update</button>
+            <p class="status-line" data-state="live" data-dl-in="stale"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg><span>Works offline<span class="needs-signal">. Newer map available:</span></span></p>
+            <button type="button" class="btn needs-signal" data-dl-in="stale" data-set="dl=updating">Update</button>
+            <!-- An update keeps the old map until the new one is complete, so both lines show. -->
+            <p class="status-line" data-state="live" data-dl-in="updating"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline</p>
+            <p class="status-line" data-dl-in="updating"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Updating, 40%</p>
+            <div class="bar" aria-hidden="true" data-dl-in="downloading updating"><span style="width: 40%"></span></div>
             <p class="status-line" data-state="pending" data-dl-in="missing"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Needs downloading again</p>
             <button type="button" class="btn" data-dl-in="noroom missing" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
             <p class="status-line" data-dl-in="still"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Still on this phone<span class="meta num">6.4 MB</span></p>
@@ -74,7 +78,7 @@
               <div class="actions"><button type="button" class="btn" data-set="dl=downloading">Download in Safari anyway</button></div>
             </div>
             <!-- Read out when a download starts and when it stops, never at each step. -->
-            <p class="visually-hidden" role="status"><span data-dl-in="downloading">Downloading for offline</span><span data-dl-in="ready">Works offline</span><span data-dl-in="paused">Paused. Carries on when you have signal</span><span data-dl-in="failed">Download didn't finish</span><span data-dl-in="noroom">Not enough room on this phone</span></p>
+            <p class="visually-hidden" role="status"><span data-dl-in="downloading">Downloading for offline</span><span data-dl-in="updating">Updating the map. It still works offline</span><span data-dl-in="ready">Works offline</span><span data-dl-in="paused">Paused. Carries on when you have signal</span><span data-dl-in="failed">Download didn't finish</span><span data-dl-in="noroom">Not enough room on this phone</span></p>
           </div>
           <fieldset class="field"><legend>Also add Gibraltar Peak to</legend>
             <ul class="rows">

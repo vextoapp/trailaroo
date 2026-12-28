@@ -24,12 +24,11 @@
   .downloads .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
   .downloads .group .section-head h3 { font-size: var(--step-0); }
   .downloads .row .dl { gap: var(--space-1); }
-  .downloads .row .dl > :is(.btn, .bar, .update) { margin-top: var(--space-1); }
-  .downloads .update { display: flex; align-items: center; gap: var(--space-3); }
+  .downloads .row .dl > :is(.btn, .bar) { margin-top: var(--space-1); }
   .downloads .row > label { flex: 1; display: grid; gap: 2px; cursor: pointer; }
   /* Mock-up switches: what's downloaded, whether storage is protected, and the account. */
-  body[data-dls="ready"] [data-dls-in]:not([data-dls-in~="ready"]), body[data-dls="busy"] [data-dls-in]:not([data-dls-in~="busy"]), body[data-dls="stopped"] [data-dls-in]:not([data-dls-in~="stopped"]), body[data-dls="empty"] [data-dls-in]:not([data-dls-in~="empty"]) { display: none; }
-  body:not([data-store="protected"]) .is-protected { display: none; }
+  body[data-dls="ready"] [data-dls-in]:not([data-dls-in~="ready"]), body[data-dls="updating"] [data-dls-in]:not([data-dls-in~="updating"]), body[data-dls="busy"] [data-dls-in]:not([data-dls-in~="busy"]), body[data-dls="stopped"] [data-dls-in]:not([data-dls-in~="stopped"]), body[data-dls="empty"] [data-dls-in]:not([data-dls-in~="empty"]) { display: none; }
+  body:not([data-store="protected"]) .is-protected, body[data-store="protected"] .not-protected { display: none; }
   body:not([data-who="in"]) .who-in, body:not([data-who="out"]) .who-out, body:not([data-who="offline"]) .who-offline { display: none; }
   body:not([data-more="yes"]) .more-saved, body[data-more="yes"] .show-all { display: none; }
 </style>
@@ -39,9 +38,10 @@
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
   <div class="mock-switch">
-    <p class="meta" id="dls-switch-h">Mock-up only. Downloads on this phone. "Stopped" shows every way one can stop, one per row.</p>
+    <p class="meta" id="dls-switch-h">Mock-up only. Downloads on this phone. "Stopped" shows every way one can stop, one per row; the paused one needs "No signal" below.</p>
     <div class="segmented" role="group" aria-labelledby="dls-switch-h">
       <button type="button" data-set="dls=ready" aria-pressed="true">Downloaded</button>
+      <button type="button" data-set="dls=updating" aria-pressed="false">Updating</button>
       <button type="button" data-set="dls=busy" aria-pressed="false">In progress</button>
       <button type="button" data-set="dls=stopped" aria-pressed="false">Stopped</button>
       <button type="button" data-set="dls=empty" aria-pressed="false">None yet</button>
@@ -73,7 +73,7 @@
     <a class="who-in" href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-saved-fill"/></svg><strong>Favourites</strong><span class="meta">12 trails</span></a>
     <a href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-clock"/></svg><strong>Last viewed</strong><span class="meta">8 trails</span></a>
     <a href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><strong>Your routes</strong><span class="meta">3 routes</span></a>
-    <a href="#downloads"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-download"/></svg><strong>Downloads</strong><span class="meta"><span data-dls-in="ready">3 trails, 24 MB</span><span data-dls-in="busy">3 trails, 8.8 MB</span><span data-dls-in="stopped">5 trails, 21.2 MB</span><span data-dls-in="empty">None yet</span></span></a>
+    <a href="#downloads"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-download"/></svg><strong>Downloads</strong><span class="meta"><span data-dls-in="ready updating">3 trails, 24 MB</span><span data-dls-in="busy">3 trails, 8.8 MB</span><span data-dls-in="stopped">5 trails, 21.2 MB</span><span data-dls-in="empty">None yet</span></span></a>
   </nav>
 
   <div class="two-col">
@@ -107,10 +107,10 @@
     </div>
 
     <section class="section downloads" id="downloads" aria-labelledby="dl-h">
-      <div class="section-head"><h2 id="dl-h">Downloads</h2><button type="button" class="btn" data-dls-in="ready">Update all</button></div>
+      <div class="section-head"><h2 id="dl-h">Downloads</h2><button type="button" class="btn needs-signal" data-dls-in="ready updating">Update all</button></div>
       <p class="card card-pad" data-dls-in="empty">No downloads yet. Save a trail at home and it works with no signal.</p>
-      <div class="card card-pad storage" data-dls-in="ready busy stopped">
-        <p><strong><span data-dls-in="ready">24 MB</span><span data-dls-in="busy">8.8 MB</span><span data-dls-in="stopped">21.2 MB</span></strong> of 2 GB this browser lets us use</p>
+      <div class="card card-pad storage" data-dls-in="ready updating busy stopped">
+        <p><strong><span data-dls-in="ready updating">24 MB</span><span data-dls-in="busy">8.8 MB</span><span data-dls-in="stopped">21.2 MB</span></strong> of 2 GB this browser lets us use</p>
         <div class="bar" aria-hidden="true"><span style="width: 1.2%; background: var(--accent)"></span></div>
         <p class="meta is-protected">Storage is protected, so your phone won't clear it to free space.</p>
       </div>
@@ -118,19 +118,35 @@
         <li class="row"><div class="grow dl"><strong>Gibraltar Peak</strong>
           <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline, 6.4 MB</p>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Gibraltar Peak download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
-        <li class="row"><div class="grow dl"><strong>Mt Tennent</strong>
-          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline. Newer map available:</p>
-          <div class="update"><button type="button" class="btn" aria-label="Update Mt Tennent">Update</button><span class="meta num">9.2 MB</span></div>
+        <li class="row"><div class="grow dl"><span><strong>Mt Tennent</strong> <span class="meta num">9.2 MB</span></span>
+          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg><span>Works offline<span class="needs-signal">. Newer map available:</span></span></p>
+          <button type="button" class="btn needs-signal" data-set="dls=updating" aria-label="Update Mt Tennent">Update</button>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Mt Tennent download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
-        <li class="row"><div class="grow dl"><strong>Booroomba Rocks</strong>
-          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline. Newer map available:</p>
-          <div class="update"><button type="button" class="btn" aria-label="Update Booroomba Rocks">Update</button><span class="meta num">8.4 MB</span></div>
+        <li class="row"><div class="grow dl"><span><strong>Booroomba Rocks</strong> <span class="meta num">8.4 MB</span></span>
+          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg><span>Works offline<span class="needs-signal">. Newer map available:</span></span></p>
+          <button type="button" class="btn needs-signal" aria-label="Update Booroomba Rocks">Update</button>
+        </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Booroomba Rocks download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
+      </ul>
+      <!-- An update keeps the old map until the new one is complete. -->
+      <ul class="rows" data-dls-in="updating">
+        <li class="row"><div class="grow dl"><strong>Gibraltar Peak</strong>
+          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline, 6.4 MB</p>
+        </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Gibraltar Peak download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
+        <li class="row"><div class="grow dl"><span><strong>Mt Tennent</strong> <span class="meta num">9.2 MB</span></span>
+          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline</p>
+          <p class="status-line needs-signal"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Updating, 40%</p>
+          <div class="bar needs-signal" aria-hidden="true"><span style="width: 40%"></span></div>
+        </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Mt Tennent download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
+        <li class="row"><div class="grow dl"><span><strong>Booroomba Rocks</strong> <span class="meta num">8.4 MB</span></span>
+          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg><span>Works offline<span class="needs-signal">. Newer map available:</span></span></p>
+          <button type="button" class="btn needs-signal" aria-label="Update Booroomba Rocks">Update</button>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Booroomba Rocks download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
       </ul>
       <ul class="rows" data-dls-in="busy">
         <li class="row"><div class="grow dl"><strong>Square Rock Lookout</strong>
-          <p class="status-line"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Downloading, 40%</p>
-          <div class="bar" aria-hidden="true"><span style="width: 40%"></span></div>
+          <p class="status-line needs-signal"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Downloading, 40%</p>
+          <div class="bar needs-signal" aria-hidden="true"><span style="width: 40%"></span></div>
+          <p class="status-line who-offline" data-state="pending"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Carries on when you have signal</p>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Square Rock Lookout download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
         <li class="row"><div class="grow dl"><strong>Yankee Hat</strong>
           <p class="status-line"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Waiting to download</p>
@@ -141,7 +157,8 @@
       </ul>
       <ul class="rows" data-dls-in="stopped">
         <li class="row"><div class="grow dl"><strong>Square Rock Lookout</strong>
-          <p class="status-line" data-state="pending"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Carries on when you have signal</p>
+          <p class="status-line needs-signal"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Waiting to download</p>
+          <p class="status-line who-offline" data-state="pending"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Carries on when you have signal</p>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Square Rock Lookout download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
         <li class="row"><div class="grow dl"><strong>Yankee Hat</strong>
           <p class="status-line" data-state="removed"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Download didn't finish.</p>
@@ -156,13 +173,13 @@
           <button type="button" class="btn" aria-label="Download Booroomba Rocks"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Booroomba Rocks download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
         <!-- No room for an update: the old map stays and still works. -->
-        <li class="row"><div class="grow dl"><strong>Mt Tennent</strong>
-          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline. Newer map available:</p>
-          <div class="update"><button type="button" class="btn" aria-label="Update Mt Tennent">Update</button><span class="meta num">9.2 MB</span></div>
-          <p class="status-line" data-state="removed"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Not enough room on this phone</p>
+        <li class="row"><div class="grow dl"><span><strong>Mt Tennent</strong> <span class="meta num">9.2 MB</span></span>
+          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg><span>Works offline<span class="needs-signal">. Newer map available:</span></span></p>
+          <button type="button" class="btn needs-signal" aria-label="Update Mt Tennent">Update</button>
+          <p class="status-line needs-signal" data-state="removed"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Not enough room on this phone</p>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Mt Tennent download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
       </ul>
-      <div data-dls-in="ready busy stopped"><button type="button" class="btn" data-open-sheet="delete-all">Delete all</button></div>
+      <div data-dls-in="ready updating busy stopped"><button type="button" class="btn" data-open-sheet="delete-all">Delete all</button></div>
 
       <!-- Needs signal and an account, so it isn't there without either. -->
       <section class="group who-in" aria-labelledby="nh-h">
@@ -184,7 +201,7 @@
       <ul class="rows">
         <li class="row"><label for="auto-dl"><strong>Download trails when I save or start them</strong><span class="meta">Usually under 10 MB each</span></label><input id="auto-dl" class="switch" type="checkbox" role="switch" checked></li>
       </ul>
-      <div class="notice" role="note">
+      <div class="notice not-protected" role="note">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
         <div><strong>On iPhone, add this app to your Home Screen.</strong> Otherwise Safari can clear downloads after 7 days without a visit. In Safari tap Share, then Add to Home Screen.</div>
       </div>

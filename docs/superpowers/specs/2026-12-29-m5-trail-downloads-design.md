@@ -82,7 +82,7 @@ If working out a page's later-loaded files proves unreliable, keep every app fil
 
 ### Starting
 
-- **Save:** adding a trail to any list starts the download if it isn't already on this phone. The Save sheet shows progress: "Downloading for offline", then "Works offline, 3.1 MB".
+- **Save:** adding a trail to any list starts the download if it isn't already on this phone. The Save sheet shows progress: "Downloading, 40%", then "Works offline, 3.1 MB".
 - **Start this trail:** the record screen opens at once and never waits. If the trail isn't on the phone and there's signal, it downloads while the screen is open.
 - **Download button** on the trail page, for people who aren't signed in, have automatic downloads off, or deleted a download. No account is needed.
 - **Result cards:** the heart is the download. A downloaded trail's card gets a small "Works offline" mark. There's no second download button on cards.

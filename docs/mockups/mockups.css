@@ -552,8 +552,11 @@ body[data-dl="failed"] [data-dl-in]:not([data-dl-in~="failed"]),
 body[data-dl="noroom"] [data-dl-in]:not([data-dl-in~="noroom"]),
 body[data-dl="ready"] [data-dl-in]:not([data-dl-in~="ready"]),
 body[data-dl="stale"] [data-dl-in]:not([data-dl-in~="stale"]),
+body[data-dl="updating"] [data-dl-in]:not([data-dl-in~="updating"]),
 body[data-dl="missing"] [data-dl-in]:not([data-dl-in~="missing"]),
 body[data-dl="still"] [data-dl-in]:not([data-dl-in~="still"]) { display: none !important; }
+/* Updating a map needs signal, so its words and buttons go without it. */
+body:is([data-signal="no"], [data-who="offline"]) .needs-signal { display: none !important; }
 .dl { display: grid; gap: var(--space-2); justify-items: start; align-content: center; min-width: 0; }
 .dl .bar { width: 100%; height: 6px; background: var(--surface-2); }
 .dl .bar > span { background: var(--accent); }
