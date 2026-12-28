@@ -4,8 +4,9 @@ import { defaultCache } from "@serwist/turbopack/worker";
 import type { PrecacheEntry, SerwistGlobalConfig, SerwistPlugin } from "serwist";
 import { ExpirationPlugin, NetworkFirst, NetworkOnly, Serwist } from "serwist";
 import { APP_FILES, MAP_ASSETS, PAGES } from "@/lib/downloads/page-pack";
+import { keptAndRefreshed } from "@/lib/sw-map-files";
 import { trailPage } from "@/lib/sw-trail-page";
-import { TILES_URL } from "@/lib/tiles";
+import { TILES_URL, tilesPrefix } from "@/lib/tiles";
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -31,6 +32,10 @@ const asUsual = ({ request, event }: Asked): Promise<Response> => usual.handleRe
 const keptIn = (cacheName: string, url: string) => caches.match(url, { cacheName, ignoreVary: true }).catch(() => undefined);
 /** A file from a download first, else as usual. */
 const keptFirst = (cacheName: string) => async (asked: Asked) => (await keptIn(cacheName, asked.request.url)) ?? asUsual(asked);
+
+/** The map's lettering and icons: a download's copy, refreshed for next time, else as usual. */
+const mapFile = async (asked: Asked) => (await keptAndRefreshed(MAP_ASSETS, asked.request.url, asked.event).catch(() => undefined)) ?? asUsual(asked);
+const PHOTOS = tilesPrefix(TILES_URL, location.origin);
 
 const TRAIL_PAGE = /^\/trails\/[^/]+$/;
 /** A trail page, opened or followed as a link. With nothing kept it's handled as usual, visited copy included. */
@@ -84,7 +89,8 @@ const serwist = new Serwist({
     // Downloaded trails: the page, the app files of the release it came from, and the map's lettering, icons and photos.
     { matcher: ({ url, request, sameOrigin }) => sameOrigin && TRAIL_PAGE.test(url.pathname) && (request.mode === "navigate" || request.headers.get("RSC") === "1"), handler: openTrail },
     { matcher: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/_next/static/"), handler: keptFirst(APP_FILES) },
-    { matcher: ({ url, sameOrigin }) => (sameOrigin && url.pathname.startsWith("/map/")) || url.href.startsWith(`${new URL(TILES_URL, location.origin).href}/`), handler: keptFirst(MAP_ASSETS) },
+    { matcher: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith("/map/"), handler: mapFile },
+    { matcher: ({ url }) => url.href.startsWith(PHOTOS), handler: keptFirst(MAP_ASSETS) }, // the map itself has its own route, above
     ...defaultCache,
   ],
   fallbacks: {

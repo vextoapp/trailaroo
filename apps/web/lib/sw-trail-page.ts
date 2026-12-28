@@ -9,10 +9,15 @@ export async function markKept(kept: Response, unlisted: boolean): Promise<Respo
 
 type Options = { request: Request; network: () => Promise<Response>; kept: () => Promise<Response | undefined>; timeoutMs?: number };
 
-export async function trailPage({ request, network, kept, timeoutMs = 5000 }: Options): Promise<Response> {
+/** How long the network gets before a kept page is used. A followed link gets less: the page load after it waits too. */
+const PAGE_WAIT_MS = 5000;
+const LINK_WAIT_MS = 2000;
+
+export async function trailPage({ request, network, kept, timeoutMs }: Options): Promise<Response> {
+  const link = request.headers.get("RSC") === "1";
   const fetched = network();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<undefined>((done) => { timer = setTimeout(() => done(undefined), timeoutMs); });
+  const late = new Promise<undefined>((done) => { timer = setTimeout(() => done(undefined), timeoutMs ?? (link ? LINK_WAIT_MS : PAGE_WAIT_MS)); });
   const answer = await Promise.race([fetched, late]).catch(() => undefined);
   clearTimeout(timer);
   if (answer && answer.status !== 404 && answer.status < 500) return answer;
@@ -20,6 +25,6 @@ export async function trailPage({ request, network, kept, timeoutMs = 5000 }: Op
   if (!copy) return fetched; // whatever the network says, however late: an answer, or an error to throw
   // A link followed inside the app asks for data, not a page. When that fails, Next.js loads the page itself, and that
   // request gets the kept page.
-  if (request.headers.get("RSC") === "1") return Response.error();
+  if (link) return Response.error();
   return markKept(copy, answer?.status === 404);
 }

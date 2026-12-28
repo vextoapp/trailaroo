@@ -123,10 +123,14 @@ async function store(name: string, files: Read[]): Promise<Kept> {
   const cache = await caches.open(name);
   const before = new Set((await cache.keys()).map((request) => request.url));
   const added = files.filter((f) => !before.has(new URL(f.url, location.origin).href));
+  const written: string[] = [];
   try {
-    for (const f of added) await cache.put(f.url, f.response);
+    for (const f of added) {
+      await cache.put(f.url, f.response);
+      written.push(f.url);
+    }
   } catch (error) {
-    await Promise.all(added.map((f) => cache.delete(f.url, { ignoreVary: true })));
+    await Promise.all(written.map((url) => cache.delete(url, { ignoreVary: true })));
     throw error;
   }
   return { urls: files.map((f) => f.url), bytes: files.reduce((sum, f) => sum + f.bytes, 0) };

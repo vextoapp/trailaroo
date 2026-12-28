@@ -136,6 +136,19 @@ describe("keepAppFiles", () => {
     await expect(keepAppFiles(page("one", CHUNK))).rejects.toMatchObject({ name: "QuotaExceededError" });
     expect(held(APP_FILES)).toEqual([CHUNK]);
   });
+
+  it("when the phone fills up, leaves what another download wrote meanwhile", async () => {
+    install(CHUNK, STYLE, manifestOf("one"));
+    const cache = store(APP_FILES);
+    cache.room = 1;
+    const put = cache.put;
+    cache.put = async (key, response) => {
+      await put(key, response);
+      cache.files.set(full(manifestOf("one")), new Response("12345"));
+    };
+    await expect(keepAppFiles(page("one", CHUNK))).rejects.toMatchObject({ name: "QuotaExceededError" });
+    expect(held(APP_FILES)).toEqual([manifestOf("one")]);
+  });
 });
 
 describe("fetchPage", () => {

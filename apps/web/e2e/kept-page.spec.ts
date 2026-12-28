@@ -36,6 +36,12 @@ const keep = (page: Page, as = FIXTURE_SLUG) =>
     return files;
   }, { slug: FIXTURE_SLUG, as });
 
+/** Leaves only what downloads and the installed app keep: no visited copies, and nothing in the browser's own cache. */
+async function emptyOtherCaches(page: Page, context: BrowserContext): Promise<void> {
+  await page.evaluate(async () => { for (const name of await caches.keys()) if (!/-precache-|^offline-/.test(name)) await caches.delete(name); });
+  await (await context.newCDPSession(page)).send("Network.clearBrowserCache");
+}
+
 /** A new release: its service worker lists none of today's app files, so the ones in the precache are cleared away. */
 async function release(page: Page, context: BrowserContext): Promise<void> {
   // Under its own address: Playwright can't answer for the script of a worker that updates itself.
@@ -51,9 +57,7 @@ async function release(page: Page, context: BrowserContext): Promise<void> {
     const name = (await caches.keys()).find((n) => n.includes("-precache-")) ?? "";
     return (await (await caches.open(name)).keys()).filter((r) => r.url.includes("/_next/static/")).length;
   })).toBe(0);
-  // Nothing may be left of the old files but what was kept: not the visited copies, nor the browser's own cache.
-  await page.evaluate(async () => { for (const name of await caches.keys()) if (!/-precache-|^offline-/.test(name)) await caches.delete(name); });
-  await (await context.newCDPSession(page)).send("Network.clearBrowserCache");
+  await emptyOtherCaches(page, context);
 }
 
 const goOffline = async (page: Page, context: BrowserContext, url: string) => {
@@ -150,4 +154,38 @@ test("on weak signal, a kept trail page opens after 5 seconds without an answer"
     proxy.closeAllConnections();
     proxy.close();
   }
+});
+
+const TILES = "https://tiles.trailaroo.com";
+
+test("a kept photo loads with no signal", async ({ page, context }) => {
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const photo = `${TILES}/photos/kept.png`;
+  await context.route(photo, (route) => route.fulfill({ body: pixel, contentType: "image/png", headers: { "access-control-allow-origin": "*" } }));
+  await start(page);
+  expect((await page.evaluate((url) => (window as unknown as WithPack).pack.keepPhotos([url]), photo)).urls).toEqual([photo]);
+  await context.unroute(photo);
+  await emptyOtherCaches(page, context);
+  await context.setOffline(true);
+  const shown = (url: string) => page.evaluate((src) => new Promise<boolean>((done) => Object.assign(new Image(), { src, onload: () => done(true), onerror: () => done(false) })), url);
+  expect(await shown(photo)).toBe(true);
+  expect(await shown(`${TILES}/photos/other.png`)).toBe(false);
+});
+
+test("map tiles always come from the network, though they share the photos' host", async ({ page, context }) => {
+  const map = `${TILES}/act/basemap.pmtiles`;
+  await context.route(map, (route) => route.fulfill({ body: "live", headers: { "access-control-allow-origin": "*" } }));
+  await start(page);
+  expect(await page.evaluate(async (url) => {
+    await (await caches.open("offline-map-v1")).put(url, new Response("kept"));
+    return (await fetch(url)).text();
+  }, map)).toBe("live");
+});
+
+test("a kept map file is shown at once and replaced for next time", async ({ page }) => {
+  await start(page);
+  const load = () => page.evaluate(async () => (await fetch("/map/sprites/light.json")).text());
+  await page.evaluate(async () => { await (await caches.open("offline-map-v1")).put("/map/sprites/light.json", new Response("old")); });
+  expect(await load()).toBe("old");
+  await expect.poll(load).toContain("{");
 });

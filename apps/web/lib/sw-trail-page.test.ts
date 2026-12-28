@@ -44,11 +44,20 @@ describe("trailPage", () => {
     expect(await got?.text()).toContain("data-saved-at");
   });
 
+  it("a link followed inside the app gives up after 2 seconds: the page load that follows waits its own 5", async () => {
+    let got: Response | undefined;
+    void trailPage({ request: rsc, network: silent, kept }).then((r) => { got = r; });
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(got).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(got?.type).toBe("error");
+  });
+
   it("with nothing kept, waits for a slow network as long as it takes", async () => {
     const network = () => new Promise<Response>((done) => setTimeout(() => done(new Response("slow")), 20_000));
-    const got = trailPage({ request: page, network, kept: nothing });
+    const got = [page, rsc].map((request) => trailPage({ request, network, kept: nothing }));
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(await (await got).text()).toBe("slow");
+    for (const answer of got) expect(await (await answer).text()).toBe("slow");
   });
 
   it("a trail that's gone opens from the kept page, marked unlisted", async () => {
