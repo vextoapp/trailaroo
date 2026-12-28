@@ -1,6 +1,8 @@
 // A trail page kept on the phone with everything it needs to run: the app files of its own release, so it still opens
 // after a new version of the app replaces them, and the map's lettering and icons. Runs in the page, from lazy chunks
 // only; the service worker (app/sw.ts) reads these caches.
+import { limited, sixAtOnce } from "./requests";
+
 export const PAGES = "offline-pages-v1";
 export const APP_FILES = "offline-app-v1";
 export const MAP_ASSETS = "offline-map-v1";
@@ -32,7 +34,7 @@ const APP_FILE = /\/_next\/static\/[^"'\\\s<>()?#]+/g;
 const BUILD = /^\/_next\/static\/([^/]+)\/_buildManifest\.js$/;
 
 /** Copies the app files of the release `html` came from, all or none. */
-export async function keepAppFiles(html: string): Promise<Kept> {
+export async function keepAppFiles(html: string, signal?: AbortSignal): Promise<Kept> {
   // Until the first install finishes, only some of the files are there.
   if (!(await navigator.serviceWorker.getRegistration())?.active) throw new ReleaseMismatch("the app is still installing");
   const name = (await caches.keys()).find((n) => n.includes("-precache-"));
@@ -53,53 +55,67 @@ export async function keepAppFiles(html: string): Promise<Kept> {
 
   const kept = await caches.open(APP_FILES);
   const files = [...installed].filter(([path]) => path.startsWith("/_next/static/"));
-  return store(APP_FILES, await Promise.all([
-    ...files.map(async ([path, request]) => {
+  const copies = await Promise.all(
+    files.map(async ([path, request]) => {
       const file = await precache.match(request, { ignoreVary: true });
       if (!file) throw new ReleaseMismatch("a release landed during the copy");
       return read(path, file);
     }),
-    // The precache holds scripts and styles only.
-    ...fonts.map(async (path) => {
-      const font = (await kept.match(path, { ignoreVary: true })) ?? (await fetch(path, { headers: DIRECT }));
+  );
+  // The precache holds scripts and styles only.
+  const fetched = await sixAtOnce(fonts, (path) =>
+    limited(signal, async (stop) => {
+      const font = (await kept.match(path, { ignoreVary: true })) ?? (await fetch(path, { headers: DIRECT, signal: stop }));
       if (font.status === 404) throw new ReleaseMismatch("the page's font is gone");
       return read(path, font);
     }),
-  ]));
+  );
+  return store(APP_FILES, [...copies, ...fetched]);
 }
 
 const FONTS = ["Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic"];
 const RANGES = ["0-255", "256-511", "512-767", "8192-8447"];
 /** Everything in public/map that a map asks for, in both themes. */
-const MAP_FILES = [
+export const MAP_FILES = [
   ...FONTS.flatMap((font) => RANGES.map((range) => `/map/fonts/${encodeURI(font)}/${range}.pbf`)),
   ...["light", "dark"].flatMap((theme) => ["", "@2x"].flatMap((size) => ["json", "png"].map((type) => `/map/sprites/${theme}${size}.${type}`))),
 ];
 
-/** Keeps the map's lettering and icons, fetching only what isn't kept yet. */
-export async function keepMapAssets(): Promise<Kept> {
+/** Keeps `url` for the map: the copy already there, or a new one. */
+async function keepForMap(url: string, init: RequestInit, signal?: AbortSignal): Promise<Kept> {
   const kept = await caches.open(MAP_ASSETS);
-  return store(MAP_ASSETS, await Promise.all(MAP_FILES.map(async (path) => read(path, (await kept.match(path, { ignoreVary: true })) ?? (await fetch(path, { headers: DIRECT }))))));
+  const file = await limited(signal, async (stop) => read(url, (await kept.match(url, { ignoreVary: true })) ?? (await fetch(url, { ...init, signal: stop }))));
+  return store(MAP_ASSETS, [file]);
+}
+const together = (all: Kept[]): Kept => ({ urls: all.flatMap((k) => k.urls), bytes: all.reduce((sum, k) => sum + k.bytes, 0) });
+
+/** Keeps the map's lettering and icons, each as it arrives, fetching only what isn't kept yet. */
+export async function keepMapAssets(signal?: AbortSignal): Promise<Kept> {
+  return together(await sixAtOnce(MAP_FILES, (path) => keepForMap(path, { headers: DIRECT }, signal)));
 }
 
-/** Keeps the photos that can be fetched. They're optional, so nothing here fails a download. */
-export async function keepPhotos(urls: string[]): Promise<Kept> {
-  const kept = await caches.open(MAP_ASSETS);
-  const all = await Promise.all(
-    urls.map(async (url): Promise<Kept> => {
-      try {
-        return await store(MAP_ASSETS, [await read(url, (await kept.match(url, { ignoreVary: true })) ?? (await fetch(url, { mode: "cors" })))]);
-      } catch {
+/** Keeps the photos that can be fetched. They're optional, so nothing here fails a download; only `signal` stops it. */
+export async function keepPhotos(urls: string[], signal?: AbortSignal): Promise<Kept> {
+  return together(
+    await sixAtOnce(urls, (url) =>
+      keepForMap(url, { mode: "cors" }, signal).catch((): Kept => {
+        signal?.throwIfAborted();
         return { urls: [], bytes: 0 };
-      }
-    }),
+      }),
+    ),
   );
-  return { urls: all.flatMap((p) => p.urls), bytes: all.reduce((sum, p) => sum + p.bytes, 0) };
 }
 
 export async function putPage(slug: string, html: string, savedAt: number): Promise<void> {
   const cache = await caches.open(PAGES);
   await cache.put(pagePath(slug), new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "X-Saved-At": String(savedAt) } }));
+}
+
+/** Everything kept now, as dropFiles takes it. */
+export async function keptNow(): Promise<{ slugs: string[]; urls: string[] }> {
+  const held = async (name: string) => (await (await caches.open(name)).keys()).map(({ url }) => (url.startsWith(`${location.origin}/`) ? url.slice(location.origin.length) : url));
+  const [pages, app, map] = await Promise.all([held(PAGES), held(APP_FILES), held(MAP_ASSETS)]);
+  return { slugs: pages.map((path) => path.slice(pagePath("").length)), urls: [...app, ...map] };
 }
 
 /** Deletes pages and files that no download uses any more; working out which is the caller's job. */

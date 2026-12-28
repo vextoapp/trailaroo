@@ -1,0 +1,413 @@
+// Downloads a trail to the phone: its map, details and page. Carries on after lost signal without fetching anything
+// twice, and removes it all again. Load only from lazy chunks: Dexie, pmtiles and zod stay out of first-load JS.
+//
+// What each download uses is written in its row before it's stored, and only the holder of one lock, shared by every
+// tab, stores or clears pieces. So whatever no row names is left over from a run that was cut off, and can go.
+import { cellOf } from "@trailaroo/core/geo";
+import { CORRIDOR_M, type Tile, tilesAround } from "@trailaroo/core/tile-cover";
+import * as z from "zod/mini";
+import { trailSchema } from "../recorder/kept-trails";
+import { TILES_URL } from "../tiles";
+import { type Download, type DownloadsDb, headerKey, MAX_ZOOM, type MapFile, openDownloads, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
+import { type Entry, entries, isRunning, publish } from "./index-store";
+import { hostedMap, MapChanged, type MapSource } from "./map-source";
+import * as pagePack from "./page-pack";
+import { limited, sixAtOnce } from "./requests";
+
+type Deps = {
+  db: DownloadsDb;
+  map: MapSource;
+  pages: Omit<typeof pagePack, "PAGES" | "APP_FILES" | "MAP_ASSETS">;
+  storage: Pick<StorageManager, "estimate" | "persist">;
+  locks: { request<T>(name: string, fn: () => Promise<T>): Promise<T> };
+  now: () => number;
+};
+
+const LOCK = "trailaroo-downloads";
+/** Recording a hike matters more than a map, so a download never starts on the last of the phone's space. */
+const ROOM_BYTES = 50_000_000;
+/** After this many failures in a row, with signal, it stops and says so. */
+const MAX_FAILURES = 3;
+const RETRY_MS = 2000;
+/** A map file that keeps changing during one run isn't going to settle. */
+const MAX_MAP_CHANGES = 3;
+/** How long a first visit's install is waited for. */
+const INSTALL_MS = 30_000;
+
+const webLocks: Deps["locks"] = { request: async (name, fn) => await navigator.locks.request(name, fn) };
+
+const FILES: MapFile[] = ["basemap", "terrain"];
+/** The trail as the API serves it; the pack keeps only what following needs. */
+const servedSchema = z.extend(trailSchema, { photos: z.optional(z.array(z.object({ file: z.string() }))) });
+
+/** The download was deleted, here or in another tab. */
+class Removed extends Error {
+  override name = "Removed";
+}
+/** The run can't go on, and trying again now won't help. */
+class Stopped extends Error {
+  override name = "Stopped";
+  constructor(readonly why: Stop) {
+    super(why);
+  }
+}
+
+/** Dexie may hand the QuotaExceededError over as the inner error of an AbortError. */
+const isQuota = (e: unknown) => {
+  const err = e as { name?: string; inner?: { name?: string } } | null;
+  return err?.name === "QuotaExceededError" || err?.inner?.name === "QuotaExceededError";
+};
+
+/** The trail's OSM number, which ends its address. */
+const osmIdOf = (slug: string) => Number(/(?:^|-)(\d+)$/.exec(slug)?.[1]);
+
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((done) => {
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      done();
+    });
+  });
+
+/** Whether the copy being fetched is for a newer map, not just newer details. */
+const isMapUpdate = ({ active, pending }: Download) => pending !== undefined && FILES.some((file) => pending[file] !== active?.[file]);
+/** What's left to do for a download, if anything. */
+function unfinished(row: Download): { map: boolean } | undefined {
+  if (!row.active) return { map: true };
+  if (row.pending) return { map: isMapUpdate(row) };
+  return row.broken ? { map: false } : undefined;
+}
+
+function entryOf(row: Download, runs: boolean): Entry {
+  const { osmId, slug, active, broken, stop, newerMap, unlisted } = row;
+  const kept = !active ? (stop ?? "waiting") : broken ? "broken" : newerMap ? "newer-map" : "ready";
+  const running = active && !broken ? "updating" : "downloading";
+  return { osmId, slug, state: runs ? running : kept, stopped: active && !runs ? stop : undefined, unlisted, bytes: active?.bytes };
+}
+
+const storedKeys = async (db: DownloadsDb, keys: string[]) => new Set(await db.tiles.where("key").anyOf(keys).primaryKeys());
+
+/** Whether every required piece in `pack` is on the phone. Photos aren't required, and the page isn't looked at. */
+export async function hasEveryPiece(db: DownloadsDb, pack: Pack, pages: Pick<Deps["pages"], "keptNow"> = pagePack): Promise<boolean> {
+  const tiles = await storedKeys(db, pack.tiles);
+  const headers = await db.headers.bulkGet(FILES.map((file) => headerKey(pack[file], file)));
+  const files = new Set((await pages.keptNow()).urls);
+  const required = pack.files.filter((url) => /^\/(_next\/static|map)\//.test(url));
+  return pack.tiles.every((key) => tiles.has(key)) && headers.every(Boolean) && required.every((url) => files.has(url));
+}
+
+/** One download, told apart from a later one of the same trail. */
+type Of = Pick<Download, "osmId" | "addedAt">;
+type Run = Of & { slug: string; map: boolean; stop: AbortController; percent: number; done: number; fetched: number };
+
+export function createDownloads(deps: Partial<Deps> = {}) {
+  const {
+    db = openDownloads(),
+    map = hostedMap,
+    pages = pagePack,
+    storage = navigator.storage,
+    locks = webLocks,
+    now = Date.now,
+  } = deps;
+
+  /** Whether this tab has the lock, and its run while there is one. */
+  let holding = false;
+  let current: Run | undefined;
+
+  let told = Promise.resolve();
+  /** Rewrites the quick index from the database. In order, so an older reading can't replace a newer one. */
+  function tell(): Promise<void> {
+    told = told
+      .then(async () => {
+        const { rows } = await readDownloads(db);
+        // Only the holder knows what's running. Without the lock, what another tab says is running stays so.
+        const running = holding ? [current?.osmId] : entries().filter(isRunning).map((e) => e.osmId);
+        publish(rows.map((row) => entryOf(row, running.includes(row.osmId))), current && { osmId: current.osmId, percent: current.percent });
+      })
+      .catch((error) => console.error("downloads", error));
+    return told;
+  }
+
+  const locked = (fn: () => Promise<void>): Promise<void> =>
+    locks.request(LOCK, async () => {
+      holding = true;
+      try {
+        await fn();
+      } catch (error) {
+        console.error("downloads", error); // the phone's storage failed: the next run starts from what's there
+      } finally {
+        await tell();
+        holding = false;
+      }
+    });
+
+  /** Writes something for a download, unless it was deleted (and perhaps added again) meanwhile. */
+  const keep = (of: Of, write: (row: Download) => Promise<unknown>) =>
+    db.transaction("rw", db.downloads, db.tiles, db.headers, async () => {
+      const row = await db.downloads.get(of.osmId);
+      if (row?.addedAt !== of.addedAt) throw new Removed();
+      await write(row);
+    });
+  const change = (of: Of, how: (row: Download) => Partial<Download>) => keep(of, (row) => db.downloads.put({ ...row, ...how(row) }));
+
+  /** Clears every piece that no download uses. Only with the lock. */
+  async function sweep(): Promise<void> {
+    const { rows, damaged } = await readDownloads(db);
+    if (damaged) return; // it may be using them
+    const packs = rows.flatMap(({ active, pending }) => [active, pending]).filter((pack) => pack !== undefined);
+    const tiles = new Set(packs.flatMap((pack) => pack.tiles));
+    const headers = new Set(packs.flatMap((pack) => FILES.map((file) => headerKey(pack[file], file))));
+    await db.tiles.bulkDelete((await db.tiles.toCollection().primaryKeys()).filter((key) => !tiles.has(key)));
+    await db.headers.bulkDelete((await db.headers.toCollection().primaryKeys()).filter((key) => !headers.has(key)));
+    const files = new Set(packs.flatMap((pack) => pack.files));
+    const slugs = new Set(rows.filter(({ active }) => active).map(({ slug }) => slug));
+    const kept = await pages.keptNow();
+    await pages.dropFiles({ slugs: kept.slugs.filter((slug) => !slugs.has(slug)), urls: kept.urls.filter((url) => !files.has(url)) });
+  }
+
+  let waiting = false;
+  /** Carries on once a new release of the app (or the first one) takes over this page. */
+  function resumeOnNewRelease(): void {
+    if (waiting) return;
+    waiting = true;
+    const taken = () => {
+      waiting = false;
+      void api.resume();
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", taken, { once: true });
+  }
+
+  /** Counts pieces done, of all required; 100% is for the finished download only. */
+  function progress(run: Run, pieces: number, total: number): void {
+    run.done += pieces;
+    const percent = Math.min(99, Math.floor((100 * run.done) / total));
+    if (percent <= run.percent) return; // a new try counts again from what's stored
+    run.percent = percent;
+    void tell();
+  }
+
+  /** Fetches everything the trail needs that isn't stored yet. At the end the row holds the whole new copy, and its page. */
+  async function fetchAll(run: Run): Promise<void> {
+    const { signal } = run.stop;
+    const ask = <T>(fn: (signal: AbortSignal) => Promise<T>) => limited(signal, (own = signal) => fn(own));
+    const active = (await readDownload(db, run.osmId))?.active;
+
+    const { photos = [], ...trail } = await ask(async (own) => {
+      const res = await fetch(`/v1/trails/${encodeURIComponent(run.slug)}`, { cache: "no-store", signal: own });
+      if (res.status === 404) throw new pagePack.NotListed(run.slug);
+      if (!res.ok) throw new Error(`HTTP ${res.status} for ${run.slug}`);
+      return servedSchema.parse(await res.json());
+    });
+
+    const wanted = FILES.map((file) => ({ file, tiles: tilesAround(trail.lines, CORRIDOR_M, MAX_ZOOM[file]) }));
+    const keys = (version: string, file: MapFile, tiles: Tile[]) => tiles.map((tile) => tileKey(version, file, tile));
+    /** The map's version for the new copy: the one it has, if asked to keep it and nothing is missing, else the server's. */
+    const versionFor = async ({ file, tiles }: { file: MapFile; tiles: Tile[] }): Promise<string> => {
+      const had = active?.[file];
+      if (!run.map && had && (await db.headers.get(headerKey(had, file))) && (await storedKeys(db, keys(had, file, tiles))).size === tiles.length) return had;
+      return ask((own) => map.version(file, own));
+    };
+    const versions = { basemap: "", terrain: "" };
+    for (const want of wanted) versions[want.file] = await versionFor(want);
+
+    const plan: Pending = {
+      ...versions,
+      tiles: wanted.flatMap(({ file, tiles }) => keys(versions[file], file, tiles)),
+      files: [...pagePack.MAP_FILES],
+      trail,
+      bytes: 0,
+      at: now(),
+    };
+    await change(run, (row) => ({ pending: plan, stop: undefined, name: active ? row.name : trail.name }));
+    const stored = await storedKeys(db, plan.tiles);
+    const total = plan.tiles.length + pagePack.MAP_FILES.length + 1;
+    run.done = stored.size;
+
+    const html = await ask((own) => pages.fetchPage(run.slug, own));
+    const app = await pages.keepAppFiles(html, signal);
+    plan.files.push(...app.urls);
+    await change(run, () => ({ pending: plan }));
+    progress(run, 1, total);
+    const assets = await pages.keepMapAssets(signal);
+    progress(run, pagePack.MAP_FILES.length, total);
+
+    const missing: { key: string; tile: Tile; archive: ReturnType<MapSource["open"]> }[] = [];
+    for (const { file, tiles } of wanted) {
+      const archive = map.open(file, versions[file], signal);
+      const key = headerKey(versions[file], file);
+      if (!(await db.headers.get(key))) {
+        const h = await ask(() => archive.getHeader());
+        await keep(run, () => db.headers.put({ key, minzoom: h.minZoom, maxzoom: h.maxZoom, bounds: [h.minLon, h.minLat, h.maxLon, h.maxLat] }));
+      }
+      missing.push(...tiles.map((tile) => ({ key: tileKey(versions[file], file, tile), tile, archive })).filter((t) => !stored.has(t.key)));
+    }
+    await sixAtOnce(missing, async ({ key, tile, archive }) => {
+      const got = await ask((own) => archive.getZxy(...tile, own));
+      await keep(run, () => db.tiles.put({ key, data: got?.data ?? new ArrayBuffer(0) }));
+      run.fetched++;
+      progress(run, 1, total);
+    });
+
+    // Not required. The weather and alerts go into the copies the app keeps anyway, with their own rules.
+    const freshen = (url: string) => ask((own) => fetch(url, { signal: own })).catch(() => {});
+    const [kept] = await Promise.all([
+      pages.keepPhotos(photos.map(({ file }) => `${TILES_URL}/${file}`), signal),
+      freshen(`/weather/${cellOf(trail.start)}`),
+      freshen("/conditions/alerts.json"),
+    ]);
+
+    const pack: Pack = { ...plan, files: [...plan.files, ...kept.urls], at: now() };
+    if (!(await hasEveryPiece(db, pack, pages))) throw new Error("the browser cleared some pieces");
+    pack.bytes = new Blob([html]).size + app.bytes + assets.bytes + kept.bytes;
+    await db.tiles.where("key").anyOf(pack.tiles).each(({ data }) => { pack.bytes += data.byteLength; });
+    await change(run, () => ({ pending: { ...pack, html } }));
+  }
+
+  /**
+   * Makes the finished new copy the one in use: its page first, then the row. If the phone closes the app in between,
+   * the row still has the page and names both copies' pieces, so either page works and the next run does this again.
+   */
+  async function putInPlace(of: Of): Promise<void> {
+    const row = await readDownload(db, of.osmId);
+    if (!row?.pending?.html) return;
+    const { html, ...pack } = row.pending;
+    await pages.putPage(pack.trail.slug, html, pack.at);
+    const { slug, name } = pack.trail;
+    const newerMap = isMapUpdate(row) ? undefined : row.newerMap;
+    await change(of, () => ({ slug, name, active: pack, newerMap, pending: undefined, stop: undefined, broken: undefined, unlisted: undefined }));
+  }
+
+  /** Fetches until it's done, trying again after a failure while that can help. Throws `Stopped` when it can't. */
+  async function untilDone(run: Run): Promise<void> {
+    const { signal } = run.stop;
+    let failures = 0;
+    let mapChanges = 0;
+    for (;;) {
+      const before = run.fetched;
+      try {
+        // With its page, the new copy is whole: only putting it in place failed last time.
+        if (!(await readDownload(db, run.osmId))?.pending?.html) await fetchAll(run);
+        return await putInPlace(run);
+      } catch (error) {
+        if (signal.aborted || error instanceof Removed) throw error;
+        if (isQuota(error)) throw new Stopped("no-room");
+        if (error instanceof pagePack.ReleaseMismatch) {
+          // The server's release may be newer than the one installed here: until that's fetched, no try can match.
+          resumeOnNewRelease();
+          await limited(signal, async () => (await navigator.serviceWorker.getRegistration())?.update()).catch(() => {});
+          throw new Stopped("paused");
+        }
+        if (error instanceof MapChanged && ++mapChanges <= MAX_MAP_CHANGES) {
+          run.percent = 0;
+          continue;
+        }
+        if (!navigator.onLine) throw new Stopped("paused");
+        failures = run.fetched > before ? 1 : failures + 1;
+        if (failures >= MAX_FAILURES || error instanceof MapChanged || error instanceof pagePack.NotListed) {
+          console.error("downloads", error);
+          throw new Stopped("failed");
+        }
+        await pause(RETRY_MS * failures, signal);
+      }
+    }
+  }
+
+  /** Until the first install finishes, the app's own files aren't all there to keep. */
+  async function installed(signal: AbortSignal): Promise<void> {
+    try {
+      await limited(signal, () => navigator.serviceWorker.ready, INSTALL_MS);
+    } catch {
+      signal.throwIfAborted();
+      resumeOnNewRelease();
+      throw new Stopped("paused");
+    }
+  }
+
+  async function hasRoom(): Promise<boolean> {
+    const { quota, usage } = await (async () => storage.estimate())().catch((): StorageEstimate => ({})); // Safari before 17 can't say
+    return quota === undefined || usage === undefined || quota - usage >= ROOM_BYTES;
+  }
+
+  /** One download, from wherever it got to until it's done or has to stop. Only with the lock. */
+  async function download(row: Download, slug: string, map: boolean): Promise<void> {
+    const run: Run = { osmId: row.osmId, slug, addedAt: row.addedAt, map, stop: new AbortController(), percent: 0, done: 0, fetched: 0 };
+    current = run;
+    try {
+      await tell();
+      if (!(await hasRoom())) throw new Stopped("no-room");
+      if (!(await readDownloads(db)).rows.some((r) => r.active)) void (async () => storage.persist())().catch(() => {}); // asked once; a no changes nothing
+      // An update is written down before anything is fetched, so one asked for with no signal carries on later.
+      if (row.active && map && !row.pending) await change(run, (r) => ({ pending: r.active && { ...r.active, basemap: "", terrain: "", tiles: [], files: [], at: now() } }));
+      await installed(run.stop.signal);
+      await untilDone(run);
+    } catch (error) {
+      if (run.stop.signal.aborted || error instanceof Removed) return;
+      if (!(error instanceof Stopped)) throw error;
+      // A quiet refresh leaves the working copy as it was and says nothing; the next one starts again.
+      const quiet = row.active && !row.broken && !map;
+      const drop = quiet || error.why === "no-room";
+      await change(run, (r) => ({
+        // Once it has its page it's whole, and the page may already be in place: that's finished later, never dropped.
+        pending: drop && !r.pending?.html ? undefined : r.pending,
+        stop: quiet ? r.stop : error.why,
+      })).catch((e) => {
+        if (!(e instanceof Removed)) throw e;
+      });
+    } finally {
+      current = undefined;
+    }
+  }
+
+  /** Waits for the lock, then does what `how` says is left to do for the download as it is by then. */
+  const take = (osmId: number, how: (row: Download) => { map: boolean } | undefined, newSlug?: string) =>
+    locked(async () => {
+      try {
+        const found = await readDownload(db, osmId);
+        if (found?.pending?.html) await putInPlace(found);
+        const row = await readDownload(db, osmId);
+        const todo = row && how(row);
+        // A map update that stopped partway is carried on, even by a refresh: starting that would undo it.
+        if (row && todo) await download(row, newSlug ?? row.slug, todo.map || (row.active !== undefined && isMapUpdate(row)));
+      } finally {
+        await sweep();
+      }
+    });
+
+  const remove = async (clear: () => Promise<unknown>, isIts: (run: Run) => boolean) => {
+    await clear(); // first, so that nothing more is stored for it, in any tab
+    if (current && isIts(current)) current.stop.abort(new Removed());
+    await tell();
+    await locked(sweep);
+  };
+
+  const api = {
+    /** Starts the trail's download, or carries on with it. Resolves when it stops for any reason: its state says which. */
+    async add(slug: string): Promise<void> {
+      const osmId = osmIdOf(slug);
+      if (Number.isNaN(osmId)) return;
+      await db.transaction("rw", db.downloads, async () => {
+        const row = await readDownload(db, osmId);
+        if (!row) await db.downloads.put({ osmId, slug, name: slug, addedAt: now() });
+        else if (unfinished(row)) await db.downloads.put({ ...row, stop: undefined });
+      });
+      await tell();
+      await take(osmId, unfinished, slug);
+    },
+    /** Carries on with every download that isn't finished, and clears what a run that was cut off left behind. */
+    async resume(): Promise<void> {
+      await locked(sweep);
+      for (const { osmId, active, pending, stop } of (await readDownloads(db)).rows) {
+        // With no room, it waits to be asked; a finished copy waiting for its page needs none.
+        if (pending?.html || (stop !== "no-room" && (pending || !active))) await take(osmId, unfinished);
+      }
+    },
+    remove: (osmId: number): Promise<void> => remove(() => db.downloads.delete(osmId), (run) => run.osmId === osmId),
+    removeAll: (): Promise<void> => remove(() => db.downloads.clear(), () => true),
+    /** Fetches a new copy of `d` (at `d.slug`, if the trail has moved) and swaps it in. `map` false keeps the map's version. */
+    run: (d: Download, o: { map: boolean }): Promise<void> => take(d.osmId, () => o, d.slug),
+  };
+  return api;
+}
+
+export const downloads = createDownloads();

@@ -2,7 +2,8 @@
 // recorder's and the outbox's. Load only from lazy chunks: Dexie stays out of first-load JS.
 import type { Tile } from "@trailaroo/core/tile-cover";
 import Dexie, { type EntityTable } from "dexie";
-import type { KeptTrail } from "../recorder/kept-trails";
+import * as z from "zod/mini";
+import { type KeptTrail, trailSchema } from "../recorder/kept-trails";
 
 export type MapFile = "basemap" | "terrain";
 /** The last zoom level each map file holds. */
@@ -10,7 +11,7 @@ export const MAX_ZOOM: Record<MapFile, number> = { basemap: 14, terrain: 11 };
 
 /** What one copy of a trail needs. `basemap` and `terrain` are the map files' ETags: the version its tiles came from. */
 export type Pack = { basemap: string; terrain: string; tiles: string[]; files: string[]; trail: KeptTrail; bytes: number; at: number };
-/** A copy still being fetched, with the trail page waiting to be put in place. */
+/** A copy still being fetched. It has `html`, the trail page waiting to be put in place, only once every piece is stored. */
 export type Pending = Pack & { html?: string };
 export type Stop = "paused" | "failed" | "no-room";
 export type Download = { osmId: number; slug: string; name: string; active?: Pack; pending?: Pending; stop?: Stop; broken?: boolean; unlisted?: boolean; newerMap?: boolean; addedAt: number };
@@ -32,4 +33,27 @@ export function openDownloads(name = "trailaroo-offline"): DownloadsDb {
   const db = new Dexie(name) as DownloadsDb;
   db.version(1).stores({ downloads: "osmId, slug", tiles: "key", headers: "key" });
   return db;
+}
+
+const packSchema = z.object({ basemap: z.string(), terrain: z.string(), tiles: z.array(z.string()), files: z.array(z.string()), trail: trailSchema, bytes: z.number(), at: z.number() });
+const downloadSchema = z.object({
+  osmId: z.number(),
+  slug: z.string(),
+  name: z.string(),
+  active: z.optional(packSchema),
+  pending: z.optional(z.extend(packSchema, { html: z.optional(z.string()) })),
+  stop: z.optional(z.enum(["paused", "failed", "no-room"])),
+  broken: z.optional(z.boolean()),
+  unlisted: z.optional(z.boolean()),
+  newerMap: z.optional(z.boolean()),
+  addedAt: z.number(),
+});
+
+/** Every download that can be read. `damaged`: there's another that can't, so nobody knows which pieces it uses. */
+export async function readDownloads(db: DownloadsDb): Promise<{ rows: Download[]; damaged: boolean }> {
+  const read = (await db.downloads.toArray()).map((row) => downloadSchema.safeParse(row));
+  return { rows: read.flatMap((r) => (r.success ? [r.data] : [])), damaged: read.some((r) => !r.success) };
+}
+export async function readDownload(db: DownloadsDb, osmId: number): Promise<Download | undefined> {
+  return downloadSchema.safeParse(await db.downloads.get(osmId)).data;
 }

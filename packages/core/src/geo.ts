@@ -381,3 +381,6 @@ export function runsOnLines<K extends string>(lines: Position[][], runs: [K, num
   }
   return out;
 }
+
+/** The 0.1° weather cell a point is in, as "<floor(lat × 10)>_<floor(lon × 10)>", e.g. "-353_1491". Here, not in weather.ts, so client code can use it. */
+export const cellOf = ([lon, lat]: Position): string => `${Math.floor(lat * 10)}_${Math.floor(lon * 10)}`;

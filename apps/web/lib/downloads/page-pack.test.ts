@@ -1,21 +1,27 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { APP_FILES, dropFiles, fetchPage, keepAppFiles, keepMapAssets, keepPhotos, MAP_ASSETS, NotListed, PAGES, putPage, ReleaseMismatch } from "./page-pack";
+import { APP_FILES, dropFiles, fetchPage, keepAppFiles, keepMapAssets, keepPhotos, keptNow, MAP_ASSETS, MAP_FILES, NotListed, PAGES, putPage, ReleaseMismatch } from "./page-pack";
 
 const ORIGIN = "https://app.example";
 const full = (url: string) => new URL(url, ORIGIN).href;
 const path = (url: string) => (url.startsWith(ORIGIN) ? url.slice(ORIGIN.length) : url);
 
-/** Cache Storage in memory: what the code under test calls, and no more. Writes fail once `room` runs out. */
+/**
+ * Cache Storage in memory: what the code under test calls, and no more. Writes fail once `room` runs out. Holds text,
+ * not Responses: Node can lose a cloned body.
+ */
 class Store {
-  files = new Map<string, Response>();
+  files = new Map<string, { body: string; headers?: Headers }>();
   room = Number.POSITIVE_INFINITY;
   keys = async () => [...this.files.keys()].map((url) => new Request(url));
-  match = async (key: string | Request) => this.files.get(typeof key === "string" ? full(key) : key.url)?.clone();
+  match = async (key: string | Request) => {
+    const file = this.files.get(typeof key === "string" ? full(key) : key.url);
+    return file && new Response(file.body, { headers: file.headers });
+  };
   put = async (key: string, response: Response) => {
     if (this.room-- <= 0) throw new DOMException("full", "QuotaExceededError");
-    this.files.set(full(key), response);
+    this.files.set(full(key), { body: await response.text(), headers: response.headers });
   };
   delete = async (key: string) => this.files.delete(full(key));
 }
@@ -40,7 +46,7 @@ const page = (build: string, ...files: string[]) =>
   `<!DOCTYPE html><html lang="en-AU"><head>${files.map((f) => `<link href="${f}"/>`).join("")}</head><body><script>self.__next_f.push([1,"{\\"b\\":\\"${build}\\"}"])</script></body></html>`;
 /** The installed release, as Serwist keeps it: pages and plain files have a revision in their key. */
 function install(...urls: string[]) {
-  for (const url of urls) store(PRECACHE).files.set(full(url), new Response("12345"));
+  for (const url of urls) store(PRECACHE).files.set(full(url), { body: "12345" });
 }
 
 beforeEach(() => {
@@ -144,7 +150,7 @@ describe("keepAppFiles", () => {
     const put = cache.put;
     cache.put = async (key, response) => {
       await put(key, response);
-      cache.files.set(full(manifestOf("one")), new Response("12345"));
+      cache.files.set(full(manifestOf("one")), { body: "12345" });
     };
     await expect(keepAppFiles(page("one", CHUNK))).rejects.toMatchObject({ name: "QuotaExceededError" });
     expect(held(APP_FILES)).toEqual([manifestOf("one")]);
@@ -192,6 +198,56 @@ describe("keepMapAssets", () => {
   });
 });
 
+describe("stopping and pacing", () => {
+  it("asks for six map files at once, never more, and keeps those that arrive when one fails", async () => {
+    let open = 0;
+    let most = 0;
+    network.mockImplementation(async (url) => {
+      most = Math.max(most, ++open);
+      await new Promise((done) => setImmediate(done));
+      open--;
+      if (url === MAP_FILES[10]) throw new TypeError("Failed to fetch");
+      return new Response("x");
+    });
+    await expect(keepMapAssets(new AbortController().signal)).rejects.toThrow("Failed to fetch");
+    expect(most).toBe(6);
+    expect(held(MAP_ASSETS)).toEqual(expect.arrayContaining(MAP_FILES.slice(0, 10)));
+    // The next try asks only for the others.
+    const first = network.mock.calls.map(([url]) => url).filter((url) => url !== MAP_FILES[10]);
+    network.mockReset().mockImplementation(async () => new Response("x"));
+    expect((await keepMapAssets()).urls.sort()).toEqual([...MAP_FILES].sort());
+    expect(network.mock.calls.map(([url]) => url).sort()).toEqual(MAP_FILES.filter((url) => !first.includes(url)).sort());
+  });
+
+  it("stops at once when told to, and writes nothing more", async () => {
+    install(CHUNK, manifestOf("one"));
+    network.mockImplementation(() => new Promise(() => {})); // never answers, and ignores the signal
+    const stop = new AbortController();
+    const all = [keepAppFiles(page("one", CHUNK, FONT), stop.signal), keepMapAssets(stop.signal), keepPhotos(["https://tiles.example/p/1.webp"], stop.signal)];
+    const settled = Promise.allSettled(all);
+    await vi.waitFor(() => expect(network).toHaveBeenCalledTimes(1 + 6 + 1));
+    stop.abort(new Error("removed"));
+    expect(await settled).toEqual(all.map(() => ({ status: "rejected", reason: new Error("removed") })));
+    expect(network).toHaveBeenCalledTimes(8);
+    expect([...held(APP_FILES), ...held(MAP_ASSETS)]).toEqual([]);
+  });
+
+  it("gives up on a request that gets no answer: a photo is skipped, a map file fails", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      network.mockImplementation(() => new Promise(() => {}));
+      const { signal } = new AbortController();
+      const photos = keepPhotos(["https://tiles.example/p/1.webp"], signal);
+      const files = expect(keepMapAssets(signal)).rejects.toMatchObject({ name: "TimeoutError" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await photos).toEqual({ urls: [], bytes: 0 });
+      await files;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("keepPhotos", () => {
   it("keeps what it can fetch and skips the rest", async () => {
     const [good, missing, dropped] = ["https://tiles.example/p/1.webp", "https://tiles.example/p/2.webp", "https://tiles.example/p/3.webp"];
@@ -218,6 +274,18 @@ describe("putPage and dropFiles", () => {
     expect(await kept?.text()).toBe("<html>é");
     expect(kept?.headers.get("X-Saved-At")).toBe("1234");
     expect(kept?.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+  });
+
+  it("keptNow lists everything kept, in the form dropFiles takes", async () => {
+    await putPage("a-1", "a", 1);
+    install(CHUNK, manifestOf("one"));
+    await keepAppFiles(page("one", CHUNK));
+    await keepPhotos(["https://tiles.example/p/a.webp"]);
+    const kept = await keptNow();
+    expect(kept.slugs).toEqual(["a-1"]);
+    expect(kept.urls.sort()).toEqual([CHUNK, manifestOf("one"), "https://tiles.example/p/a.webp"].sort());
+    await dropFiles(kept);
+    expect(await keptNow()).toEqual({ slugs: [], urls: [] });
   });
 
   it("dropFiles leaves files another download uses", async () => {
