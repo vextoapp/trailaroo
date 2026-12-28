@@ -107,7 +107,8 @@ export async function keepMapAssets(signal?: AbortSignal): Promise<Kept> {
 export async function keepPhotos(urls: string[], signal?: AbortSignal): Promise<Kept> {
   return together(
     await sixAtOnce(urls, (url) =>
-      keepForMap(url, { mode: "cors" }, signal).catch((): Kept => {
+      // "reload": a page shows photos without CORS, and the browser would hand that copy over here, then refuse it.
+      keepForMap(url, { mode: "cors", cache: "reload" }, signal).catch((): Kept => {
         signal?.throwIfAborted();
         return { urls: [], bytes: 0 };
       }),

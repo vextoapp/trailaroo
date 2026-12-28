@@ -158,18 +158,43 @@ test("on weak signal, a kept trail page opens after 5 seconds without an answer"
 
 const TILES = "https://tiles.trailaroo.com";
 
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+/** Whether the page can show the picture at `url`. */
+const shown = (page: Page, url: string) => page.evaluate((src) => new Promise<boolean>((done) => Object.assign(new Image(), { src, onload: () => done(true), onerror: () => done(false) })), url);
+
 test("a kept photo loads with no signal", async ({ page, context }) => {
-  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const photo = `${TILES}/photos/kept.png`;
-  await context.route(photo, (route) => route.fulfill({ body: pixel, contentType: "image/png", headers: { "access-control-allow-origin": "*" } }));
+  await context.route(photo, (route) => route.fulfill({ body: PIXEL, contentType: "image/png", headers: { "access-control-allow-origin": "*" } }));
   await start(page);
   expect((await page.evaluate((url) => (window as unknown as WithPack).pack.keepPhotos([url]), photo)).urls).toEqual([photo]);
   await context.unroute(photo);
   await emptyOtherCaches(page, context);
   await context.setOffline(true);
-  const shown = (url: string) => page.evaluate((src) => new Promise<boolean>((done) => Object.assign(new Image(), { src, onload: () => done(true), onerror: () => done(false) })), url);
-  expect(await shown(photo)).toBe(true);
-  expect(await shown(`${TILES}/photos/other.png`)).toBe(false);
+  expect(await shown(page, photo)).toBe(true);
+  expect(await shown(page, `${TILES}/photos/other.png`)).toBe(false);
+});
+
+test("a photo that was just on show can still be kept", async ({ page }) => {
+  // A real server: Playwright's own answers skip the browser's cache. Like the photo host it allows CORS only when asked
+  // (and doesn't say its answers differ), and its photos never expire.
+  const asked: string[] = [];
+  const host = createServer((req, res) => {
+    asked.push(req.headers.origin ? "with CORS" : "without");
+    res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "public, max-age=31536000, immutable", ...(req.headers.origin && { "Access-Control-Allow-Origin": "*" }) });
+    res.end(PIXEL);
+  });
+  await new Promise<void>((done) => host.listen(0, "localhost", done));
+  try {
+    const photo = `http://localhost:${(host.address() as AddressInfo).port}/photo.png`;
+    await start(page);
+    expect(await shown(page, photo)).toBe(true);
+    expect(asked).toEqual(["without"]);
+    expect((await page.evaluate((url) => (window as unknown as WithPack).pack.keepPhotos([url]), photo)).urls).toEqual([photo]);
+    expect(asked).toEqual(["without", "with CORS"]);
+  } finally {
+    host.closeAllConnections();
+    host.close();
+  }
 });
 
 test("map tiles always come from the network, though they share the photos' host", async ({ page, context }) => {

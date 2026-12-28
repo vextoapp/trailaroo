@@ -296,7 +296,7 @@ describe("keepPhotos", () => {
     expect(await keepPhotos([good, missing, dropped])).toEqual({ urls: [good], bytes: 5 });
     expect(held(MAP_ASSETS)).toEqual([good]);
     // A custom header would make the photo host refuse the request.
-    expect(network.mock.calls[0]?.[1]).toEqual({ mode: "cors" });
+    expect(network.mock.calls[0]?.[1]).toEqual({ mode: "cors", cache: "reload" });
   });
 
   it("a full phone skips photos rather than failing the download", async () => {
