@@ -99,7 +99,11 @@ export async function hasEveryPiece(db: DownloadsDb, pack: Pack, pages: Pick<Dep
 
 /** One download, told apart from a later one of the same trail. */
 type Of = Pick<Download, "osmId" | "addedAt">;
-type Run = Of & { slug: string; map: boolean; stop: AbortController; percent: number; done: number; fetched: number };
+/** `quiet`: only new details for a copy that works, so nothing is said about it. `released`: a release took over during this try. */
+type Run = Of & { slug: string; map: boolean; quiet: boolean; before?: Stop; released: boolean; stop: AbortController; percent: number; done: number; fetched: number };
+
+/** Whether a row is still as it was: every new copy has its own time. */
+const isSame = (a: Download, b: Download) => a.addedAt === b.addedAt && a.stop === b.stop && a.active?.at === b.active?.at && a.pending?.at === b.pending?.at;
 
 export function createDownloads(deps: Partial<Deps> = {}) {
   const {
@@ -115,15 +119,37 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   let holding = false;
   let current: Run | undefined;
 
+  /**
+   * How downloads ended that isn't in their rows yet: `is` replaces `was` (no row, if the first one didn't fit). On a
+   * full phone the row may not fit until pieces are cleared, or at all, so everything here goes by `is` meanwhile.
+   */
+  const unwritten = new Map<number, { was?: Download; is: Download }>();
+  const asIs = (row: Download): Download => {
+    const { was, is } = unwritten.get(row.osmId) ?? {};
+    return was && is && isSame(row, was) ? is : row;
+  };
+  async function readOne(osmId: number): Promise<Download | undefined> {
+    const row = await readDownload(db, osmId);
+    return row && asIs(row);
+  }
+  async function readAll(): Promise<{ rows: Download[]; damaged: boolean }> {
+    const { rows, damaged } = await readDownloads(db);
+    const rowless = [...unwritten.values()].filter(({ was, is }) => !was && !rows.some(({ osmId }) => osmId === is.osmId));
+    return { rows: [...rows.map(asIs), ...rowless.map(({ is }) => is)], damaged };
+  }
+
   let told = Promise.resolve();
   /** Rewrites the quick index from the database. In order, so an older reading can't replace a newer one. */
   function tell(): Promise<void> {
     told = told
       .then(async () => {
-        const { rows } = await readDownloads(db);
+        const { rows } = await readAll();
+        const quiet = current?.quiet ? current : undefined;
+        const loud = quiet ? undefined : current;
         // Only the holder knows what's running. Without the lock, what another tab says is running stays so.
-        const running = holding ? [current?.osmId] : entries().filter(isRunning).map((e) => e.osmId);
-        publish(rows.map((row) => entryOf(row, running.includes(row.osmId))), current && { osmId: current.osmId, percent: current.percent });
+        const running = holding ? [loud?.osmId] : entries().filter(isRunning).map((e) => e.osmId);
+        const all = rows.map((row) => (row.osmId === quiet?.osmId ? entryOf({ ...row, stop: quiet.before }, false) : entryOf(row, running.includes(row.osmId))));
+        publish(all, loud && { osmId: loud.osmId, percent: loud.percent });
       })
       .catch((error) => console.error("downloads", error));
     return told;
@@ -153,7 +179,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
 
   /** Clears every piece that no download uses. Only with the lock. */
   async function sweep(): Promise<void> {
-    const { rows, damaged } = await readDownloads(db);
+    const { rows, damaged } = await readAll();
     if (damaged) return; // it may be using them
     const packs = rows.flatMap(({ active, pending }) => [active, pending]).filter((pack) => pack !== undefined);
     const tiles = new Set(packs.flatMap((pack) => pack.tiles));
@@ -164,6 +190,23 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     const slugs = new Set(rows.filter(({ active }) => active).map(({ slug }) => slug));
     const kept = await pages.keptNow();
     await pages.dropFiles({ slugs: kept.slugs.filter((slug) => !slugs.has(slug)), urls: kept.urls.filter((url) => !files.has(url)) });
+  }
+
+  /** Clears unused pieces, then writes down how downloads ended: in that order, to make room for it. Only with the lock. */
+  async function tidy(): Promise<void> {
+    await sweep().catch((error) => console.error("downloads", error)); // what's left goes next time
+    for (const [osmId, { was, is }] of unwritten) {
+      try {
+        await db.transaction("rw", db.downloads, async () => {
+          const row = await db.downloads.get(osmId);
+          // Deleted or changed since, perhaps by another tab: that counts, not this.
+          if (row ? was && isSame(row, was) : !was) await db.downloads.put(is);
+        });
+        unwritten.delete(osmId);
+      } catch (error) {
+        if (!isQuota(error)) throw error; // still no room: it's said meanwhile, and tried again next time
+      }
+    }
   }
 
   let waiting = false;
@@ -184,7 +227,8 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     const percent = Math.min(99, Math.floor((100 * run.done) / total));
     if (percent <= run.percent) return; // a new try counts again from what's stored
     run.percent = percent;
-    void tell();
+    // Only the number is new, so the list stays as it is: reading every row at each step would slow the download.
+    if (!run.quiet) publish(entries(), { osmId: run.osmId, percent });
   }
 
   /** Fetches everything the trail needs that isn't stored yet. At the end the row holds the whole new copy, and its page. */
@@ -261,7 +305,9 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     if (!(await hasEveryPiece(db, pack, pages))) throw new Error("the browser cleared some pieces");
     pack.bytes = new Blob([html]).size + app.bytes + assets.bytes + kept.bytes;
     await db.tiles.where("key").anyOf(pack.tiles).each(({ data }) => { pack.bytes += data.byteLength; });
-    await change(run, () => ({ pending: { ...pack, html } }));
+    // An update that found the same map: there's nothing newer to offer.
+    const newest = run.map && FILES.every((file) => versions[file] === active?.[file]);
+    await change(run, (row) => ({ pending: { ...pack, html }, newerMap: newest ? undefined : row.newerMap }));
   }
 
   /**
@@ -285,6 +331,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     let mapChanges = 0;
     for (;;) {
       const before = run.fetched;
+      run.released = false;
       try {
         // With its page, the new copy is whole: only putting it in place failed last time.
         if (!(await readDownload(db, run.osmId))?.pending?.html) await fetchAll(run);
@@ -293,6 +340,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
         if (signal.aborted || error instanceof Removed) throw error;
         if (isQuota(error)) throw new Stopped("no-room");
         if (error instanceof pagePack.ReleaseMismatch) {
+          if (run.released) continue; // the new release is here now
           // The server's release may be newer than the one installed here: until that's fetched, no try can match.
           resumeOnNewRelease();
           await limited(signal, async () => (await navigator.serviceWorker.getRegistration())?.update()).catch(() => {});
@@ -329,32 +377,39 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     return quota === undefined || usage === undefined || quota - usage >= ROOM_BYTES;
   }
 
-  /** One download, from wherever it got to until it's done or has to stop. Only with the lock. */
-  async function download(row: Download, slug: string, map: boolean): Promise<void> {
-    const run: Run = { osmId: row.osmId, slug, addedAt: row.addedAt, map, stop: new AbortController(), percent: 0, done: 0, fetched: 0 };
+  /** One download, from wherever it got to until it's done or has to stop. Returns whether it's done. Only with the lock. */
+  async function download(row: Download, slug: string, map: boolean): Promise<boolean> {
+    const quiet = row.active !== undefined && !row.broken && !map;
+    // A whole copy only waits to be put in place, which needs no signal and hardly any room.
+    const whole = row.pending?.html !== undefined;
+    const run: Run = { osmId: row.osmId, slug, addedAt: row.addedAt, map, quiet, before: row.stop, released: false, stop: new AbortController(), percent: whole ? 99 : 0, done: 0, fetched: 0 };
+    const released = () => { run.released = true; };
     current = run;
+    navigator.serviceWorker.addEventListener("controllerchange", released);
     try {
       await tell();
-      if (!(await hasRoom())) throw new Stopped("no-room");
-      if (!(await readDownloads(db)).rows.some((r) => r.active)) void (async () => storage.persist())().catch(() => {}); // asked once; a no changes nothing
-      // An update is written down before anything is fetched, so one asked for with no signal carries on later.
-      if (row.active && map && !row.pending) await change(run, (r) => ({ pending: r.active && { ...r.active, basemap: "", terrain: "", tiles: [], files: [], at: now() } }));
-      await installed(run.stop.signal);
+      if (!whole) {
+        if (!(await hasRoom())) throw new Stopped("no-room");
+        if (!(await readDownloads(db)).rows.some((r) => r.active)) void (async () => storage.persist())().catch(() => {}); // asked once; a no changes nothing
+        // An update is written down before anything is fetched, so one asked for with no signal carries on later.
+        if (row.active && map && !isMapUpdate(row)) await change(run, (r) => ({ pending: r.active && { ...r.active, basemap: "", terrain: "", tiles: [], files: [], at: now() } }));
+        await installed(run.stop.signal);
+      }
       await untilDone(run);
+      return true;
     } catch (error) {
-      if (run.stop.signal.aborted || error instanceof Removed) return;
-      if (!(error instanceof Stopped)) throw error;
-      // A quiet refresh leaves the working copy as it was and says nothing; the next one starts again.
-      const quiet = row.active && !row.broken && !map;
-      const drop = quiet || error.why === "no-room";
-      await change(run, (r) => ({
-        // Once it has its page it's whole, and the page may already be in place: that's finished later, never dropped.
-        pending: drop && !r.pending?.html ? undefined : r.pending,
-        stop: quiet ? r.stop : error.why,
-      })).catch((e) => {
-        if (!(e instanceof Removed)) throw e;
-      });
+      if (run.stop.signal.aborted || error instanceof Removed) return false;
+      const why = error instanceof Stopped ? error.why : isQuota(error) ? "no-room" : undefined;
+      if (!why) throw error;
+      const was = await readDownload(db, run.osmId);
+      if (was?.addedAt !== run.addedAt) return false; // deleted
+      // A quiet refresh leaves the working copy as it was and says nothing; the next one starts again. Once a copy has
+      // its page it's whole, and the page may already be in place: that's finished later, never dropped.
+      const drop = (quiet || why === "no-room") && !was.pending?.html;
+      unwritten.set(run.osmId, { was, is: { ...was, pending: drop ? undefined : was.pending, stop: quiet ? run.before : why } });
+      return false; // `tidy` writes it down
     } finally {
+      navigator.serviceWorker.removeEventListener("controllerchange", released);
       current = undefined;
     }
   }
@@ -362,23 +417,27 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   /** Waits for the lock, then does what `how` says is left to do for the download as it is by then. */
   const take = (osmId: number, how: (row: Download) => { map: boolean } | undefined, newSlug?: string) =>
     locked(async () => {
+      // A map update that stopped partway is carried on, even by a refresh: starting that would undo it.
+      const go = (row: Download, todo?: { map: boolean }) => download(row, newSlug ?? row.slug, todo?.map || (row.active !== undefined && isMapUpdate(row)));
       try {
-        const found = await readDownload(db, osmId);
-        if (found?.pending?.html) await putInPlace(found);
-        const row = await readDownload(db, osmId);
+        let row = await readOne(osmId);
+        if (row?.pending?.html) {
+          if (!(await go(row, how(row)))) return;
+          row = await readOne(osmId);
+        }
         const todo = row && how(row);
-        // A map update that stopped partway is carried on, even by a refresh: starting that would undo it.
-        if (row && todo) await download(row, newSlug ?? row.slug, todo.map || (row.active !== undefined && isMapUpdate(row)));
+        if (row && todo) await go(row, todo);
       } finally {
-        await sweep();
+        await tidy();
       }
     });
 
-  const remove = async (clear: () => Promise<unknown>, isIts: (run: Run) => boolean) => {
+  const remove = async (clear: () => Promise<unknown>, isIts: (osmId: number) => boolean) => {
     await clear(); // first, so that nothing more is stored for it, in any tab
-    if (current && isIts(current)) current.stop.abort(new Removed());
+    if (current && isIts(current.osmId)) current.stop.abort(new Removed());
+    for (const osmId of [...unwritten.keys()].filter(isIts)) unwritten.delete(osmId);
     await tell();
-    await locked(sweep);
+    await locked(tidy);
   };
 
   const api = {
@@ -386,23 +445,35 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     async add(slug: string): Promise<void> {
       const osmId = osmIdOf(slug);
       if (Number.isNaN(osmId)) return;
-      await db.transaction("rw", db.downloads, async () => {
-        const row = await readDownload(db, osmId);
-        if (!row) await db.downloads.put({ osmId, slug, name: slug, addedAt: now() });
-        else if (unfinished(row)) await db.downloads.put({ ...row, stop: undefined });
-      });
+      const fresh: Download = { osmId, slug, name: slug, addedAt: now() };
+      let had = false;
+      let wrote = false;
+      try {
+        await db.transaction("rw", db.downloads, async () => {
+          const row = await readOne(osmId);
+          had = row !== undefined;
+          if (row && !unfinished(row)) return;
+          await db.downloads.put(row ? { ...row, stop: undefined } : fresh);
+          wrote = true;
+        });
+        if (wrote) unwritten.delete(osmId);
+      } catch (error) {
+        if (!isQuota(error)) throw error;
+        // A download that has a row can still go on: only clearing its last stop didn't fit.
+        if (!had) unwritten.set(osmId, { is: { ...fresh, stop: "no-room" } });
+      }
       await tell();
-      await take(osmId, unfinished, slug);
+      if (had || !unwritten.has(osmId)) await take(osmId, unfinished, slug);
     },
     /** Carries on with every download that isn't finished, and clears what a run that was cut off left behind. */
     async resume(): Promise<void> {
-      await locked(sweep);
-      for (const { osmId, active, pending, stop } of (await readDownloads(db)).rows) {
+      await locked(tidy);
+      for (const { osmId, active, pending, stop } of (await readAll()).rows) {
         // With no room, it waits to be asked; a finished copy waiting for its page needs none.
         if (pending?.html || (stop !== "no-room" && (pending || !active))) await take(osmId, unfinished);
       }
     },
-    remove: (osmId: number): Promise<void> => remove(() => db.downloads.delete(osmId), (run) => run.osmId === osmId),
+    remove: (osmId: number): Promise<void> => remove(() => db.downloads.delete(osmId), (its) => its === osmId),
     removeAll: (): Promise<void> => remove(() => db.downloads.clear(), () => true),
     /** Fetches a new copy of `d` (at `d.slug`, if the trail has moved) and swaps it in. `map` false keeps the map's version. */
     run: (d: Download, o: { map: boolean }): Promise<void> => take(d.osmId, () => o, d.slug),

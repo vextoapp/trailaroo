@@ -256,6 +256,15 @@ describe("downloading a trail", () => {
     expect(percents.at(-1)).toBe(99);
   });
 
+  it("reads the whole list only when a state changes, not at each step", async () => {
+    const read = vi.spyOn(db.downloads, "toArray");
+    let steps = 0;
+    subscribe(() => { steps++; });
+    await tab().add("near-1");
+    expect(steps).toBeGreaterThan(40);
+    expect(read.mock.calls.length).toBeLessThan(10);
+  });
+
   it("photos that fail don't block ready", async () => {
     before = (what) => { if (what.endsWith(PHOTO)) throw new TypeError("Failed to fetch"); };
     await tab().add("near-1");
@@ -426,9 +435,170 @@ describe("room, at the edges", () => {
     await expectWhole("near-1", "v1");
     store(PAGES).put = put;
     before = noSignal;
+    free = 49 * MB; // too little to start a download, but enough to finish this one
     await downloads.resume();
     await expectWhole("near-1", "v2");
     expect(entry(1)).toEqual({ osmId: 1, slug: "near-1", state: "ready", bytes: (await row(1))?.active?.bytes });
+  });
+});
+
+describe("a full phone, where even the download's own row may not fit", () => {
+  /** After `count` more tiles nothing more can be written, until some are deleted if `frees`. Returns the way to make room. */
+  function fillsUp(count: number, frees: boolean) {
+    let left = count;
+    let full = false;
+    const check = () => { if (full) throw new DOMException("full", "QuotaExceededError"); };
+    const putTile = db.tiles.put.bind(db.tiles);
+    const putRow = db.downloads.put.bind(db.downloads);
+    const clear = db.tiles.bulkDelete.bind(db.tiles);
+    vi.spyOn(db.tiles, "put").mockImplementation((tile) => {
+      if (left-- <= 0) full = true;
+      check();
+      return putTile(tile);
+    });
+    vi.spyOn(db.downloads, "put").mockImplementation((d) => {
+      check();
+      return putRow(d);
+    });
+    vi.spyOn(db.tiles, "bulkDelete").mockImplementation(((keys: string[]) => {
+      if (frees && keys.length > 0) full = false;
+      return clear(keys);
+    }) as never);
+    return () => {
+      left = Number.POSITIVE_INFINITY;
+      full = false;
+    };
+  }
+  async function withBeside() {
+    const downloads = tab();
+    await downloads.add("beside-2");
+    return { downloads, theirs: await storedTiles() };
+  }
+  async function toUpdate() {
+    const downloads = tab();
+    await downloads.add("beside-2");
+    await downloads.add("near-1");
+    const d = await row(1);
+    if (!d) throw new Error("not stored");
+    version = "v2";
+    return { downloads, d, old: await storedTiles() };
+  }
+
+  it("a first download frees its pieces, then says so", async () => {
+    const { downloads, theirs } = await withBeside();
+    fillsUp(10, true);
+    await downloads.add("near-1");
+    expect(entry(1)?.state).toBe("no-room");
+    expect(await row(1)).toMatchObject({ stop: "no-room" });
+    expect((await row(1))?.pending).toBeUndefined();
+    expect(await storedTiles()).toEqual(theirs);
+    await expectWhole("beside-2");
+  });
+
+  it("an update frees only the new pieces, then says so", async () => {
+    const { downloads, d, old } = await toUpdate();
+    fillsUp(10, true);
+    await downloads.run(d, { map: true });
+    expect(entry(1)).toMatchObject({ state: "ready", stopped: "no-room" });
+    expect(await row(1)).toEqual({ ...d, stop: "no-room" });
+    expect(await storedTiles()).toEqual(old);
+    await expectWhole("near-1", "v1");
+    await expectWhole("beside-2", "v1");
+  });
+
+  it.each([["first download", false], ["update", true]])("a %s whose row can never be written still says so and frees its pieces", async (_name, update) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { downloads, d, old } = update ? await toUpdate() : { ...(await withBeside()), d: undefined, old: await storedTiles() };
+    const makeRoom = fillsUp(10, false);
+    await (d ? downloads.run(d, { map: true }) : downloads.add("near-1"));
+    const told = update ? { state: "ready", stopped: "no-room" } : { state: "no-room" };
+    expect(entry(1)).toMatchObject(told);
+    expect(await storedTiles()).toEqual(old);
+    expect(await db.headers.count()).toBe(2);
+    asked = [];
+    await downloads.add("near-1");
+    if (update) expect(asked).toEqual([]); // the copy it has works, so there's nothing to add
+    expect(entry(1)).toMatchObject(told);
+    expect(await storedTiles()).toEqual(old);
+    // While it still can't be written, looking again changes nothing and asks for nothing.
+    asked = [];
+    await downloads.resume();
+    expect(entry(1)).toMatchObject(told);
+    expect(await storedTiles()).toEqual(old);
+    // With room again, it's written down.
+    makeRoom();
+    await downloads.resume();
+    expect(asked).toEqual([]);
+    expect((await row(1))?.stop).toBe("no-room");
+    expect((await row(1))?.pending).toBeUndefined();
+    await expectWhole("beside-2", "v1");
+    if (d) await expectWhole("near-1", "v1");
+  });
+
+  it("an update that can't even be written down says so", async () => {
+    const { downloads, d, old } = await toUpdate();
+    fillsUp(0, false);
+    expect(() => db.tiles.put({ key: "x", data: new ArrayBuffer(0) })).toThrow("full");
+    asked = [];
+    await downloads.run(d, { map: true });
+    expect(entry(1)).toMatchObject({ state: "ready", stopped: "no-room" });
+    expect(asked).toEqual([]);
+    expect(await storedTiles()).toEqual(old);
+  });
+
+  it("closed before its row could be written: the next resume leaves nothing behind", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { downloads, theirs } = await withBeside();
+    const makeRoom = fillsUp(10, false);
+    await downloads.add("near-1");
+    makeRoom();
+    free = 49 * MB;
+    await tab().resume(); // the app opened again
+    expect(entry(1)?.state).toBe("no-room");
+    expect((await row(1))?.pending).toBeUndefined();
+    expect(await storedTiles()).toEqual(theirs);
+  });
+
+  it("what one tab couldn't write never clears what another tab has downloaded since", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const downloads = tab();
+    const makeRoom = fillsUp(10, false);
+    await downloads.add("near-1");
+    makeRoom();
+    await tab().add("near-1");
+    await downloads.resume();
+    await expectWhole("near-1");
+    expect(entry(1)).toEqual({ osmId: 1, slug: "near-1", state: "ready", bytes: (await row(1))?.active?.bytes });
+  });
+
+  it("not even room to begin: it says so, until it's added again or deleted", async () => {
+    const downloads = tab();
+    const makeRoom = fillsUp(0, false);
+    expect(() => db.tiles.put({ key: "x", data: new ArrayBuffer(0) })).toThrow("full"); // it's full from now on
+    await downloads.add("near-1");
+    expect(entry(1)).toEqual({ osmId: 1, slug: "near-1", state: "no-room" });
+    expect(asked).toEqual([]);
+    await downloads.remove(1);
+    expect(entries()).toEqual([]);
+    makeRoom();
+    await downloads.add("near-1");
+    expect(entry(1)?.state).toBe("ready");
+  });
+
+  it("Try again that fails at the page says no room again, not waiting", async () => {
+    const downloads = tab();
+    const put = store(PAGES).put;
+    store(PAGES).put = async () => { throw new DOMException("full", "QuotaExceededError"); };
+    await downloads.add("near-1");
+    expect(entry(1)?.state).toBe("no-room");
+    await downloads.add("near-1");
+    expect(entry(1)?.state).toBe("no-room");
+    expect((await row(1))?.stop).toBe("no-room");
+    store(PAGES).put = put;
+    before = noSignal; // nothing is left to fetch
+    await downloads.add("near-1");
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1");
   });
 });
 
@@ -611,6 +781,56 @@ describe("updating", () => {
     expect(entry(1)).toEqual({ osmId: 1, slug: "near-1", state: "ready", bytes: d.active?.bytes });
   });
 
+  it("a map update that finds nothing newer is over: no newer map is offered", async () => {
+    const { downloads, d } = await ready();
+    await db.downloads.update(1, { newerMap: true });
+    await downloads.run(d, { map: true });
+    expect((await row(1))?.newerMap).toBeUndefined();
+    expect(entry(1)?.state).toBe("ready");
+  });
+
+  it("an update asked for after a refresh was cut off isn't forgotten", async () => {
+    const { downloads, d } = await ready();
+    if (!d.active) throw new Error("not stored");
+    await db.downloads.update(1, { pending: { ...d.active, bytes: 0, at: 1 } }); // the refresh
+    version = "v2";
+    before = noSignal;
+    await downloads.run(d, { map: true });
+    expect(entry(1)).toMatchObject({ state: "ready", stopped: "paused" });
+    before = () => {};
+    nav.onLine = true;
+    await downloads.resume();
+    await expectWhole("near-1", "v2");
+  });
+
+  it("a refresh that fails partway leaves what an earlier update said", async () => {
+    const { downloads, d } = await ready();
+    await db.downloads.update(1, { stop: "no-room" });
+    before = (what) => { if (what.startsWith("/trails/")) noSignal(); };
+    await downloads.run(d, { map: false });
+    expect(await row(1)).toEqual({ ...d, stop: "no-room" });
+    expect(entry(1)).toMatchObject({ state: "ready", stopped: "no-room" });
+  });
+
+  it("a quiet refresh keeps the copy's own state, and shows no percentage", async () => {
+    const { downloads, d } = await ready();
+    await db.downloads.update(1, { newerMap: true, stop: "failed" }); // an update that failed earlier
+    const seen = new Set<string>();
+    const heard: string[] = [];
+    subscribe(() => { heard.push(localStorage.getItem("ta-downloads") ?? ""); });
+    before = async (what) => {
+      seen.add(localStorage.getItem("ta-downloads") ?? "");
+      if (what !== "/conditions/alerts.json") return;
+      void downloads.remove(9); // the list is rewritten partway through the refresh
+      await idle();
+    };
+    await downloads.run(d, { map: false });
+    const shown = heard.map((text) => JSON.parse(text).all[0]);
+    expect(new Set(shown.map((e) => e.state))).toEqual(new Set(["newer-map"]));
+    expect(shown.slice(0, -1).every((e) => e.stopped === "failed")).toBe(true);
+    expect([...heard, ...seen].filter((text) => text.includes("percent"))).toEqual([]);
+  });
+
   it("a refresh doesn't undo a map update that stopped partway: it carries on with it", async () => {
     const { downloads, d } = await ready();
     version = "v2";
@@ -693,6 +913,38 @@ describe("the app's release", () => {
     nav.serviceWorker.dispatchEvent(new Event("controllerchange"));
     await vi.waitFor(() => expect(entry(1)?.state).toBe("ready"));
     await expectWhole("near-1");
+  });
+});
+
+describe("a release that takes over during a run", () => {
+  it("between fetching the page and finding the mismatch: it tries again at once", async () => {
+    const read = store(PRECACHE).keys;
+    before = (what) => {
+      if (what !== "/trails/near-1" || build === "release-two") return;
+      build = "release-two"; // the page is the new release's
+      store(PRECACHE).keys = async () => {
+        const old = await read();
+        store(PRECACHE).keys = read;
+        install(build);
+        nav.serviceWorker.dispatchEvent(new Event("controllerchange"));
+        return old;
+      };
+    };
+    await tab().add("near-1");
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1");
+  });
+
+  it("stops listening when the run ends, unless it's waiting for a release", async () => {
+    const add = vi.spyOn(nav.serviceWorker, "addEventListener");
+    const remove = vi.spyOn(nav.serviceWorker, "removeEventListener");
+    await tab().add("near-1");
+    expect(add).toHaveBeenCalled();
+    expect(remove.mock.calls.map(([, listener]) => listener)).toEqual(add.mock.calls.map(([, listener]) => listener));
+    asked = [];
+    nav.serviceWorker.dispatchEvent(new Event("controllerchange"));
+    await idle();
+    expect(asked).toEqual([]);
   });
 });
 

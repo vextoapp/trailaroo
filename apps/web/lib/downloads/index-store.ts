@@ -6,7 +6,7 @@ import { isIosBrowser } from "../install";
 import type { Stop } from "./db";
 
 const STATES = ["waiting", "downloading", "updating", "paused", "failed", "no-room", "ready", "newer-map", "broken"] as const;
-/** `updating`: the copy on the phone works and a newer one is being fetched. */
+/** `updating`: the copy on the phone works and one with a newer map is being fetched. New details alone are fetched without saying so. */
 export type DownloadState = (typeof STATES)[number];
 /** `stopped`: a copy is on the phone (`state` says whether it works), and fetching a newer one stopped early for this reason. */
 export type Entry = { osmId: number; slug: string; state: DownloadState; stopped?: Stop; unlisted?: boolean; bytes?: number };
