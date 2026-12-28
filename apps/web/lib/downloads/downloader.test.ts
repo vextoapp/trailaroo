@@ -585,6 +585,44 @@ describe("a full phone, where even the download's own row may not fit", () => {
     expect(entry(1)?.state).toBe("ready");
   });
 
+  it.each([["", false], [" downloaded and", true]])("not even room to begin, then%s deleted in another tab: it never comes back", async (_name, downloaded) => {
+    const [downloads, other] = [tab(), tab()];
+    const makeRoom = fillsUp(0, false);
+    expect(() => db.tiles.put({ key: "x", data: new ArrayBuffer(0) })).toThrow("full");
+    await downloads.add("near-1");
+    expect(entry(1)?.state).toBe("no-room");
+    makeRoom();
+    if (downloaded) await other.add("near-1");
+    await other.remove(1);
+    await downloads.resume();
+    expect(entries()).toEqual([]);
+    expect(await db.downloads.count()).toBe(0);
+    await downloads.add("far-3");
+    expect(entries().map((e) => e.osmId)).toEqual([3]);
+  });
+
+  it("not even room to begin stays said while this tab does other things", async () => {
+    const downloads = tab();
+    const makeRoom = fillsUp(0, false);
+    expect(() => db.tiles.put({ key: "x", data: new ArrayBuffer(0) })).toThrow("full");
+    await downloads.add("near-1");
+    makeRoom();
+    await downloads.add("far-3");
+    expect(entry(1)).toEqual({ osmId: 1, slug: "near-1", state: "no-room" });
+    expect(await row(1)).toBeUndefined();
+  });
+
+  it("what's found out about a copy while its stop can't be written isn't lost", async () => {
+    const { downloads, d } = await toUpdate();
+    const makeRoom = fillsUp(10, false);
+    await downloads.run(d, { map: true });
+    makeRoom();
+    await db.downloads.update(1, { broken: true, newerMap: true, unlisted: true });
+    await downloads.resume();
+    expect(await row(1)).toEqual({ ...d, stop: "no-room", broken: true, newerMap: true, unlisted: true });
+    expect(entry(1)).toMatchObject({ state: "broken", stopped: "no-room", unlisted: true });
+  });
+
   it("Try again that fails at the page says no room again, not waiting", async () => {
     const downloads = tab();
     const put = store(PAGES).put;

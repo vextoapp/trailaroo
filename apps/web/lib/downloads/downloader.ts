@@ -120,22 +120,26 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   let current: Run | undefined;
 
   /**
-   * How downloads ended that isn't in their rows yet: `is` replaces `was` (no row, if the first one didn't fit). On a
-   * full phone the row may not fit until pieces are cleared, or at all, so everything here goes by `is` meanwhile.
+   * How downloads ended that isn't in their rows yet: `is` goes over the row, as long as that's still as it `was`. On
+   * a full phone the row may not fit until pieces are cleared, or at all, so everything here goes by `is` meanwhile.
    */
-  const unwritten = new Map<number, { was?: Download; is: Download }>();
+  const unwritten = new Map<number, { was: Download; is: Pick<Download, "pending" | "stop"> }>();
   const asIs = (row: Download): Download => {
-    const { was, is } = unwritten.get(row.osmId) ?? {};
-    return was && is && isSame(row, was) ? is : row;
+    const note = unwritten.get(row.osmId);
+    return note && isSame(row, note.was) ? { ...row, ...note.is } : row;
   };
+  /**
+   * Downloads whose first row didn't fit, so nothing of them is on the phone: "no room" is only said, in the list, and
+   * never written down. `said`: it has been in the list, so once it's gone from there it was deleted, in any tab.
+   */
+  const unbegun = new Map<number, { slug: string; said: boolean }>();
   async function readOne(osmId: number): Promise<Download | undefined> {
     const row = await readDownload(db, osmId);
     return row && asIs(row);
   }
   async function readAll(): Promise<{ rows: Download[]; damaged: boolean }> {
     const { rows, damaged } = await readDownloads(db);
-    const rowless = [...unwritten.values()].filter(({ was, is }) => !was && !rows.some(({ osmId }) => osmId === is.osmId));
-    return { rows: [...rows.map(asIs), ...rowless.map(({ is }) => is)], damaged };
+    return { rows: rows.map(asIs), damaged };
   }
 
   let told = Promise.resolve();
@@ -147,8 +151,15 @@ export function createDownloads(deps: Partial<Deps> = {}) {
         const quiet = current?.quiet ? current : undefined;
         const loud = quiet ? undefined : current;
         // Only the holder knows what's running. Without the lock, what another tab says is running stays so.
-        const running = holding ? [loud?.osmId] : entries().filter(isRunning).map((e) => e.osmId);
+        const listed = entries();
+        const running = holding ? [loud?.osmId] : listed.filter(isRunning).map((e) => e.osmId);
         const all = rows.map((row) => (row.osmId === quiet?.osmId ? entryOf({ ...row, stop: quiet.before }, false) : entryOf(row, running.includes(row.osmId))));
+        for (const [osmId, note] of unbegun) {
+          const gone = note.said && !listed.some((e) => e.osmId === osmId);
+          if (gone || rows.some((row) => row.osmId === osmId)) unbegun.delete(osmId);
+          else all.push({ osmId, slug: note.slug, state: "no-room" });
+          note.said = true;
+        }
         publish(all, loud && { osmId: loud.osmId, percent: loud.percent });
       })
       .catch((error) => console.error("downloads", error));
@@ -200,7 +211,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
         await db.transaction("rw", db.downloads, async () => {
           const row = await db.downloads.get(osmId);
           // Deleted or changed since, perhaps by another tab: that counts, not this.
-          if (row ? was && isSame(row, was) : !was) await db.downloads.put(is);
+          if (row && isSame(row, was)) await db.downloads.put({ ...row, ...is });
         });
         unwritten.delete(osmId);
       } catch (error) {
@@ -406,7 +417,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       // A quiet refresh leaves the working copy as it was and says nothing; the next one starts again. Once a copy has
       // its page it's whole, and the page may already be in place: that's finished later, never dropped.
       const drop = (quiet || why === "no-room") && !was.pending?.html;
-      unwritten.set(run.osmId, { was, is: { ...was, pending: drop ? undefined : was.pending, stop: quiet ? run.before : why } });
+      unwritten.set(run.osmId, { was, is: { pending: drop ? undefined : was.pending, stop: quiet ? run.before : why } });
       return false; // `tidy` writes it down
     } finally {
       navigator.serviceWorker.removeEventListener("controllerchange", released);
@@ -435,7 +446,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   const remove = async (clear: () => Promise<unknown>, isIts: (osmId: number) => boolean) => {
     await clear(); // first, so that nothing more is stored for it, in any tab
     if (current && isIts(current.osmId)) current.stop.abort(new Removed());
-    for (const osmId of [...unwritten.keys()].filter(isIts)) unwritten.delete(osmId);
+    for (const notes of [unwritten, unbegun]) for (const osmId of [...notes.keys()].filter(isIts)) notes.delete(osmId);
     await tell();
     await locked(tidy);
   };
@@ -456,14 +467,14 @@ export function createDownloads(deps: Partial<Deps> = {}) {
           await db.downloads.put(row ? { ...row, stop: undefined } : fresh);
           wrote = true;
         });
-        if (wrote) unwritten.delete(osmId);
+        if (wrote) for (const notes of [unwritten, unbegun]) notes.delete(osmId);
       } catch (error) {
         if (!isQuota(error)) throw error;
         // A download that has a row can still go on: only clearing its last stop didn't fit.
-        if (!had) unwritten.set(osmId, { is: { ...fresh, stop: "no-room" } });
+        if (!had) unbegun.set(osmId, { slug, said: false });
       }
       await tell();
-      if (had || !unwritten.has(osmId)) await take(osmId, unfinished, slug);
+      if (had || wrote) await take(osmId, unfinished, slug);
     },
     /** Carries on with every download that isn't finished, and clears what a run that was cut off left behind. */
     async resume(): Promise<void> {
