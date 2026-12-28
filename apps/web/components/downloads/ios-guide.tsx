@@ -3,7 +3,7 @@ import { APP_NAME } from "@trailaroo/core/client";
 import { ot } from "@trailaroo/core/offline-i18n";
 import { Sheet } from "@/components/explore/sheet";
 
-/** In a browser on an iPhone, before the first download: what's kept there isn't in the installed app, and Safari can clear it. */
+/** In a browser on an iPhone, before downloading any trail that isn't on this phone yet: what's kept there isn't in the installed app, and Safari can clear it. */
 export function IosGuide({ open, onClose, onAnyway }: { open: boolean; onClose: () => void; onAnyway: () => void }) {
   return (
     <Sheet open={open} onClose={onClose} title={ot("dl.guide.title")}>

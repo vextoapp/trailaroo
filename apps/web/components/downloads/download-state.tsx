@@ -75,6 +75,8 @@ export default function DownloadStateBox({ slug }: { slug: string }) {
   if (saying !== heard) {
     setHeard(saying);
     setSaid(saying);
+  } else if (said !== "" && said !== saying && !lines.some(({ words }) => words === said)) {
+    setSaid(""); // it was given what was on show when the button went, and that's no longer so
   }
   /** What's shown is also what was last read out. */
   const covered = said !== "" && said === saying && stop === stopped;
