@@ -22,7 +22,7 @@ Signal dies on the trail. Today a visited trail page reopens without signal, but
 - A clear "Works offline" mark shows when it's ready.
 - The phone fetches the map pieces it needs from the map files we already host (approach 1 below).
 
-Everything else here is the author's proposal.
+Everything else here is the author's proposal. A separate reviewer read it on 29 December 2026; its three questions (removed and renamed trails, starting a trail in Safari, and where trails not on this phone appear) are answered below, also as proposals.
 
 ## Goals
 
@@ -86,7 +86,7 @@ If working out a page's later-loaded files proves unreliable, keep every app fil
 - **Start this trail:** the record screen opens at once and never waits. If the trail isn't on the phone and there's signal, it downloads while the screen is open.
 - **Download button** on the trail page, for people who aren't signed in, have automatic downloads off, or deleted a download. No account is needed.
 - **Result cards:** the heart is the download. A downloaded trail's card gets a small "Works offline" mark. There's no second download button on cards.
-- **Only this phone:** a save made on another device doesn't download here. In Saved, that trail shows "Not on this phone" with a Download button. The same applies to trails saved before this ships.
+- **Only this phone:** a save made on another device doesn't download here, and nor do trails saved before this ships. Under Downloads, a group called "Saved, not on this phone" lists them, each with a Download button, plus Download all. It shows five, then "Show all". Names come from `/trails.geojson`, matched to `/v1/me/saved`, so the API doesn't change. The group needs signal and an account; without either it isn't shown.
 - **Automatic downloads are skipped** when the setting is off or the browser reports Data Saver. The Download button still works.
 
 The setting is "Download trails when I save or start them", on by default, kept on the phone, under Downloads. It says "Usually under 10 MB each".
@@ -121,7 +121,7 @@ Progress is announced to screen readers at the start and the end only, not at ea
 
 When the app opens, when Saved opens, and when a downloaded trail or its record screen opens, the app compares what's stored with the download's own list of pieces. If anything is missing, the mark goes and "Needs downloading again" shows. With signal, and if automatic downloads are on, it repairs itself.
 
-If a phone clears everything, the list goes too. A signed-in person then sees their saved trails as "Not on this phone". For someone signed out we can't tell, and Downloads is simply empty.
+If a phone clears everything, the list goes too. A signed-in person then sees their saved trails under "Saved, not on this phone". For someone signed out we can't tell, and Downloads is simply empty.
 
 The record screen says before the hike starts whether the map works offline. It never stops anyone from recording.
 
@@ -140,7 +140,8 @@ The record screen says before the hike starts whether the map works offline. It 
 - **Map:** our map files are rebuilt monthly. The file's version tag (ETag, already readable by the app) shows whether a download is behind. The old map keeps working. The person chooses Update, or Update all.
 - **An update keeps the old download until the new one is complete.** If there isn't room for both, it says so and changes nothing.
 - If the map file changes partway through a download, the download starts its map pieces again, so two versions are never mixed within one download.
-- **A trail removed from Trailaroo** keeps its download, with "No longer listed on Trailaroo".
+- **A trail removed from Trailaroo** keeps its download. The live page then answers "not found", so for a downloaded trail the app opens the download instead, with or without signal, with the note "No longer listed on Trailaroo. Saved 29 December". The note is added when the page is shown, because the stored page is older than the removal.
+- **A renamed trail** gets a new address, because addresses are built from the name plus the trail's OSM number. A download is identified by that number, not the address. If the old address isn't found but the number is still in the trail list (`/trails.geojson`), the download moves to the new address and refreshes. It's never called "no longer listed".
 
 ### Room on the phone
 
@@ -158,7 +159,8 @@ The record screen says before the hike starts whether the map works offline. It 
 ### iPhone
 
 - On an iPhone the Home Screen app and Safari keep separate storage, so a download made in Safari isn't in the installed app. Safari can also clear it after 7 days without a visit.
-- So in Safari on an iPhone, saving a trail doesn't download it automatically. The Save sheet and Download button show a short guide first: "To use this offline, add Trailaroo to your Home Screen, open it there and download this trail." There's a "Download in Safari anyway" button.
+- So in Safari on an iPhone, saving a trail doesn't download it automatically. The Save sheet and Download button show a short guide first: "To use this offline, add Trailaroo to your Home Screen, open it there and download this trail." There's a "Download in Safari anyway" button. It covers that one trail, including its repairs and refreshes; the next save shows the guide again.
+- **"Start this trail" in Safari still downloads automatically,** with no guide. The hike is about to happen in that browser, so the download is where it's needed.
 - The separate storage must be confirmed on a real iPhone before the guide's wording is final.
 - On Android, downloads work in the browser. The install button is offered but nothing depends on it.
 
@@ -168,8 +170,9 @@ Mock-ups change first, then the app (CLAUDE.md > Design reference).
 
 - `trail.html`: Download button in every state above; the "saved on" note; offline map.
 - `list.html` (Save sheet): progress, ready, no room, iPhone guide, "Still on this phone".
-- `saved.html`: Downloads with real sizes (about 3 to 10 MB), the setting, Update all, "Not on this phone", empty state. "Download a map area" is hidden until part 2. "Your phone won't clear it" shows only when the browser has agreed to protect storage.
+- `saved.html`: Downloads with real sizes (about 3 to 10 MB), the setting, Update all, the "Saved, not on this phone" group, empty state. "Download a map area" is hidden until part 2. "Your phone won't clear it" shows only when the browser has agreed to protect storage.
 - `explore.html`: the "Works offline" mark on a card.
+- `trail.html` also shows the "No longer listed" note.
 - `record.html`: whether the map works offline, before starting.
 - `profile.html`: Offline storage row with the real total.
 - `privacy.html`: one line saying downloads stay on the phone.
@@ -202,9 +205,11 @@ Automated, against the production build:
 8. An update that fails leaves the old download working.
 9. Expired alerts and old forecasts stay hidden offline in a downloaded trail.
 10. Signed out: the Download button works, and Saved lists it offline.
-11. Accessibility checks pass on every new state, at phone and desktop size.
+11. A removed trail opens from its download with signal and without. A renamed one moves to its new address.
+12. On an iPhone in Safari, saving shows the guide and doesn't download; starting the trail does download.
+13. Accessibility checks pass on every new state, at phone and desktop size.
 
 By hand, on an iPhone (installed) and an Android phone:
 
-12. Download at home, turn on flight mode, close and reopen the app, open the trail, follow it and record. This is SPEC's M5 check.
-13. Time a download on mobile data.
+14. Download at home, turn on flight mode, close and reopen the app, open the trail, follow it and record. This is SPEC's M5 check.
+15. Time a download on mobile data.
