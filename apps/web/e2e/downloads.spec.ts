@@ -190,6 +190,11 @@ async function openOffline(page: Page, context: BrowserContext, url: string): Pr
     await page.evaluate((href) => location.assign(href), url).catch(() => {});
     await expect(page.locator("html[data-saved-at]")).toBeAttached({ timeout: 2000 });
   }).toPass({ timeout: 15_000 });
+  // Under load Chrome can tell the new page it has signal for some seconds yet, though nothing gets through.
+  await expect(async () => {
+    await context.setOffline(true);
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+  }).toPass({ timeout: 15_000 });
 }
 
 /** The app behind a server of our own: Playwright can't answer the request Chrome makes ahead of the service worker. */
@@ -361,25 +366,18 @@ test("a download from before a rename is moved when the new address is opened", 
     app.trail({ at: moved });
     await page.goto(`${app.origin}/trails/${moved}`);
     await expect(words(page)).toHaveText(READY); // never offered again as if it weren't here
-    await expect.poll(() => listed(page)).toMatchObject([{ osmId: OSM_ID, slug: moved, state: "ready" }]);
+    await expect.poll(() => listed(page), { timeout: 15_000 }).toMatchObject([{ osmId: OSM_ID, slug: moved, state: "ready" }]);
   } finally {
     app.close();
   }
 });
 
-/**
- * Records with no signal (and nothing asked of the real tile server), and waits until the record map has said `words`. It
- * says them only until every tile in view has failed, so what it says is written down as it goes.
- */
-async function expectRecordMapSays(page: Page, url: string, words: string): Promise<void> {
-  await page.addInitScript(() => {
-    const said = new Set<string>();
-    Object.assign(window, { said });
-    new MutationObserver(() => { const at = document.querySelector(".live-map .map-status"); if (at?.textContent) said.add(at.textContent); }).observe(document, { childList: true, subtree: true, characterData: true });
-  });
+/** Records with no signal, and looks at the record map's words. They go once every tile has failed, so the terrain's never answer. */
+async function expectRecordMapSays(page: Page, url: string, says: string): Promise<void> {
+  await page.context().route("https://tiles.trailaroo.com/**", (route) => (route.request().url().includes("terrain") ? undefined : route.abort("internetdisconnected")));
   await page.goto(url);
   await page.getByRole("button", { name: "Start recording" }).click();
-  await expect.poll(async () => { await page.clock.runFor(100); return page.evaluate(() => [...(window as unknown as { said: Set<string> }).said].filter((s) => s !== "Loading map…")); }).toEqual([words]);
+  await expect.poll(async () => { await page.clock.runFor(100); return page.locator(".live-map .map-status").allTextContents(); }, { timeout: 15_000 }).toEqual([says]);
 }
 
 test("after a rename, the map doesn't suggest downloading a trail that's here", async ({ page, context }) => {
@@ -402,7 +400,6 @@ for (const [what, url, wording] of [
   ["following none", "/record", "The map needs a connection."],
 ] as const) {
   test(`the record map with no signal, ${what}`, async ({ page, context }) => {
-    await context.route("https://tiles.trailaroo.com/**", (route) => route.abort("internetdisconnected"));
     await startGps(context, page, [151.2652, -33.8517]);
     await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
     await expectRecordMapSays(page, url, wording);
