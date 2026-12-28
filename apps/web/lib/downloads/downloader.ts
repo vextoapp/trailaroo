@@ -155,6 +155,10 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     return { rows: rows.map(asIs), damaged };
   }
 
+  /** The last look at the phone failed, so no copy can be said to work until one succeeds. */
+  let unsure = false;
+  const inDoubt = (all: Entry[]): Entry[] => all.map((e) => (e.state === "ready" || e.state === "newer-map" || e.state === "updating" ? { ...e, state: "broken" } : e));
+
   let told = Promise.resolve();
   /** Rewrites the quick index from the database. In order, so an older reading can't replace a newer one. */
   function tell(): Promise<void> {
@@ -173,9 +177,13 @@ export function createDownloads(deps: Partial<Deps> = {}) {
           else all.push({ osmId, slug: note.slug, state: "no-room" });
           note.said = true;
         }
-        publish(all, loud && { osmId: loud.osmId, percent: loud.percent });
+        publish(unsure ? inDoubt(all) : all, loud && { osmId: loud.osmId, percent: loud.percent });
       })
-      .catch((error) => console.error("downloads", error));
+      .catch((error) => {
+        console.error("downloads", error);
+        // The map can't be read either. The entries stay, so the app looks again and puts this right.
+        publish(inDoubt(entries()));
+      });
     return told;
   }
 
@@ -366,6 +374,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     const { slug, name } = pack.trail;
     const newerMap = isMapUpdate(row) ? undefined : row.newerMap;
     await change(of, () => ({ slug, name, active: pack, newerMap, pending: undefined, stop: undefined, broken: undefined }));
+    unsure = false; // every piece has just been read
   }
 
   /** Fetches until it's done, trying again after a failure while that can help. Throws `Stopped` when it can't. */
@@ -540,6 +549,12 @@ export function createDownloads(deps: Partial<Deps> = {}) {
 
     // For upkeep.ts:
     read: async (): Promise<Download[]> => (await readAll()).rows,
+    tell,
+    /** The phone couldn't be read, so the list stops saying that any copy works until `inspect` succeeds. */
+    async doubt(): Promise<void> {
+      unsure = true;
+      await tell();
+    },
     /**
      * Whether the copies in use in `rows` have lost a required piece, their page included: for each, a test for its row
      * as it is when that's written down. The caches are listed once, after the rows were read: before, a copy finished
@@ -555,6 +570,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
         // While a new copy is swapped in, its page goes first, and the row still has both.
         found.push({ d, isBroken: ({ active, pending }: Download) => !whole || !(page === active?.at || (pending?.html && page === pending.at)) });
       }
+      unsure = false;
       return found;
     },
     /** Writes down something found out about `d`'s copy. Returns false if that copy has been deleted or replaced meanwhile. */

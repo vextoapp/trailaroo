@@ -92,13 +92,18 @@ export function createUpkeep({ downloads = phoneDownloads, map = hostedMap, lock
     /** Looks whether every piece is still there. What's missing is fetched again, with signal and automatic downloads on. */
     check: (osmId?: number): Promise<void> => quietly(async () => {
       const toRepair: Download[] = [];
-      const rows = (await downloads.read()).filter((d) => d.active && (osmId === undefined || d.osmId === osmId));
-      if (rows.length === 0) return;
-      for (const { d, isBroken } of await downloads.inspect(rows)) {
-        const broken = isBroken(d);
-        if (broken !== (d.broken === true) && !(await downloads.mark(d, (row) => ({ broken: isBroken(row) || undefined })))) continue;
-        // One already tried without room waits to be asked, like any other download.
-        if (broken && !d.unlisted && !(d.broken && d.stop === "no-room")) toRepair.push(d);
+      try {
+        const rows = (await downloads.read()).filter((d) => d.active && (osmId === undefined || d.osmId === osmId));
+        for (const { d, isBroken } of rows.length > 0 ? await downloads.inspect(rows) : []) {
+          const broken = isBroken(d);
+          if (broken !== (d.broken === true) && !(await downloads.mark(d, (row) => ({ broken: isBroken(row) || undefined })))) continue;
+          // One already tried without room waits to be asked, like any other download.
+          if (broken && !d.unlisted && !(d.broken && d.stop === "no-room")) toRepair.push(d);
+        }
+        await downloads.tell(); // the list may be from before the phone was emptied, or from a look that failed
+      } catch (error) {
+        await downloads.doubt();
+        throw error;
       }
       if (!navigator.onLine || !autoOn()) return;
       for (const d of toRepair) await renew(d, { map: false, when: (row) => row.broken === true });

@@ -376,13 +376,15 @@ describe("check", () => {
     expect(await row(1)).toMatchObject({ broken: true, stop: "paused" });
   });
 
-  it("storage that can't be read changes nothing, and nothing is thrown", async () => {
+  it("storage that can't be read changes nothing on the phone, isn't called ready, and nothing is thrown", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { check, keepUp } = await withDownloads("near-1");
+    const was = await everything();
     store(PAGES).keys = async () => { throw new DOMException("x", "UnknownError"); };
     await check();
     await keepUp();
-    expect(entry(1)?.state).toBe("ready");
+    expect(entry(1)?.state).toBe("broken");
+    expect(await everything()).toEqual(was);
   });
 
   /** A refresh that's whole but for its page, which didn't fit, and then a tile that both copies use is lost. */
@@ -1029,6 +1031,72 @@ describe("keeping up when the app opens", () => {
     expect(await db.headers.count()).toBe(0);
     expect([held(PAGES), held(APP_FILES), held(MAP_ASSETS)]).toEqual([[], [], []]);
     expect(hasDownloads()).toBe(false);
+  });
+});
+
+describe("a phone that can't be read", () => {
+  beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
+  /** Every read fails, as when the browser can't open its database. */
+  const breaks = () => db.close();
+  const failing = () => Promise.reject(new DOMException("x", "UnknownError")) as never;
+
+  it.each(["check", "keepUp"] as const)("%s says no copy works, keeps the list, and puts it right once it can be read", async (what) => {
+    const t = await withDownloads("near-1", "far-3");
+    await t.downloads.mark((await row(3)) as Download, () => ({ newerMap: true }));
+    expect(entries().map((e) => e.state)).toEqual(["ready", "newer-map"]);
+    const was = await everything();
+    breaks();
+    await t[what]();
+    expect(entries()).toMatchObject([{ osmId: 1, slug: "near-1", state: "broken" }, { osmId: 3, slug: "far-3", state: "broken" }]);
+    expect(hasDownloads()).toBe(true); // so the keeper looks again
+    await db.open();
+    expect(await everything()).toEqual(was);
+    await t[what]();
+    expect(entries().map((e) => e.state)).toEqual(["ready", "newer-map"]);
+    expect(await everything()).toEqual(was);
+    expect(asked).toEqual([]);
+  });
+
+  it.each([
+    ["the tiles", () => vi.spyOn(db.tiles, "where").mockImplementation(() => { throw new DOMException("x", "UnknownError"); })],
+    ["the map files' headers", () => vi.spyOn(db.headers, "bulkGet").mockImplementation(failing)],
+    ["the kept files", () => vi.spyOn(store(MAP_ASSETS), "keys").mockImplementation(failing)],
+  ])("%s alone can't be read: that isn't ready either, though the list of downloads can be", async (_name, fail) => {
+    const { keepUp } = await withDownloads("near-1");
+    const fault = fail();
+    await keepUp();
+    expect(entry(1)?.state).toBe("broken");
+    expect((await row(1))?.broken).toBeUndefined();
+    fault.mockRestore();
+    await keepUp();
+    expect(entry(1)?.state).toBe("ready");
+  });
+
+  it("what isn't called working stays as it is", async () => {
+    const { check } = await withDownloads("near-1");
+    const states = ["waiting", "downloading", "updating", "paused", "failed", "no-room", "ready", "newer-map", "broken"] as const;
+    publish(states.map((state, i) => ({ osmId: i, slug: `t-${i}`, state })));
+    breaks();
+    await check();
+    expect(entries().map((e) => e.state)).toEqual(["waiting", "downloading", "broken", "paused", "failed", "no-room", "broken", "broken", "broken"]);
+  });
+
+  it("a phone that has been emptied still clears the list", async () => {
+    const { check } = await withDownloads("near-1");
+    await Promise.all([db.downloads.clear(), db.tiles.clear(), db.headers.clear()]);
+    stores.clear();
+    await check();
+    expect(entries()).toEqual([]);
+    expect(stores.size).toBe(0); // looking makes nothing
+  });
+
+  it("a trail downloaded after the fault passed is ready", async () => {
+    const { downloads, check } = await withDownloads("near-1");
+    breaks();
+    await check();
+    await db.open();
+    await downloads.add("far-3");
+    expect(entry(3)?.state).toBe("ready");
   });
 });
 
