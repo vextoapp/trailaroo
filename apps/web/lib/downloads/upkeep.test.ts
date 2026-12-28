@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Download, type DownloadsDb, headerKey, MAX_ZOOM, type MapFile, openDownloads, tileKey } from "./db";
 import { createDownloads } from "./downloader";
 import { type Entry, entries, hasDownloads, publish, setAutoOn } from "./index-store";
+import { keepDownloads } from "./keep-downloads";
 import { MapChanged, type MapSource } from "./map-source";
 import { APP_FILES, MAP_ASSETS, MAP_FILES, PAGES } from "./page-pack";
 import { createUpkeep } from "./upkeep";
@@ -21,12 +22,19 @@ const FILES = ["basemap", "terrain"] as const;
 /** Cache Storage in memory, holding text: Node can lose a cloned body. */
 class Store {
   files = new Map<string, string>();
+  /** When each page says it was saved. */
+  saved = new Map<string, string>();
   keys = async () => [...this.files.keys()].map((url) => new Request(url));
   match = async (key: string | Request) => {
-    const body = this.files.get(typeof key === "string" ? new URL(key, ORIGIN).href : key.url);
-    return body === undefined ? undefined : new Response(body);
+    const url = typeof key === "string" ? new URL(key, ORIGIN).href : key.url;
+    const body = this.files.get(url);
+    return body === undefined ? undefined : new Response(body, { headers: { "X-Saved-At": this.saved.get(url) ?? "" } });
   };
-  put = async (key: string, response: Response) => void this.files.set(new URL(key, ORIGIN).href, await response.text());
+  put = async (key: string, response: Response) => {
+    const url = new URL(key, ORIGIN).href;
+    this.saved.set(url, response.headers.get("X-Saved-At") ?? "");
+    this.files.set(url, await response.text());
+  };
   delete = async (key: string) => this.files.delete(new URL(key, ORIGIN).href);
 }
 let stores: Map<string, Store>;
@@ -377,6 +385,114 @@ describe("check", () => {
     expect(entry(1)?.state).toBe("ready");
   });
 
+  /** A refresh that's whole but for its page, which didn't fit, and then a tile that both copies use is lost. */
+  async function waitingThenTileLost() {
+    const t = await withDownloads("near-1");
+    clock += 25 * HOUR;
+    const { put } = store(PAGES);
+    store(PAGES).put = async () => { throw new DOMException("full", "QuotaExceededError"); };
+    await t.refresh();
+    store(PAGES).put = put;
+    expect((await row(1))?.pending?.html).toBeDefined();
+    await db.tiles.delete(lostTile());
+    asked = [];
+    return t;
+  }
+
+  it("a tile lost while a whole copy waits is fetched before anything is called ready", async () => {
+    const { check } = await waitingThenTileLost();
+    await check();
+    expect(askedTiles()).toEqual([lostTile()]);
+    expect(await storedTiles()).toEqual(keysOf("near-1", "v1"));
+    expect(entry(1)?.state).toBe("ready");
+    expect((await row(1))?.pending).toBeUndefined();
+  });
+
+  it("the same with no signal stays broken, until there is some", async () => {
+    const { keepUp } = await waitingThenTileLost();
+    before = noSignal;
+    nav.onLine = false;
+    await keepUp();
+    expect(entry(1)?.state).toBe("broken");
+    expect((await row(1))?.broken).toBe(true);
+    before = () => {};
+    nav.onLine = true;
+    await keepUp();
+    expect(await storedTiles()).toEqual(keysOf("near-1", "v1"));
+    expect(entry(1)?.state).toBe("ready");
+  });
+
+  it("a tile lost between two tries to put the new copy in place is fetched too", async () => {
+    const { refresh } = await withDownloads("near-1");
+    clock += 25 * HOUR;
+    const { put } = store(PAGES);
+    store(PAGES).put = async () => {
+      store(PAGES).put = put;
+      await db.tiles.delete(lostTile());
+      throw new DOMException("x", "UnknownError");
+    };
+    await through(refresh());
+    expect(askedTiles()).toEqual([lostTile()]);
+    expect(await storedTiles()).toEqual(keysOf("near-1", "v1"));
+    expect((await row(1))?.active?.at).toBe(clock);
+  });
+
+  it("a page that belongs to another copy is broken: its app files may be gone", async () => {
+    const { check } = await withDownloads("near-1");
+    nav.onLine = false;
+    store(PAGES).saved.set(`${ORIGIN}/trails/near-1`, "5");
+    await check();
+    expect(entry(1)?.state).toBe("broken");
+  });
+
+  it("lists the caches once, however many downloads there are", async () => {
+    const { check } = await withDownloads("near-1", "far-3");
+    const lists = [PAGES, APP_FILES, MAP_ASSETS].map((name) => vi.spyOn(store(name), "keys"));
+    await check();
+    expect(lists.map((list) => list.mock.calls.length <= 1)).toEqual([true, true, true]);
+    expect(lists[1]?.mock.calls).toHaveLength(1);
+  });
+
+  it.each([["its page is in place and its row isn't written yet", false], ["it's all in place and the old pieces are cleared", true]])("an update under way during the check, when %s, isn't called broken", async (_name, finished) => {
+    const { downloads, check } = await withDownloads("near-1");
+    const other = tab();
+    const d = await row(1);
+    clock += HOUR;
+    version = "v2";
+    release("release-two");
+    let updated: Promise<unknown> | undefined;
+    let placed = () => {};
+    const inPlace = new Promise<void>((done) => { placed = done; });
+    let goOn = () => {};
+    const { put } = store(PAGES);
+    store(PAGES).put = async (key, response) => {
+      await put(key, response);
+      placed();
+      if (!finished) await new Promise<void>((done) => { goOn = done; });
+    };
+    const files = store(APP_FILES);
+    const keys = files.keys;
+    files.keys = async () => {
+      files.keys = keys;
+      const before = await keys(); // the check has its rows, and now its listing
+      if (d) updated = other.downloads.run(d, { map: true });
+      await (finished ? updated : inPlace);
+      return before;
+    };
+    const seen: (string | undefined)[] = [];
+    window.addEventListener("trailaroo:downloads", () => seen.push(entry(1)?.state));
+    nav.onLine = true;
+    setAutoOn(false);
+    await check();
+    expect((await row(1))?.broken).toBeUndefined();
+    goOn();
+    await updated;
+    expect(seen).not.toContain("broken");
+    await downloads.resume();
+    expect(entry(1)?.state).toBe("ready");
+    expect(await storedTiles()).toEqual(keysOf("near-1", "v2"));
+  });
+
   it("leaves unfinished downloads alone", async () => {
     const { downloads, check } = tab();
     before = (what) => { if (what.includes("|")) noSignal(); };
@@ -456,6 +572,50 @@ describe("refresh", () => {
     expect((await row(1))?.active?.at).toBe(clock);
   });
 
+  it("a phone clock that was ahead when it downloaded doesn't stop refreshes", async () => {
+    const { refresh } = await withDownloads("near-1");
+    clock -= 365 * 24 * HOUR;
+    await refresh();
+    expect((await row(1))?.active?.at).toBe(clock);
+  });
+
+  it("on a connection that never answers it stops after the first copy", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { refresh } = await withDownloads("near-1", "far-3");
+    const was = await everything();
+    clock += 25 * HOUR;
+    before = () => new Promise(() => {});
+    await through(refresh());
+    expect(new Set(asked.filter((a) => a.startsWith("/v1/")))).toEqual(new Set(["/v1/trails/near-1"]));
+    expect(await everything()).toEqual(was);
+  });
+
+  it("on a phone whose storage fails it stops after the first copy", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { refresh } = await withDownloads("near-1", "far-3");
+    clock += 25 * HOUR;
+    const get = vi.spyOn(db.downloads, "get").mockRejectedValue(new DOMException("x", "UnknownError") as never);
+    await refresh();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on to the next after one that's gone, and after one another tab has just done", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    trails["mid-2"] = { osmId: 2, line: [[149.9, -34.2], [149.905, -34.2]] };
+    const { downloads, refresh } = await withDownloads("near-1", "mid-2", "far-3");
+    delete trails["near-1"];
+    clock += 25 * HOUR;
+    const other = tab();
+    const mid = await row(2);
+    before = async (what) => {
+      if (what !== "/v1/trails/near-1" || !mid) return;
+      void other.downloads.run(mid, { map: false }); // next in line for the lock
+    };
+    await refresh();
+    expect(asked.filter((a) => a === "/v1/trails/mid-2")).toHaveLength(1);
+    expect((await downloads.read()).map((d) => [d.unlisted, d.active?.at === clock])).toEqual([[true, false], [undefined, true], [undefined, true]]);
+  });
+
   it("with no signal it asks for nothing", async () => {
     const { refresh } = await withDownloads("near-1");
     clock += 25 * HOUR;
@@ -515,6 +675,23 @@ describe("updateMap", () => {
     expect(await storedTiles()).toEqual([...new Set([...keysOf("near-1", "v2"), ...keysOf("far-3", "v2")])].sort());
   });
 
+  it("Update tapped twice updates once, and tapped after one that stopped carries on", async () => {
+    const { updateMap } = await behind("near-1");
+    await Promise.all([updateMap(1), updateMap(1)]);
+    expect(asked.filter((a) => a.startsWith("/v1/"))).toEqual(["/v1/trails/near-1"]);
+    version = "v3";
+    clock += 25 * HOUR;
+    await tab().refresh();
+    before = (what) => { if (what.includes("v3-terrain|")) noSignal(); };
+    await updateMap(1);
+    expect(entry(1)?.stopped).toBe("paused");
+    before = () => {};
+    nav.onLine = true;
+    await db.downloads.update(1, { newerMap: undefined }); // even if the offer has gone
+    await updateMap(1);
+    expect(await storedTiles()).toEqual(keysOf("near-1", "v3"));
+  });
+
   it("without room for both it says so, and the old copy still works", async () => {
     const { updateMap, check } = await behind("near-1");
     free = 49 * MB;
@@ -553,7 +730,7 @@ describe("settleMissing", () => {
     const fetched = vi.fn(network);
     vi.stubGlobal("fetch", fetched);
     await settleMissing("near-1");
-    expect(fetched.mock.calls).toEqual([[expect.stringMatching(/^\/trails\.geojson\?./), expect.objectContaining({ cache: "no-store" })]]);
+    expect(fetched.mock.calls).toEqual([[expect.stringMatching(/^\/trails\.geojson\?./), expect.objectContaining({ cache: "no-store", headers: { "X-Offline-Download": "1" } })]]);
   });
 
   it("two tabs move it once, and one already moved doesn't wait for other downloads", async () => {
@@ -698,6 +875,7 @@ describe("a trail that's gone", () => {
     const t = await withDownloads("near-1");
     const tiles = await storedTiles();
     version = "v2";
+    await db.downloads.update(1, { newerMap: true });
     before = (what) => { if (what.includes("v2-terrain|terrain|1")) noSignal(); };
     await t.updateMap(1);
     expect((await row(1))?.pending).toBeDefined();
@@ -717,6 +895,7 @@ describe("a trail that's gone", () => {
   it("an update that was already whole is put in place, and the trail is still unlisted", async () => {
     const t = await withDownloads("near-1");
     version = "v2";
+    await db.downloads.update(1, { newerMap: true });
     const { put } = store(PAGES);
     store(PAGES).put = async () => { throw new DOMException("full", "QuotaExceededError"); };
     await t.updateMap(1);
@@ -769,6 +948,47 @@ describe("keeping up when the app opens", () => {
     expect(entries().map((e) => e.state)).toEqual(["ready", "ready", "ready"]);
   });
 
+  /** A first download that stopped with some of its tiles stored. */
+  async function unfinished() {
+    const { downloads } = tab();
+    before = (what) => { if (askedTiles().length > 20 && what.includes("|")) noSignal(); };
+    await downloads.add("near-1");
+    before = () => {};
+    nav.onLine = true;
+    return storedTiles();
+  }
+
+  it("an unfinished download of a trail that was renamed carries on at the new address", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const had = await unfinished();
+    trails["new-name-1"] = trails["near-1"] ?? { osmId: 1, line: [] };
+    delete trails["near-1"];
+    asked = [];
+    before = (what) => { if (askedTiles().length > 5 && what.includes("|")) noSignal(); };
+    await tab().keepUp(); // stops again, but it has its new address by now
+    before = () => {};
+    nav.onLine = true;
+    expect(entry(1)).toMatchObject({ slug: "new-name-1", state: "paused" });
+    await tab().keepUp();
+    expect(entry(1)).toMatchObject({ slug: "new-name-1", state: "ready" });
+    expect(asked.filter((a) => a === "/v1/trails/near-1")).toHaveLength(1);
+    expect(askedTiles().filter((key) => had.includes(key))).toEqual([]);
+    expect(held(PAGES)).toEqual(["/trails/new-name-1"]);
+  });
+
+  it("an unfinished download of a trail that's gone is settled, then never asked for", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await unfinished();
+    delete trails["near-1"];
+    await tab().keepUp();
+    expect(entry(1)).toMatchObject({ state: "failed", unlisted: true });
+    asked = [];
+    clock += 25 * HOUR;
+    await tab().keepUp();
+    expect(asked).toEqual([]);
+    expect(await db.downloads.count()).toBe(1);
+  });
+
   it("a removal of the last download that was cut off is finished the next time", async () => {
     const { downloads } = await withDownloads("near-1");
     expect(hasDownloads()).toBe(true);
@@ -784,5 +1004,169 @@ describe("keeping up when the app opens", () => {
     expect(await db.headers.count()).toBe(0);
     expect([held(PAGES), held(APP_FILES), held(MAP_ASSETS)]).toEqual([[], [], []]);
     expect(hasDownloads()).toBe(false);
+  });
+});
+
+describe("when the app looks after its downloads", () => {
+  let page: EventTarget & { readyState: string; visibilityState: string };
+  let idle: (() => void)[];
+  let runs: number;
+  let work: Promise<void>[];
+  /** Another tab's download, that everything here waits for. */
+  let blocked: boolean;
+  let stop: () => void;
+  beforeEach(() => {
+    page = Object.assign(new EventTarget(), { readyState: "loading", visibilityState: "visible" });
+    idle = [];
+    runs = 0;
+    work = [];
+    blocked = false;
+    stop = () => {};
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("indexedDB", {}); // these two are only looked for, before anything is loaded
+    Object.assign(nav, { locks: {} });
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    Object.assign(window, { requestIdleCallback: (cb: () => void) => idle.push(cb) });
+  });
+  afterEach(() => stop());
+  /** Waits for what was started, and for anything that starts because of it. */
+  const settled = async () => {
+    for (let i = 0; i < 50; i++) await new Promise((next) => setImmediate(next));
+    const count = work.length;
+    if (blocked) return;
+    await Promise.all(work);
+    await new Promise((next) => setImmediate(next));
+    if (work.length > count) await settled();
+  };
+  /** Opens a page: the keeper starts with a real tab's upkeep behind it. */
+  async function open() {
+    const { keepUp } = tab();
+    const counted = () => {
+      runs++;
+      const run = keepUp();
+      work.push(run);
+      return run;
+    };
+    stop = keepDownloads(async () => ({ keepUp: counted }));
+    window.dispatchEvent(new Event("load"));
+    for (const cb of idle.splice(0)) cb();
+    await settled();
+  }
+  const comesOnline = async () => {
+    nav.onLine = true;
+    window.dispatchEvent(new Event("online"));
+    await settled();
+  };
+  const comesToFront = async (state = "visible") => {
+    page.visibilityState = state;
+    page.dispatchEvent(new Event("visibilitychange"));
+    await settled();
+  };
+
+  it("not before the page has loaded and is idle, and not at all without downloads", async () => {
+    await withDownloads("near-1");
+    const { keepUp } = tab();
+    const load = vi.fn(async () => ({ keepUp }));
+    stop = keepDownloads(load);
+    await comesToFront();
+    await comesOnline();
+    window.dispatchEvent(new Event("load"));
+    await settled();
+    expect(load).not.toHaveBeenCalled();
+    publish([]);
+    for (const cb of idle.splice(0)) cb();
+    await comesOnline();
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it("a copy found broken with no signal is repaired as soon as it comes back", async () => {
+    await withDownloads("near-1");
+    await db.tiles.delete(lostTile());
+    nav.onLine = false;
+    await open();
+    expect(entry(1)?.state).toBe("broken");
+    await comesOnline();
+    expect(askedTiles()).toEqual([lostTile()]);
+    expect(entry(1)?.state).toBe("ready");
+  });
+
+  it("when the app comes back to the front, at most once an hour", async () => {
+    await withDownloads("near-1");
+    await open();
+    await db.tiles.delete(lostTile());
+    clock += HOUR - 1;
+    await comesToFront();
+    expect([runs, asked]).toEqual([1, []]);
+    clock += 1;
+    await comesToFront("hidden");
+    expect(runs).toBe(1);
+    await comesToFront();
+    expect(askedTiles()).toEqual([lostTile()]);
+    await comesToFront();
+    expect(runs).toBe(2);
+    await comesOnline(); // not limited by the hour
+    expect(runs).toBe(3);
+    clock += HOUR - 1;
+    await comesToFront(); // counted from the last time, whatever started it
+    expect(runs).toBe(3);
+  });
+
+  it("never twice at once: signal that comes back meanwhile is looked at after", async () => {
+    await withDownloads("near-1");
+    let letGo = () => {};
+    void locks.request("trailaroo-downloads", () => new Promise<void>((done) => { letGo = done; })); // another tab is downloading
+    blocked = true;
+    await open();
+    await comesOnline();
+    await comesOnline();
+    expect(runs).toBe(1);
+    letGo();
+    blocked = false;
+    await settled();
+    expect(runs).toBe(2);
+  });
+
+  it("coming to the front while it runs adds nothing", async () => {
+    await withDownloads("near-1");
+    let letGo = () => {};
+    void locks.request("trailaroo-downloads", () => new Promise<void>((done) => { letGo = done; }));
+    blocked = true;
+    await open();
+    clock += 2 * HOUR;
+    await comesToFront();
+    letGo();
+    blocked = false;
+    await settled();
+    expect(runs).toBe(1);
+  });
+
+  it("stopped before it began, or while it runs, it doesn't start again", async () => {
+    await withDownloads("near-1");
+    stop = keepDownloads(async () => ({ keepUp: async () => { runs++; } }));
+    window.dispatchEvent(new Event("load"));
+    stop();
+    for (const cb of idle.splice(0)) cb();
+    await settled();
+    expect(runs).toBe(0);
+    let letGo = () => {};
+    void locks.request("trailaroo-downloads", () => new Promise<void>((done) => { letGo = done; }));
+    blocked = true;
+    await open();
+    await comesOnline();
+    stop();
+    letGo();
+    blocked = false;
+    await settled();
+    expect(runs).toBe(1);
+  });
+
+  it("not once it's stopped", async () => {
+    await withDownloads("near-1");
+    await open();
+    stop();
+    clock += 2 * HOUR;
+    await comesToFront();
+    await comesOnline();
+    expect(runs).toBe(1);
   });
 });

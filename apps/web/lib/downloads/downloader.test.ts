@@ -29,12 +29,19 @@ const keysOf = (slug: string, version: string) =>
 /** Cache Storage in memory: what the code under test calls, and no more. Holds text, not Responses: Node can lose a cloned body. */
 class Store {
   files = new Map<string, string>();
+  /** When each page says it was saved. */
+  saved = new Map<string, string>();
   keys = async () => [...this.files.keys()].map((url) => new Request(url));
   match = async (key: string | Request) => {
-    const body = this.files.get(typeof key === "string" ? new URL(key, ORIGIN).href : key.url);
-    return body === undefined ? undefined : new Response(body);
+    const url = typeof key === "string" ? new URL(key, ORIGIN).href : key.url;
+    const body = this.files.get(url);
+    return body === undefined ? undefined : new Response(body, { headers: { "X-Saved-At": this.saved.get(url) ?? "" } });
   };
-  put = async (key: string, response: Response) => void this.files.set(new URL(key, ORIGIN).href, await response.text());
+  put = async (key: string, response: Response) => {
+    const url = new URL(key, ORIGIN).href;
+    this.saved.set(url, response.headers.get("X-Saved-At") ?? "");
+    this.files.set(url, await response.text());
+  };
   delete = async (key: string) => this.files.delete(new URL(key, ORIGIN).href);
 }
 let stores: Map<string, Store>;
@@ -420,6 +427,49 @@ describe("room, at the edges", () => {
     const storage = { persist: async () => true } as unknown as StorageManager;
     await createDownloads({ db, map, locks, storage }).add("near-1");
     expect(entry(1)?.state).toBe("ready");
+  });
+
+  it("a first download waiting for its page that loses a tile is never ready without it", async () => {
+    const put = store(PAGES).put;
+    store(PAGES).put = async () => { throw new DOMException("full", "QuotaExceededError"); };
+    await tab().add("near-1");
+    store(PAGES).put = put;
+    const lost = keysOf("near-1", "v1")[0] ?? "";
+    await db.tiles.delete(lost);
+    states = [];
+    before = noSignal;
+    await tab().resume();
+    expect((await row(1))?.active).toBeUndefined();
+    expect(entry(1)?.state).toBe("paused");
+    expect(states).not.toContain("ready");
+    before = () => {};
+    nav.onLine = true;
+    asked = [];
+    await tab().resume();
+    expect(askedTiles()).toEqual([lost]);
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1");
+  });
+
+  it("an update waiting for its page that loses a tile leaves the old copy in use until it's back", async () => {
+    const downloads = tab();
+    await downloads.add("near-1");
+    const d = await row(1);
+    if (!d) throw new Error("not stored");
+    version = "v2";
+    const put = store(PAGES).put;
+    store(PAGES).put = async () => { throw new DOMException("full", "QuotaExceededError"); };
+    await downloads.run(d, { map: true });
+    store(PAGES).put = put;
+    await db.tiles.delete(keysOf("near-1", "v2")[0] ?? "");
+    before = noSignal;
+    await downloads.resume();
+    await expectWhole("near-1", "v1");
+    expect(entry(1)).toMatchObject({ state: "ready", stopped: "paused" });
+    before = () => {};
+    nav.onLine = true;
+    await downloads.resume();
+    await expectWhole("near-1", "v2");
   });
 
   it("with no room for the page itself, an update waits whole, and the old copy still works", async () => {
@@ -1044,8 +1094,8 @@ describe("cut off by the phone closing the app", () => {
     install(build);
     await cutOff(at, () => tab().run(d, { map: true }));
     for (const name of [PAGES, APP_FILES]) {
-      const { files } = store(name);
-      stores.set(name, Object.assign(new Store(), { files }));
+      const { files, saved } = store(name);
+      stores.set(name, Object.assign(new Store(), { files, saved }));
     }
     // Whichever page is there, its app files are too, even before resuming.
     const release = (await page())?.includes("release-two") ? "release-two" : "release-one";
@@ -1059,6 +1109,45 @@ describe("cut off by the phone closing the app", () => {
     expect(await storedTiles()).toEqual(keysOf("near-1", "v2"));
     expect(await db.headers.count()).toBe(2);
     expect(held(APP_FILES)).toEqual([chunk("release-two"), manifest("release-two")].sort());
+  });
+
+  /** An update stopped just after its page was put in place, then one of its own tiles lost. */
+  async function swapCutOffThenTileLost() {
+    await tab().add("near-1");
+    const d = await row(1);
+    if (!d) throw new Error("not stored");
+    version = "v2";
+    build = "release-two";
+    install(build);
+    const at = parts[1]?.[1];
+    if (at) await cutOff(at, () => tab().run(d, { map: true }));
+    expect(await page()).toContain("release-two");
+    await db.tiles.delete(keysOf("near-1", "v2")[0] ?? "");
+    asked = [];
+    return d;
+  }
+
+  it("a tile of the new copy lost after its page went in: it isn't put in use, and fetches only that tile", async () => {
+    await swapCutOffThenTileLost();
+    before = noSignal;
+    await tab().resume();
+    expect((await row(1))?.active?.basemap).toBe("v1-basemap");
+    expect(entry(1)?.state).toBe("broken"); // the page in place isn't the old copy's any more
+    before = () => {};
+    nav.onLine = true;
+    asked = [];
+    await tab().resume();
+    expect(askedTiles()).toEqual([keysOf("near-1", "v2")[0]]);
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1", "v2", "release-two");
+  });
+
+  it("the same with no room to fetch it: the old copy has lost its page, and says so", async () => {
+    await swapCutOffThenTileLost();
+    free = 49 * MB;
+    await tab().resume();
+    expect(entry(1)).toMatchObject({ state: "broken", stopped: "no-room" });
+    expect(asked).toEqual([]);
   });
 
   it("a storage error just after the new page is in place: the next try only finishes that, so the page never loses its app files", async () => {

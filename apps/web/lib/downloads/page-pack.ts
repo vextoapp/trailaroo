@@ -18,7 +18,7 @@ export class NotListed extends Error {
 
 type Kept = { urls: string[]; bytes: number };
 /** Tells the service worker to pass the request straight to the network and keep no copy. */
-const DIRECT = { "X-Offline-Download": "1" };
+export const DIRECT = { "X-Offline-Download": "1" };
 const pagePath = (slug: string) => `/trails/${slug}`;
 
 /** The trail's page as the server has it now. */
@@ -109,6 +109,12 @@ export async function keepPhotos(urls: string[], signal?: AbortSignal): Promise<
 export async function putPage(slug: string, html: string, savedAt: number): Promise<void> {
   const cache = await caches.open(PAGES);
   await cache.put(pagePath(slug), new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "X-Saved-At": String(savedAt) } }));
+}
+
+/** When the kept page says it was saved: the `at` of the copy it belongs to. Undefined if there's no page. */
+export async function savedAt(slug: string): Promise<number | undefined> {
+  const page = await (await caches.open(PAGES)).match(pagePath(slug));
+  return page && Number(page.headers.get("X-Saved-At"));
 }
 
 /** Everything kept now, as dropFiles takes it. */

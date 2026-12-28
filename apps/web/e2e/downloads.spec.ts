@@ -43,10 +43,21 @@ async function download(page: Page): Promise<void> {
 
 const listed = (page: Page): Promise<{ state: string; unlisted?: boolean }[]> => page.evaluate(() => JSON.parse(localStorage.getItem("ta-downloads") ?? "{}").all ?? []);
 
-/** Changes the phone's database behind the app's back: takes one tile away, or makes the copy older. */
-const change = (page: Page, what: "lose a tile" | "make it old") =>
-  page.evaluate(
-    (what) =>
+/** Whether any cache has the copy of the trail list that was asked for afresh. */
+const listKept = (page: Page) => page.evaluate(async () => (await Promise.all((await caches.keys()).map(async (name) => (await caches.open(name)).keys()))).flat().some((r) => r.url.includes("/trails.geojson?at=")));
+
+/** Changes the phone's database behind the app's back: takes one tile away, or makes the copy (and its page) older. */
+const change = async (page: Page, what: "lose a tile" | "make it old") => {
+  const at = Date.now() - 25 * 60 * 60 * 1000;
+  if (what === "make it old") {
+    await page.evaluate(async ({ url, at }) => {
+      const pages = await caches.open("offline-pages-v1");
+      const html = await (await pages.match(url))?.text();
+      await pages.put(url, new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "X-Saved-At": String(at) } }));
+    }, { url: `/trails/${FIXTURE_SLUG}`, at });
+  }
+  await page.evaluate(
+    ({ what, at }) =>
       new Promise<void>((done, fail) => {
         const open = indexedDB.open("trailaroo-offline");
         open.onerror = () => fail(open.error);
@@ -56,13 +67,14 @@ const change = (page: Page, what: "lose a tile" | "make it old") =>
           rows.onsuccess = () => {
             const [row] = rows.result;
             if (what === "lose a tile") tx.objectStore("tiles").delete(row.active.tiles[0]);
-            else tx.objectStore("downloads").put({ ...row, active: { ...row.active, at: Date.now() - 25 * 60 * 60 * 1000 } });
+            else tx.objectStore("downloads").put({ ...row, active: { ...row.active, at } });
           };
           tx.oncomplete = () => { open.result.close(); done(); };
         };
       }),
-    what,
+    { what, at },
   );
+};
 
 const stored = (page: Page) =>
   page.evaluate(
@@ -96,6 +108,22 @@ test("a download that lost a piece loses its mark when the app opens, or gets th
   expect(asked.length - before).toBeLessThan(6); // the map file's version, its index and one tile
 });
 
+test("a download found broken with no signal is repaired when it comes back, with the page still open", async ({ page, context }) => {
+  await tileServer(context);
+  await page.goto("/privacy");
+  await download(page);
+  await change(page, "lose a tile");
+  await context.setOffline(true);
+  // Right after going offline Chrome sometimes cancels the navigation itself, so try until it lands.
+  await expect(async () => {
+    await page.evaluate(() => location.assign("/saved")).catch(() => {});
+    await expect(page.getByRole("heading", { level: 1, name: "Saved" })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+  await expect.poll(async () => (await listed(page))[0]?.state).toBe("broken");
+  await context.setOffline(false);
+  await expect.poll(async () => (await listed(page))[0]?.state).toBe("ready");
+});
+
 test("a trail that's no longer in the live list keeps its download, marked as unlisted", async ({ page, context }) => {
   await tileServer(context);
   await page.goto("/privacy");
@@ -112,6 +140,7 @@ test("a trail that's no longer in the live list keeps its download, marked as un
   await page.reload();
   await expect.poll(() => listed(page)).toMatchObject([{ state: "ready", unlisted: true }]);
   expect(await stored(page)).toEqual(had);
+  expect(await listKept(page)).toBe(false);
 });
 
 test("deleting the account clears the downloads on this phone", async ({ page, context }) => {

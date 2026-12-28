@@ -6,6 +6,7 @@ import type { Download } from "./db";
 import { type createDownloads, FILES, osmIdOf, downloads as phoneDownloads, webLocks } from "./downloader";
 import { autoOn } from "./index-store";
 import { hostedMap, type MapSource } from "./map-source";
+import { DIRECT } from "./page-pack";
 import { limited } from "./requests";
 
 type Deps = { downloads: ReturnType<typeof createDownloads>; map: MapSource; locks: typeof webLocks; now: () => number };
@@ -32,8 +33,8 @@ const quietly = (fn: () => Promise<void>): Promise<void> => fn().catch(logged);
 async function listedNow(now: number): Promise<string[] | undefined> {
   try {
     return await ask(async (signal) => {
-      // The service worker answers for the plain address, from the day the app was installed.
-      const res = await fetch(`/trails.geojson?at=${now}`, { cache: "no-store", signal });
+      // The service worker answers for the plain address, from the day the app was installed. DIRECT: it keeps no copy.
+      const res = await fetch(`/trails.geojson?at=${now}`, { headers: DIRECT, cache: "no-store", signal });
       if (!res.ok) throw new Error(`HTTP ${res.status} for the trail list`);
       const { features } = listSchema.parse(await res.json());
       if (features.length < MIN_TRAILS) throw new Error(`only ${features.length} trails in the list`);
@@ -63,13 +64,18 @@ export function createUpkeep({ downloads = phoneDownloads, map = hostedMap, lock
     return (await find())?.slug === movedTo ? { movedTo } : "unknown";
   }
 
-  /** Fetches a new copy, and settles where the trail went if it isn't found. */
-  async function renew(d: Download, how: Parameters<typeof downloads.run>[1]): Promise<void> {
-    if ((await downloads.run(d, how)) === "not-listed") await settle(d.slug);
+  /** Fetches a new copy, and settles where the trail went if it isn't found. Returns false if it had to stop. */
+  async function renew(d: Download, how: Parameters<typeof downloads.run>[1]): Promise<boolean> {
+    const ended = await downloads.run(d, how);
+    if (ended === "not-listed") await settle(d.slug);
+    return ended !== "stopped";
   }
 
-  /** Old enough for new details. A broken copy is `check`'s to repair, and an unlisted one has nothing newer. */
-  const isOld = ({ active, broken, unlisted }: Download) => active !== undefined && !broken && !unlisted && now() - active.at > DAY_MS;
+  /**
+   * Old enough for new details, or from a day that hasn't come yet: the phone's clock was wrong. A broken copy is
+   * `check`'s to repair, and an unlisted one has nothing newer.
+   */
+  const isOld = ({ active, broken, unlisted }: Download) => active !== undefined && !broken && !unlisted && Math.abs(now() - active.at) > DAY_MS;
 
   async function offerNewerMaps(): Promise<void> {
     const versions = { basemap: "", terrain: "" };
@@ -86,10 +92,11 @@ export function createUpkeep({ downloads = phoneDownloads, map = hostedMap, lock
     /** Looks whether every piece is still there. What's missing is fetched again, with signal and automatic downloads on. */
     check: (osmId?: number): Promise<void> => quietly(async () => {
       const toRepair: Download[] = [];
-      for (const d of await downloads.read()) {
-        if (!d.active || (osmId !== undefined && d.osmId !== osmId)) continue;
-        const broken = !(await downloads.isWhole(d)) || undefined;
-        if (broken !== d.broken && !(await downloads.mark(d, () => ({ broken })))) continue;
+      const rows = (await downloads.read()).filter((d) => d.active && (osmId === undefined || d.osmId === osmId));
+      if (rows.length === 0) return;
+      for (const { d, isBroken } of await downloads.inspect(rows)) {
+        const broken = isBroken(d);
+        if (broken !== (d.broken === true) && !(await downloads.mark(d, (row) => ({ broken: isBroken(row) || undefined })))) continue;
         // One already tried without room waits to be asked, like any other download.
         if (broken && !d.unlisted && !(d.broken && d.stop === "no-room")) toRepair.push(d);
       }
@@ -103,11 +110,12 @@ export function createUpkeep({ downloads = phoneDownloads, map = hostedMap, lock
         const old = navigator.onLine ? (await downloads.read()).filter(isOld) : [];
         if (old.length === 0) return;
         await offerNewerMaps().catch(logged);
-        for (const d of old) await renew(d, { map: false, when: isOld });
+        // Without an answer for one there'll be none for the rest, and a download the person asks for waits meanwhile.
+        for (const d of old) if (!(await renew(d, { map: false, when: isOld }))) return;
       })),
     /** Fetches the newer map for one download, or for all that have one waiting. */
     updateMap: (osmId?: number): Promise<void> => quietly(async () => {
-      const waiting = (d: Download) => (osmId === undefined ? d.newerMap === true : d.osmId === osmId);
+      const waiting = (d: Download) => (osmId === undefined || d.osmId === osmId) && (d.newerMap === true || (osmId !== undefined && d.pending !== undefined));
       for (const d of await downloads.read()) if (d.active && !d.unlisted && waiting(d)) await renew(d, { map: true, when: waiting });
     }),
     /** For a downloaded trail whose page isn't found. `unknown`: nothing was learnt, and nothing changed. */
@@ -116,16 +124,16 @@ export function createUpkeep({ downloads = phoneDownloads, map = hostedMap, lock
         logged(error);
         return "unknown" as const;
       }),
-    /** What the app does for its downloads each time it opens. */
+    /** What the app does for its downloads when it opens, comes back to the front or has signal again (keep-downloads.ts). */
     async keepUp(): Promise<void> {
       await upkeep.check();
-      await upkeep.carryOn();
+      await quietly(async () => {
+        for (const slug of await downloads.resume()) await settle(slug);
+      });
       await upkeep.refresh();
     },
-    /** What it does when signal comes back. */
-    carryOn: (): Promise<void> => quietly(downloads.resume),
   };
   return upkeep;
 }
 
-export const { check, refresh, updateMap, settleMissing, keepUp, carryOn } = createUpkeep();
+export const { check, refresh, updateMap, settleMissing, keepUp } = createUpkeep();

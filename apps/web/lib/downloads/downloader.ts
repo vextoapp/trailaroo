@@ -17,7 +17,7 @@ import { limited, sixAtOnce } from "./requests";
 type Deps = {
   db: DownloadsDb;
   map: MapSource;
-  pages: Omit<typeof pagePack, "PAGES" | "APP_FILES" | "MAP_ASSETS">;
+  pages: Omit<typeof pagePack, "PAGES" | "APP_FILES" | "MAP_ASSETS" | "DIRECT">;
   storage: Pick<StorageManager, "estimate" | "persist">;
   locks: { request<T>(name: string, fn: () => Promise<T>): Promise<T> };
   now: () => number;
@@ -51,8 +51,8 @@ class Stopped extends Error {
     super(why);
   }
 }
-/** How a run ended: `not-listed` when the server answered that there's no such trail, undefined when it stopped otherwise. */
-type Ended = "done" | "not-listed" | undefined;
+/** How a run ended. `not-listed`: the server answered that there's no such trail. `skipped`: there was nothing to do, or it was deleted. */
+type Ended = "done" | "not-listed" | "stopped" | "skipped";
 
 /** Dexie may hand the QuotaExceededError over as the inner error of an AbortError. */
 const isQuota = (e: unknown) => {
@@ -283,7 +283,8 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       bytes: 0,
       at: now(),
     };
-    await change(run, (row) => ({ pending: plan, stop: undefined, name: active ? row.name : trail.name }));
+    // With no copy yet it takes the address it was found at, so one that was renamed carries on there.
+    await change(run, () => ({ pending: plan, stop: undefined, ...(!active && { slug: trail.slug, name: trail.name }) }));
     const stored = await storedKeys(db, plan.tiles);
     const total = plan.tiles.length + pagePack.MAP_FILES.length + 1;
     run.done = stored.size;
@@ -332,6 +333,20 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   }
 
   /**
+   * Whether a whole copy waits to be put in place. The browser may have cleared some of its pieces since: then it's
+   * only an unfinished copy again.
+   */
+  async function isWaiting(of: Of): Promise<boolean> {
+    const { active, pending } = (await readDownload(db, of.osmId)) ?? {};
+    if (!pending?.html) return false;
+    if (await hasEveryPiece(db, pending, pages)) return true;
+    // If its page is in place already, the copy in use has lost its own.
+    const lostPage = active !== undefined && (await pages.savedAt(active.trail.slug)) !== active.at;
+    await change(of, (row) => ({ pending: { ...pending, html: undefined }, broken: row.broken || lostPage || undefined }));
+    return false;
+  }
+
+  /**
    * Makes the finished new copy the one in use: its page first, then the row. If the phone closes the app in between,
    * the row still has the page and names both copies' pieces, so either page works and the next run does this again.
    */
@@ -354,8 +369,8 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       const before = run.fetched;
       run.released = false;
       try {
-        // With its page, the new copy is whole: only putting it in place failed last time.
-        if (!(await readDownload(db, run.osmId))?.pending?.html) await fetchAll(run);
+        // One that's waiting is whole: only putting it in place failed last time.
+        if (!(await isWaiting(run))) await fetchAll(run);
         return await putInPlace(run);
       } catch (error) {
         if (signal.aborted || error instanceof Removed) throw error;
@@ -419,16 +434,16 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       await untilDone(run);
       return "done";
     } catch (error) {
-      if (run.stop.signal.aborted || error instanceof Removed) return;
+      if (run.stop.signal.aborted || error instanceof Removed) return "skipped";
       const why = error instanceof Stopped ? error.why : isQuota(error) ? "no-room" : undefined;
       if (!why) throw error;
       const was = await readDownload(db, run.osmId);
-      if (was?.addedAt !== run.addedAt) return; // deleted
+      if (was?.addedAt !== run.addedAt) return "skipped"; // deleted
       // A quiet refresh leaves the working copy as it was and says nothing; the next one starts again. Once a copy has
       // its page it's whole, and the page may already be in place: that's finished later, never dropped.
       const drop = (quiet || why === "no-room") && !was.pending?.html;
       hold(was, { pending: drop ? undefined : was.pending, stop: quiet ? run.before : why }); // `tidy` writes it down
-      return error instanceof Stopped && error.notListed ? "not-listed" : undefined;
+      return error instanceof Stopped && error.notListed ? "not-listed" : "stopped";
     } finally {
       navigator.serviceWorker.removeEventListener("controllerchange", released);
       current = undefined;
@@ -436,23 +451,27 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   }
 
   /** Waits for the lock, then does what `how` says is left to do for the download as it is by then. */
-  const take = (osmId: number, how: (row: Download) => { map: boolean } | undefined, newSlug?: string): Promise<Ended> =>
-    locked(async () => {
+  const take = async (osmId: number, how: (row: Download) => { map: boolean } | undefined, newSlug?: string): Promise<Ended> => {
+    const ended = await locked(async (): Promise<Ended> => {
       // A map update that stopped partway is carried on, even by a refresh: starting that would undo it.
       const go = (row: Download, todo?: { map: boolean }) => download(row, newSlug ?? row.slug, todo?.map || (row.active !== undefined && isMapUpdate(row)));
       try {
         let row = await readOne(osmId);
         if (row?.pending?.html) {
-          const ended = await go(row, how(row));
-          if (ended !== "done") return ended;
+          if (await isWaiting(row)) {
+            const ended = await go(row, how(row));
+            if (ended !== "done") return ended;
+          }
           row = await readOne(osmId);
         }
         const todo = row && how(row);
-        return row && todo ? await go(row, todo) : undefined;
+        return row && todo ? await go(row, todo) : "skipped";
       } finally {
         await tidy();
       }
     });
+    return ended ?? "stopped"; // the phone's storage failed
+  };
 
   const remove = async (clear: () => Promise<unknown>, isIts: (osmId: number) => boolean) => {
     await clear(); // first, so that nothing more is stored for it, in any tab
@@ -488,13 +507,20 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       await tell();
       if (had || wrote) await take(osmId, unfinished, slug);
     },
-    /** Carries on with every download that isn't finished, and clears what a run that was cut off left behind. */
-    async resume(): Promise<void> {
+    /**
+     * Carries on with every download that isn't finished, and clears what a run that was cut off left behind. Returns
+     * the addresses the server didn't know, for upkeep.ts to settle.
+     */
+    async resume(): Promise<string[]> {
+      const missing: string[] = [];
       await locked(tidy);
-      for (const { osmId, active, pending, stop, unlisted } of (await readAll()).rows) {
+      for (const { osmId, slug, active, pending, stop, unlisted } of (await readAll()).rows) {
         // With no room, or no longer listed, it waits to be asked; a finished copy waiting for its page needs neither.
-        if (pending?.html || (!unlisted && stop !== "no-room" && (pending || !active))) await take(osmId, unfinished);
+        if (pending?.html || (!unlisted && stop !== "no-room" && (pending || !active))) {
+          if ((await take(osmId, unfinished)) === "not-listed") missing.push(slug);
+        }
       }
+      return missing;
     },
     remove: (osmId: number): Promise<void> => remove(() => db.downloads.delete(osmId), (its) => its === osmId),
     removeAll: (): Promise<void> => remove(() => db.downloads.clear(), () => true),
@@ -506,9 +532,23 @@ export function createDownloads(deps: Partial<Deps> = {}) {
 
     // For upkeep.ts:
     read: async (): Promise<Download[]> => (await readAll()).rows,
-    /** Whether the copy in use has every required piece, its page included. */
-    isWhole: async ({ active }: Download): Promise<boolean> =>
-      active !== undefined && (await hasEveryPiece(db, active, pages)) && (await pages.keptNow()).slugs.includes(active.trail.slug),
+    /**
+     * Whether the copies in use in `rows` have lost a required piece, their page included: for each, a test for its row
+     * as it is when that's written down. The caches are listed once, after the rows were read: before, a copy finished
+     * in between would seem to have lost its files. One replaced since is `mark`'s to leave alone.
+     */
+    async inspect(rows: Download[]): Promise<{ d: Download; isBroken: (now: Download) => boolean }[]> {
+      const kept = await pages.keptNow();
+      const found = [];
+      for (const d of rows) {
+        if (!d.active) continue;
+        const whole = await hasEveryPiece(db, d.active, { keptNow: async () => kept });
+        const page = await pages.savedAt(d.active.trail.slug);
+        // While a new copy is swapped in, its page goes first, and the row still has both.
+        found.push({ d, isBroken: ({ active, pending }: Download) => !whole || !(page === active?.at || (pending?.html && page === pending.at)) });
+      }
+      return found;
+    },
     /** Writes down something found out about `d`'s copy. Returns false if that copy has been deleted or replaced meanwhile. */
     async mark(d: Download, found: (row: Download) => Partial<Download>): Promise<boolean> {
       let row: Download | undefined;
