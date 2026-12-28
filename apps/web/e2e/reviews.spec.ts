@@ -128,7 +128,18 @@ test("asks whose an old waiting write is, and sends it only on a yes", async ({ 
 
   await notSent.getByRole("button", { name: /^Send as me: Change to your lists/ }).click();
   await expect(notSent.getByRole("listitem")).toHaveCount(1);
-  await notSent.getByRole("button", { name: /^Discard: Request to delete an account/ }).click();
+  const discard = notSent.getByRole("button", { name: /^Discard: Request to delete an account/ });
+  await discard.click();
+  const ask = page.getByRole("dialog", { name: "Discard this?" });
+  await expect(ask.getByText(/^Request to delete an account, .+ you can't get it back/)).toBeVisible();
+  expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);
+  await page.screenshot({ path: info.outputPath("waiting-discard.png") });
+  await ask.getByRole("button", { name: "Keep it" }).click();
+  await expect(ask).toBeHidden();
+  await expect(discard).toBeFocused();
+  await expect(notSent.getByRole("listitem")).toHaveCount(1);
+  await discard.click();
+  await ask.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(notSent).toBeHidden();
   await expect.poll(async () => (await page.request.get(`/v1/me/lists?trail=${FIXTURE_SLUG}`)).text()).toContain('"contains":true');
   expect((await page.request.get("/v1/me")).ok()).toBe(true);

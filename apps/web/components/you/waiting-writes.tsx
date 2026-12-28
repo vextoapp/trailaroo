@@ -1,6 +1,7 @@
 "use client";
 import { ct } from "@trailaroo/core/community-i18n";
 import { useEffect, useRef, useState } from "react";
+import { Sheet } from "@/components/explore/sheet";
 import { type OutboxEntry, outbox } from "@/lib/outbox";
 import { dayText } from "@/lib/recorder/format";
 import { logbookAccount } from "@/lib/recorder/hike";
@@ -12,6 +13,7 @@ type Shown = ReturnType<typeof waitingWrites> & { me: string | undefined };
 /** "Not sent yet" on You (docs/mockups/profile.html): nothing at all unless a write needs explaining or a decision. */
 export function WaitingWrites() {
   const [shown, setShown] = useState<Shown>();
+  const [discarding, setDiscarding] = useState<OutboxEntry>();
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -56,10 +58,16 @@ export function WaitingWrites() {
         <span className="actions">
           {/* An old request to delete an account is never sent from here: it's asked for again, with its confirmation. */}
           {kind !== "deleteAccount" && <button type="button" className="btn" aria-label={ct("waiting.actionFor", { action: ct(action), what, day })} onClick={act(send)}>{ct(action)}</button>}
-          <button type="button" className="btn btn-quiet" aria-label={ct("waiting.actionFor", { action: ct("status.discard"), what, day })} onClick={act(() => outbox().discard(e.key))}>{ct("status.discard")}</button>
+          <button type="button" className="btn btn-quiet" aria-label={ct("waiting.actionFor", { action: ct("status.discard"), what, day })} onClick={() => setDiscarding(e)}>{ct("status.discard")}</button>
         </span>
       </li>
     );
+  };
+
+  const keep = () => setDiscarding(undefined);
+  const discard = (key: string) => {
+    keep(); // closing gives the focus back to the row's button, so the heading takes it once the write is gone
+    void outbox().discard(key).then(() => heading.current?.focus()).catch((err) => console.error("waiting writes:", err));
   };
 
   return (
@@ -72,6 +80,19 @@ export function WaitingWrites() {
         </ul>
       )}
       {others > 0 && <p className="meta log-note">{others === 1 ? ct("waiting.othersOne") : ct("waiting.others", { count: others })}</p>}
+      <Sheet
+        open={discarding !== undefined}
+        onClose={keep}
+        title={ct("waiting.discardTitle")}
+        foot={
+          <>
+            <button type="button" className="btn" onClick={keep}>{ct("waiting.discardKeep")}</button>
+            <button type="button" className="btn btn-danger" onClick={() => discarding && discard(discarding.key)}>{ct("status.discard")}</button>
+          </>
+        }
+      >
+        {discarding && <p>{ct("waiting.discardBody", { what: ct(`waiting.kind.${writeKind(discarding)}`), day: dayText(discarding.createdAt) })}</p>}
+      </Sheet>
     </section>
   );
 }

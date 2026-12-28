@@ -87,6 +87,14 @@
           <li class="row wait-row"><span class="grow"><strong>Request to delete an account</strong><span class="meta">Asked for on this phone on Sun 23 Nov, and not done. To delete your account, use Delete account on this page.</span></span><span class="actions"><button type="button" class="btn btn-quiet">Discard</button></span></li>
         </ul>
       </section>
+      <!-- Discard asks first: there's no other copy. -->
+      <section class="sheet-demo wait-choose" aria-labelledby="disc-title">
+        <div class="sheet-head"><h2 id="disc-title">Discard this?</h2></div>
+        <form class="sheet-body" onsubmit="return false">
+          <p>Review, Sun 23 Nov. It hasn't been sent, and you can't get it back once it's discarded.</p>
+          <div class="actions"><button type="button" class="btn">Keep it</button><button type="submit" class="btn btn-danger">Discard</button></div>
+        </form>
+      </section>
       <section class="wait-other" aria-labelledby="wait-h2">
         <h2 id="wait-h2">Not sent yet</h2>
         <p class="meta">2 things written on this phone are waiting for the account that wrote them. They send when that account signs in here.</p>
