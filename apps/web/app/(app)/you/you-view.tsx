@@ -37,10 +37,15 @@ export function YouView() {
 
   const load = useCallback(async () => {
     try {
-      const asOf = sessionEpoch();
-      const res = await fetch("/v1/me", { cache: "no-store" });
-      if (res.ok) {
-        const me = (await res.json()) as Me;
+      let asOf: string;
+      let res: Response;
+      let me: Me | undefined;
+      do {
+        asOf = sessionEpoch();
+        res = await fetch("/v1/me", { cache: "no-store" });
+        me = res.ok ? ((await res.json()) as Me) : undefined;
+      } while (sessionEpoch() !== asOf); // someone signed in or out in another tab meanwhile: ask who it is now
+      if (me) {
         nameAccount(asOf, me.id);
         setState({ kind: "signed-in", me });
       } else {

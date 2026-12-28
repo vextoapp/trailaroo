@@ -36,7 +36,9 @@ export function WaitingWrites() {
       setShown(undefined);
       update();
     };
-    const offs = [outbox().subscribe(update), onSessionChange(changed)];
+    // Another tab's sends and claims aren't announced here, so the list is read again when this tab is looked at.
+    window.addEventListener("focus", update);
+    const offs = [outbox().subscribe(update), onSessionChange(changed), () => window.removeEventListener("focus", update)];
     return () => {
       live = false;
       for (const off of offs) off();
@@ -72,9 +74,9 @@ export function WaitingWrites() {
   };
 
   const keep = () => setDiscarding(undefined);
-  const discard = (key: string) => {
+  const discard = (e: OutboxEntry) => {
     keep(); // closing gives the focus back to the row's button, so the heading takes it once the write is gone
-    void outbox().discard(key).then(() => heading.current?.focus()).catch((err) => console.error("waiting writes:", err));
+    void outbox().discard(e.key, e).then(() => heading.current?.focus()).catch((err) => console.error("waiting writes:", err));
   };
 
   return (
@@ -94,7 +96,7 @@ export function WaitingWrites() {
         foot={
           <>
             <button type="button" className="btn" onClick={keep}>{ct("waiting.discardKeep")}</button>
-            <button type="button" className="btn btn-danger" onClick={() => asked && discard(asked.key)}>{ct("status.discard")}</button>
+            <button type="button" className="btn btn-danger" onClick={() => discarding && discard(discarding)}>{ct("status.discard")}</button>
           </>
         }
       >

@@ -132,6 +132,19 @@ describe("a write is only ever sent under the account it was written in", () => 
     expect(sent).toEqual([{ path: "/v1/trails/x/reviews", as: "account-a" }]);
   });
 
+  it("doesn't sign anyone back in when a refusal arrives after a sign-out the marker couldn't follow", async () => {
+    const { outbox } = await import("./outbox");
+    const { isSignedIn } = await import("./signed-in");
+    beforeWrite = () => {
+      session = "account-b";
+      document.cookie = ""; // signed out here, and the marker couldn't be written
+    };
+    await outbox().enqueue({ method: "POST", path: "/v1/trails/x/reviews" });
+    await idle();
+    expect(sent).toEqual([]);
+    expect(isSignedIn()).toBe(false);
+  });
+
   it("deletes the account the page showed, not whoever has signed in since", async () => {
     const { sendAndWait } = await import("./send");
     signInElsewhere("account-b");
@@ -180,6 +193,18 @@ describe("a write is only ever sent under the account it was written in", () => 
       await outbox().claim("old", "account-a");
       await idle();
       expect(sent).toEqual([{ path: "/v1/trails/x/reviews", as: "account-a" }]);
+    });
+
+    it("isn't discarded by a page that hasn't seen whose it is now", async () => {
+      const { outbox } = await import("./outbox");
+      session = "no signal";
+      const key = await outbox().enqueue({ method: "POST", path: "/v1/trails/x/reviews", session: "an-earlier-session" });
+      const [drawn] = await outbox().entries();
+      await outbox().claim(key, "account-b");
+      if (drawn) await outbox().discard(key, drawn);
+      expect(await outbox().entries()).toMatchObject([{ key, owner: "account-b" }]);
+      await outbox().discard(key, { owner: "account-b" });
+      expect(await outbox().entries()).toEqual([]);
     });
 
     it("can't be claimed once it has an owner, even from a page that hasn't caught up", async () => {

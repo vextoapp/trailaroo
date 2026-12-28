@@ -158,3 +158,51 @@ test("asks whose an old waiting write is, and sends it only on a yes", async ({ 
   await expect.poll(async () => (await page.request.get(`/v1/me/lists?trail=${FIXTURE_SLUG}`)).text()).toContain('"contains":true');
   expect((await page.request.get("/v1/me")).ok()).toBe(true);
 });
+
+test("You never shows an account that was signed out while its answer was on its way", async ({ page }) => {
+  await signInByEmail(page, newEmail("latest"));
+  let asked = 0;
+  // On the context: the service worker makes the page's requests.
+  await page.context().route("**/v1/me", async (route) => {
+    if (asked++) return route.fallback();
+    const response = await route.fetch();
+    const me = { ...(await response.json()), name: "Earlier Person" };
+    await page.evaluate(() => localStorage.setItem("ta-session", `${Date.now()}-other`)); // someone signs in in another tab
+    await route.fulfill({ response, json: me });
+  });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByText("Earlier Person")).toHaveCount(0);
+  expect(asked).toBeGreaterThan(1);
+});
+
+test("the waiting list catches up with another tab when it's looked at again", async ({ page }) => {
+  await signInByEmail(page, newEmail("tabs"));
+  const change = (kind: "add" | "clear") =>
+    page.evaluate(
+      (what) =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open("trailaroo");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const tx = open.result.transaction("outbox", "readwrite");
+            const box = tx.objectStore("outbox");
+            if (what === "add") box.add({ key: crypto.randomUUID(), method: "POST", path: "/v1/reports", createdAt: Date.now() - 24 * 60 * 60 * 1000, attempts: 0, state: "queued" });
+            else box.clear();
+            tx.oncomplete = () => {
+              open.result.close();
+              resolve();
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      kind,
+    );
+  await change("add");
+  await page.reload();
+  const notSent = page.getByRole("region", { name: "Not sent yet" });
+  await expect(notSent.getByRole("listitem")).toHaveCount(1);
+  await change("clear"); // as another tab would, which this one isn't told about
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(notSent).toBeHidden();
+});

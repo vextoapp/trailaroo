@@ -5,7 +5,7 @@
 import Dexie, { type DexieOptions, type EntityTable } from "dexie";
 import { v7 as uuidv7 } from "uuid";
 import { lastAccount, signedInAccount, type Writer, writer } from "./account";
-import { markSignedIn, onSessionChange, sessionEpoch } from "./signed-in";
+import { isSignedIn, markSignedIn, onSessionChange, sessionEpoch } from "./signed-in";
 
 export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 export type EntryState = "queued" | "failed" | "expired";
@@ -165,7 +165,10 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
           let result: Awaited<ReturnType<typeof sendOne>> = "next";
           for (const entry of queued) {
             // A write waits while anyone but its owner is signed in; the writes behind it still go.
-            const owned = account ? await ownedBy(entry, await account()) : entry;
+            const me = await account?.();
+            const still = await db.outbox.get(entry.key); // discarded or sent (here or in another tab) since the queue was read?
+            if (still?.state !== "queued") continue;
+            const owned = account ? await ownedBy(still, me) : still;
             if (!owned) continue;
             result = await sendOne(owned);
             if (result !== "next") break;
@@ -204,8 +207,8 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
         await db.outbox.delete(key);
         return db.outbox.add({ key: uuidv7(), method, path, body, ...(owner === undefined ? by() : { owner }), createdAt: now(), attempts: 0, state: "queued" });
       });
-      if (fresh === undefined) return undefined;
       emit({ type: "changed" });
+      if (fresh === undefined) return undefined;
       if (autoFlush) void flush();
       return fresh;
     },
@@ -218,8 +221,9 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       else if (e && (e.state === "expired" || now() - e.createdAt > MAX_AGE_MS)) await this.retry(key);
       else if (autoFlush) void flush();
     },
-    discard: async (key: string) => {
-      await db.outbox.delete(key);
+    /** `shown`: the write as the person saw it. It's kept if it's someone else's by now (claimed in another tab). */
+    discard: async (key: string, shown?: Pick<OutboxEntry, "owner">) => {
+      await db.outbox.where("key").equals(key).and((w) => !shown || w.owner === shown.owner).delete();
       emit({ type: "changed" });
     },
     subscribe(listener: (e: OutboxEvent) => void): () => void {
@@ -262,7 +266,8 @@ export function outbox(): Outbox {
     const box = createOutbox({ account: async () => (await signedInAccount()) ?? lastAccount(), by: writer, epoch: sessionEpoch });
     shared = box;
     // The cookie changed before any page could say so (an emailed link in another tab): a new session, asked about afresh.
-    box.subscribe((e) => e.type === "wrong-account" && markSignedIn(true));
+    // Not after a sign-out the marker couldn't follow: a late refusal doesn't sign anyone back in.
+    box.subscribe((e) => e.type === "wrong-account" && isSignedIn() && markSignedIn(true));
     onSessionChange(() => void box.flush());
     window.addEventListener("online", () => void box.flush());
     void box.flush();

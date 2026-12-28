@@ -237,6 +237,18 @@ describe("outbox", () => {
     expect(api.calls.at(-1)?.key).toBe(fresh);
   });
 
+  it("doesn't send a write discarded while the one before it was on its way", async () => {
+    const { box, api, started, release } = makeHeld([200, 200]);
+    await box.enqueue({ method: "POST", path: "/v1/first" });
+    const second = await box.enqueue({ method: "POST", path: "/v1/second" });
+    const done = box.flush();
+    await started;
+    await box.discard(second);
+    release();
+    await done;
+    expect(api.calls.map((c) => c.path)).toEqual(["/v1/first"]);
+  });
+
   it("keeps the old write when its replacement can't be saved", async () => {
     const { box } = make([400]);
     const old = await box.enqueue({ method: "POST", path: "/v1/x" });
