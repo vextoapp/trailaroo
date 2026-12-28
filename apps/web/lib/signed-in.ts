@@ -103,7 +103,7 @@ export function markSignedIn(on: boolean, id?: string): void {
 export function nameAccount(asOf: string, id: string): void {
   if (sessionEpoch() !== asOf) return;
   if (!sessionShared()) {
-    markSignedIn(true);
+    if (isSignedIn()) markSignedIn(true); // signed out since, maybe: then an old answer doesn't sign anyone back in
     return;
   }
   try {

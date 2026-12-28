@@ -78,6 +78,16 @@ describe("naming the account from an answer that took a while", () => {
     s.nameAccount(asked, "account-a");
     expect(s.lastAccount()).toBeUndefined();
   });
+  it("doesn't sign anyone back in after a sign-out the marker couldn't follow", async () => {
+    const s = await load();
+    s.markSignedIn(true, "account-a");
+    const asked = s.sessionEpoch();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, removeItem: (k: string) => kept.delete(k), setItem: () => { throw new Error("QuotaExceededError"); } });
+    s.markSignedIn(false);
+    expect(s.sessionEpoch()).toBe(asked); // the marker didn't change, so it can't tell the answer is old
+    s.nameAccount(asked, "account-a");
+    expect(s.isSignedIn()).toBe(false);
+  });
 });
 
 describe("the session marker when the browser won't keep it", () => {

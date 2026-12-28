@@ -138,6 +138,20 @@ test("asks whose an old waiting write is, and sends it only on a yes", async ({ 
   await expect(ask).toBeHidden();
   await expect(discard).toBeFocused();
   await expect(notSent.getByRole("listitem")).toHaveCount(1);
+
+  // Someone signs in in another tab: the question and the list go at once, before the API says who's here now.
+  await discard.click();
+  await expect(ask).toBeVisible();
+  await page.context().route("**/v1/me", () => {}); // never answers
+  const other = await page.context().newPage();
+  await other.goto("/~offline");
+  await other.evaluate(() => localStorage.setItem("ta-session", `${Date.now()}-other`));
+  await expect(ask).toBeHidden();
+  await expect(notSent).toBeHidden();
+  await other.close();
+  await page.context().unroute("**/v1/me");
+  await page.reload();
+
   await discard.click();
   await ask.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(notSent).toBeHidden();

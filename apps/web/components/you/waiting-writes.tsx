@@ -31,7 +31,9 @@ export function WaitingWrites() {
     const update = () => void refresh().catch((e) => console.error("waiting writes:", e));
     update();
     const changed = () => {
-      setDiscarding(undefined); // someone else may be here now
+      // Someone else may be here now: nothing to send or discard until it's known who.
+      setDiscarding(undefined);
+      setShown(undefined);
       update();
     };
     const offs = [outbox().subscribe(update), onSessionChange(changed)];
