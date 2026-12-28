@@ -113,7 +113,10 @@ One set of words everywhere (trail page, Save sheet, Saved, record screen):
 | No room | Not enough room on this phone |
 | Ready | Works offline |
 | Ready, newer map exists | Works offline. Newer map available: Update |
+| Updating to a newer map | "Works offline" with "Updating, 40%" under it; the old map works until the new one is complete |
 | Pieces missing | Needs downloading again |
+
+Update and Update all are hidden with no signal: the words are then just "Works offline".
 
 Progress is announced to screen readers at the start and the end only, not at each step. No state relies on colour alone.
 
