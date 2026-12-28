@@ -3,7 +3,7 @@
 // hears about it; a reload resumes the open recording with a gap for the time away; and a Web Lock lets only one
 // tab record at a time. Load only from lazy chunks: Dexie stays out of first-load JS.
 import { distanceM, type Position } from "@trailaroo/core/client";
-import { follow } from "@trailaroo/core/following";
+import { beenBack, follow } from "@trailaroo/core/following";
 import { cantTell, type FollowTrail, inBreak, OFF_ROUTE, offRoute } from "@trailaroo/core/navigation";
 import {
   type Activity,
@@ -88,9 +88,9 @@ const gapFrom = (r: Recording) => Math.max(r.lastFixAt ?? 0, r.pauses.at(-1)?.to
 const ARM_AFTER_M = 100;
 /**
  * Where a stored fix leaves the hiker on the trail they follow. `joined`: it carries on from the fix before, with no
- * pause or gap between. `resting`: auto-paused.
+ * pause or gap between. `resting`: auto-paused. `start`: where the recording started.
  */
-export function onTrail(r: Recording, f: Fix, joined: boolean, resting: boolean): Pick<Recording, "armed" | "armFrom" | "following" | "offRoute" | "onPurpose" | "lastOn" | "inBreak"> {
+export function onTrail(r: Recording, f: Fix, joined: boolean, resting: boolean, start: Position): Pick<Recording, "armed" | "armFrom" | "following" | "beenBack" | "offRoute" | "onPurpose" | "lastOn" | "inBreak"> {
   if (!r.trail) return {};
   const { following, offM } = follow(r.following, at(f), f.accuracy, r.trail);
   // Until they've been on the trail they can't have left it: they're walking to it. One good fix on it says they have.
@@ -105,7 +105,7 @@ export function onTrail(r: Recording, f: Fix, joined: boolean, resting: boolean)
   }
   const near = offM <= OFF_ROUTE.triggerM && countsForDistance(f.accuracy);
   const lastOn = near ? at(f) : (r.lastOn ?? following?.p);
-  const on = { armed: true, armFrom: undefined, following, lastOn };
+  const on = { armed: true, armFrom: undefined, following, lastOn, beenBack: beenBack(r.beenBack === true, following, r.trail, at(f), f.accuracy, start) };
   // While someone rests, GPS drifts on and off the trail. Off or not stays as it was until they walk.
   if (resting) return on;
   const was = r.offRoute ?? { off: false, streak: 0 };
@@ -316,7 +316,7 @@ export function createRecorder({
 
     const joined = gaps === r.gaps && gapFrom(r) === r.lastFixAt;
     const point: Point = { seq: r.nextSeq, t: f.t, lon: f.lon, lat: f.lat, ele: f.ele, accuracy: f.accuracy, speed: f.speed };
-    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses, ...onTrail(r, f, joined, nextAuto.paused) };
+    let next: Recording = { ...r, nextSeq: r.nextSeq + 1, lastFixAt: f.t, gaps, autoPauses, ...onTrail(r, f, joined, nextAuto.paused, at(pts[0] ?? f)) };
     try {
       next = await db.transaction("rw", db.points, db.recordings, async () => {
         await db.points.add({ ...point, recordingId: r.id });

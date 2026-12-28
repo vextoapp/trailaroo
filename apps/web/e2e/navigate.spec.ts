@@ -504,6 +504,51 @@ test("a trail whose map is in separate pieces never says how far is left, and th
   await expect(progress(page)).toHaveText(why);
 });
 
+const sunLine = /(back before|after) sunset/i;
+/** Starts recording at the first of `lines` and walks along it to its end. */
+async function walkAll(context: BrowserContext, page: Page, slug: string): Promise<Position[]> {
+  const line = (await trailLines(page, slug)).flat();
+  await startGps(context, page, line[0] as Position);
+  await page.goto(`/record?trail=${slug}`);
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(progress(page)).toBeVisible();
+  await walk(context, page, line, { speedMps: 2 });
+  return line;
+}
+
+test("round a loop that finishes away from its start, the sunset line stays until they're back there", async ({ page, context }) => {
+  // 345 m long, and it finishes 193 m from where it starts.
+  const line = await walkAll(context, page, "blood-rock-3877792");
+  const start = line[0] as Position, finish = line.at(-1) as Position;
+  await expect(progress(page)).toContainText(/You've been all the way round\. Where you started is 19\d m away in a straight line\./);
+  await expect(progress(page)).toContainText(sunLine);
+  await expect(progress(page)).toContainText(/You could be back before sunset\. .+ up to|At least .+ after sunset\./);
+  expect(await serious(page)).toEqual([]);
+  // Off the trail's map, and after a reload, it's still there.
+  const part = (k: number): Position => [finish[0] + (start[0] - finish[0]) * k, finish[1] + (start[1] - finish[1]) * k];
+  await walk(context, page, [finish, part(0.5)], { speedMps: 2 });
+  await page.reload();
+  await expect(progress(page)).toContainText(/Where you started is \d+ m away/);
+  await expect(progress(page)).toContainText(sunLine);
+  await walk(context, page, [part(0.5), start], { speedMps: 2 });
+  const back = "You've been all the way round, and you're back where you started.";
+  await expect(progress(page)).toContainText(back);
+  await expect(progress(page)).not.toContainText(sunLine);
+  // On to the car.
+  await walk(context, page, [start, [start[0] + 100 / lonM(start[1]), start[1]]], { speedMps: 2 });
+  await expect(progress(page)).toContainText(back);
+  await expect(progress(page)).not.toContainText(sunLine);
+});
+
+test("at the far end of a one-way trail it says the way back is only if they walk it, and stops once they're back", async ({ page, context }) => {
+  const line = await walkAll(context, page, "memorial-bird-walk-12046272");
+  await expect(progress(page)).toContainText(/You're at the end of the trail\. It's 3\d\d m back the way you came\./);
+  await expect(progress(page)).toContainText(/Back before sunset, if you walk back\. .+ where you joined the trail|after sunset, if you walk back\./);
+  await walk(context, page, line.toReversed(), { speedMps: 2 });
+  await expect(progress(page)).toContainText("You're back where you started.");
+  await expect(progress(page)).not.toContainText(sunLine);
+});
+
 test("a gap can be filled along the trail, and its distance is marked estimated", async ({ page, context }) => {
   const { line } = await follow(context, page);
   await page.goto("about:blank");
@@ -650,7 +695,28 @@ test("a gap choice still waiting to go shows after a reload, goes with the next 
     if (patches.length === 2 && answer.gaps[0]) answer.gaps[0].addedM = 150;
     return route.fulfill({ response: res, json: answer });
   });
+  // It shows as chosen only once it's saved on the phone, or a reload in between would lose it. The save is held open here.
+  await page.evaluate(() => {
+    const add = IDBObjectStore.prototype.add;
+    let hold = true;
+    window.addEventListener("save-now", () => { hold = false; }, { once: true });
+    // Dexie commits as soon as the add is done, which would end the hold.
+    const commit = IDBTransaction.prototype.commit;
+    IDBTransaction.prototype.commit = function (this: IDBTransaction) { if (!hold) commit.call(this); };
+    IDBObjectStore.prototype.add = function (this: IDBObjectStore, ...args: Parameters<typeof add>) {
+      const wait = () => { if (hold) this.count().onsuccess = wait; };
+      if (this.name === "outbox") {
+        wait();
+        document.documentElement.dataset.saving = "yes";
+      }
+      return add.apply(this, args);
+    };
+  });
   await fill(page, 1, /^Follow the trail, /).click();
+  await expect(page.locator("html")).toHaveAttribute("data-saving", "yes");
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "false");
+  await page.evaluate(() => window.dispatchEvent(new Event("save-now")));
   await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "true");
   await page.reload();
   await expect(fill(page, 1, /^Follow the trail, /)).toHaveAttribute("aria-pressed", "true");

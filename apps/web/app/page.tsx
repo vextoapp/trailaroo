@@ -9,7 +9,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { TrailCard } from "@/components/trail-card";
 import { listTrails } from "@/lib/trails";
 
-export const metadata: Metadata = { title: { absolute: `${APP_NAME}: ${t("home.titleTag")}` } };
+export const metadata: Metadata = { title: { absolute: `${APP_NAME}: ${t("home.titleTag")}` }, alternates: { canonical: "/" } };
 
 const MOODS = [
   { key: "short", photo: HOME_PHOTOS.short, label: "home.moodShort" },

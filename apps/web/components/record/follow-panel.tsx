@@ -27,33 +27,44 @@ function Stat({ value, label }: { value?: string; label: string }) {
   );
 }
 
-/** Whether they're back before the sun goes, at the pace so far. `andBack`: the way back from the end is counted too. */
-function SunLine({ backS, now, at, andBack }: { backS: number; now: number; at: Position; andBack: boolean }) {
+/**
+ * What the sunset line counts: to the `end`; to the end and back (`return`); `straight` back to where they started, the
+ * shortest it can be; or back from the far end of a one-way trail, in case that's what they do (`ifBack`).
+ */
+const SUN = {
+  end: ["record.sun.before.title", "record.sun.before.body", "record.sun.after.title", "record.sun.after.body"],
+  return: ["record.sun.before.title", "record.sun.before.return", "record.sun.after.title", "record.sun.after.return"],
+  straight: ["record.sun.before.straight.title", "record.sun.before.straight", "record.sun.after.straight.title", "record.sun.after.straight"],
+  ifBack: ["record.sun.before.ifBack.title", "record.sun.before.ifBack", "record.sun.after.ifBack.title", "record.sun.after.body"],
+} as const;
+
+/** Whether they're back before the sun goes, at the pace so far. */
+function SunLine({ backS, now, at, counts }: { backS: number; now: number; at: Position; counts: keyof typeof SUN }) {
   const sun = sunset(new Date(now), at)?.getTime();
   if (sun === undefined) return null;
   const spareS = (sun - now) / 1000 - backS;
   const late = spareS < 0;
   const duration = durationText(Math.abs(spareS));
+  const [beforeTitle, before, afterTitle, after] = SUN[counts];
   return (
     <p className={late ? "sun-late" : undefined}>
       <Icon small id="i-sunset" />{" "}
-      <strong>{late ? rt("record.sun.after.title", { duration }) : rt("record.sun.before.title")}</strong>{" "}
-      {late
-        ? rt(andBack ? "record.sun.after.return" : "record.sun.after.body", { time: timeText(sun) })
-        : rt(andBack ? "record.sun.before.return" : "record.sun.before.body", { duration })}
+      <strong>{late ? rt(afterTitle, { duration }) : rt(beforeTitle)}</strong>{" "}
+      {late ? rt(after, { time: timeText(sun) }) : rt(before, { duration })}
     </p>
   );
 }
 
-type Props = { rec: Recording; trail: FollowTrail; movingS: number; distanceM: number; now: number; at?: Position; /** Why a wrong turn might not raise the alert. */ note?: ReturnType<typeof alertNote> };
+type Props = { rec: Recording; trail: FollowTrail; movingS: number; distanceM: number; now: number; at?: Position; /** Where the recording started. */ start?: Position; /** Why a wrong turn might not raise the alert. */ note?: ReturnType<typeof alertNote> };
 
 /**
  * How far along the followed trail (docs/mockups/record.html): done, to go, time to go and sunset, as text. Someone
- * who has turned back sees the way back instead, and until it's clear which way they're going it says so rather than guess.
- * The same when the place on the trail is old, or the trail's map is in separate pieces. Under it, why a wrong turn might not
- * raise the alert, unless something else on the screen says so already.
+ * who has turned back sees the way back instead, someone who finished a loop away from where they started sees how far
+ * off that is, and until it's clear which way they're going it says so rather than guess. The same when the place on the
+ * trail is old, or the trail's map is in separate pieces. Under it, why a wrong turn might not raise the alert, unless
+ * something else on the screen says so already.
  */
-export function FollowPanel({ rec, trail, movingS, distanceM, now, at, note }: Props) {
+export function FollowPanel({ rec, trail, movingS, distanceM, now, at, start, note }: Props) {
   const p = rec.following && progressOf(rec.following, trail);
   const pieces = inSeparatePieces(trail);
   /** Not on the trail yet: how far away it is, and what starts there. */
@@ -71,14 +82,34 @@ export function FollowPanel({ rec, trail, movingS, distanceM, now, at, note }: P
       if (!rec.armed && at) return away(at);
       return <p>{rt(rec.armed && !rec.offRoute?.off && !rec.inBreak ? "record.progress.weak" : "record.progress.notYet")}</p>;
     }
-    if (p.finished) return <p><strong>{rt("record.progress.finished")}</strong></p>;
-    if (!onTrailAt(rec.following, at)) return <p>{rt("record.progress.moved")}</p>;
-    if (p.toGoM === null || p.returnM === null) return <p>{rt("record.progress.unclear")}</p>;
+    if (rec.beenBack) return <p><strong>{rt(p.finished ? "record.progress.finished.back" : "record.progress.back")}</strong></p>;
     // The pace is over everything walked, not the place on the trail: that's the same only when they started at its start.
     // Time in a gap has no recorded distance, so it's left out, or the pace would come out too slow.
     const pacedS = Math.max(0, movingS - unrecordedS(rec));
+    const sunLine = (leftM: number, counts: keyof typeof SUN) => {
+      const backS = timeToGoS(leftM, pacedS, distanceM);
+      return backS !== null && at && <SunLine backS={backS} now={now} at={at} counts={counts} />;
+    };
+    if (p.finished) {
+      const leftM = at && start && metresBetween(at, start);
+      return (
+        <>
+          <p><strong>{rt("record.progress.finished")}</strong>{leftM !== undefined && ` ${rt("record.progress.finished.away", { distance: formatDistance(leftM) })}`}</p>
+          {leftM !== undefined && sunLine(leftM, "straight")}
+        </>
+      );
+    }
+    if (!onTrailAt(rec.following, at)) return <p>{rt("record.progress.moved")}</p>;
+    if (p.toGoM === null || p.returnM === null) return <p>{rt("record.progress.unclear")}</p>;
+    if (p.atEnd) {
+      return (
+        <>
+          <p><strong>{rt("record.progress.end")}</strong> {rt("record.progress.end.back", { distance: formatDistance(p.returnM) })}</p>
+          {sunLine(p.returnM, "ifBack")}
+        </>
+      );
+    }
     const goS = timeToGoS(p.toGoM, pacedS, distanceM);
-    const backS = timeToGoS(p.returnM, pacedS, distanceM);
     const back = p.towards === "start";
     return (
       <>
@@ -91,7 +122,7 @@ export function FollowPanel({ rec, trail, movingS, distanceM, now, at, note }: P
           <div className="track-bar" aria-hidden="true"><i style={{ width: `${(100 * p.doneM) / Math.max(1, p.doneM + p.toGoM)}%` }} /></div>
         )}
         {back && <p>{rt("record.progress.turned")}</p>}
-        {backS !== null && at && <SunLine backS={backS} now={now} at={at} andBack={p.returnM > p.toGoM} />}
+        {sunLine(p.returnM, p.returnM > p.toGoM ? "return" : "end")}
       </>
     );
   };
