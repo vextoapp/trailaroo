@@ -556,7 +556,9 @@ body[data-dl="updating"] [data-dl-in]:not([data-dl-in~="updating"]),
 body[data-dl="missing"] [data-dl-in]:not([data-dl-in~="missing"]),
 body[data-dl="missinggone"] [data-dl-in]:not([data-dl-in~="missinggone"]),
 body[data-dl="failedgone"] [data-dl-in]:not([data-dl-in~="failedgone"]),
-body[data-dl="still"] [data-dl-in]:not([data-dl-in~="still"]) { display: none !important; }
+body[data-dl="still"] [data-dl-in]:not([data-dl-in~="still"]),
+body[data-dl="deleted"] [data-dl-in]:not([data-dl-in~="deleted"]),
+body[data-dl="undeleted"] [data-dl-in]:not([data-dl-in~="undeleted"]) { display: none !important; }
 /* Updating a map needs signal, so its words and buttons go without it. */
 body:is([data-signal="no"], [data-who="offline"]) .needs-signal { display: none !important; }
 .dl { display: grid; gap: var(--space-2); justify-items: start; align-content: center; min-width: 0; }

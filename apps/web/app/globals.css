@@ -99,12 +99,14 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 /* Trail page sections (mirror trail.html's page styles) */
 .trail .gh-body > div { min-width: 0; } /* lets the sights row scroll inside the column instead of widening the page */
 .trail .fact-actions { margin-bottom: var(--space-2); }
-.dl-guide .btn { margin-top: var(--space-4); }
+.sheet .dl-guide > .btn { margin-top: var(--space-4); }
+.sheet-body > .dl { min-height: var(--tap); } /* its place, until its words load */
+.sheet-body > .dl > .btn { white-space: normal; } /* wraps at 320 px */
 /* The download: its place is kept from the start, so nothing moves when the button or its state arrives. */
-.fact-actions .dl { flex: 1 0 100%; min-height: var(--tap); }
-@media (min-width: 640px) { .trail .fact-actions { align-items: flex-start; } .fact-actions .dl { flex: 0 0 16rem; } } /* a tall state stretches no button beside it */
-.fact-actions .dl[data-boxed] { padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface); }
-.fact-actions .dl > .btn:first-child { width: 100%; }
+.fact-actions > .dl { flex: 1 0 100%; min-height: var(--tap); }
+@media (min-width: 640px) { .trail .fact-actions { align-items: flex-start; } .fact-actions > .dl { flex: 0 0 16rem; } } /* a tall state stretches no button beside it */
+.fact-actions > .dl[data-boxed] { padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface); }
+.fact-actions > .dl > .btn:first-child { width: 100%; }
 .dl:has(> [role="status"]:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; } /* focus goes to the hidden status line */
 .kept-note { margin-top: var(--space-4); }
 .trail .start-trail { min-height: var(--tap-trail); font-size: var(--step-1); }

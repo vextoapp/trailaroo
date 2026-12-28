@@ -1,22 +1,22 @@
 "use client";
 import { DEFAULT_LOCALE } from "@trailaroo/core/client";
 import { type OfflineMessageKey, ot } from "@trailaroo/core/offline-i18n";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import type { DownloadState, Entry } from "@/lib/downloads/index-store";
 import { isIosBrowser } from "@/lib/install";
-import { IosGuide } from "./ios-guide";
-import { heldFor, useHeld, useOnline } from "./use-held";
+import { IosGuide, IosGuideNote } from "./ios-guide";
+import { heldFor, useHeld, useOnline, useStart } from "./use-held";
 
 const megabytes = new Intl.NumberFormat(DEFAULT_LOCALE, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
-const sizeOf = (bytes: number) => megabytes.format(Math.max(bytes / 1_000_000, 0.1));
+export const sizeOf = (bytes: number) => megabytes.format(Math.max(bytes / 1_000_000, 0.1));
 
 /** What's read out when a download starts and when it ends. The other states are only shown. */
 const SAID: Partial<Record<DownloadState, OfflineMessageKey>> = {
   waiting: "dl.waiting", downloading: "dl.downloading", updating: "dl.updating", paused: "dl.paused", failed: "dl.failed", "no-room": "dl.noRoom", ready: "dl.ready",
 };
 const TONE = { "i-check": "live", "i-pause": "pending", "i-alert": "removed", "i-clock": undefined, "i-download": undefined } as const;
-type Line = { icon: keyof typeof TONE; words: string; tone?: "pending"; said?: boolean };
+type Line = { icon: keyof typeof TONE; words: string; size?: string; tone?: "pending" | "plain"; said?: boolean };
 
 const STOPPED: Record<NonNullable<Entry["stopped"]>, Line> = {
   paused: { icon: "i-pause", words: ot("dl.paused") },
@@ -24,7 +24,7 @@ const STOPPED: Record<NonNullable<Entry["stopped"]>, Line> = {
   "no-room": { icon: "i-alert", words: ot("dl.noRoom") },
 };
 
-function linesFor(state: DownloadState, { percent = 0, bytes, unlisted }: { percent?: number; bytes?: number; unlisted?: boolean }, online: boolean): Line[] {
+export function linesFor(state: DownloadState, { percent = 0, bytes, unlisted }: { percent?: number; bytes?: number; unlisted?: boolean }, online: boolean): Line[] {
   switch (state) {
     case "waiting": return [{ icon: "i-clock", words: ot("dl.waiting") }];
     case "downloading": return [{ icon: "i-download", words: ot("dl.downloadingPercent", { n: percent }) }];
@@ -45,25 +45,22 @@ function offerFor(state: DownloadState | undefined, unlisted: boolean | undefine
   return state === "newer-map" && online ? "update" : undefined;
 }
 
-export default function DownloadStateBox({ slug }: { slug: string }) {
+/** `starter`: in the Save sheet, which starts the download itself. `children`: what the sheet adds under the state. */
+export default function DownloadStateBox({ slug, starter, children }: { slug: string; starter?: ReturnType<typeof useStart>; children?: ReactNode }) {
+  const own = useStart(slug);
+  const { asked, lost, begun, start } = starter ?? own;
   const entry = useHeld(slug);
   const online = useOnline();
   const [guide, setGuide] = useState(false);
-  /** Tapped, and the list doesn't show it yet: what to show until then, and what the list said. */
-  const [asked, setAsked] = useState<{ as: DownloadState; was: string }>();
-  /** What was tapped couldn't even be written down, so the list knows nothing about it: what the list said then. */
-  const [lost, setLost] = useState<string>();
   const status = useRef<HTMLParagraphElement>(null);
 
-  const now = `${entry?.state} ${entry?.stopped}`;
-  if (asked && asked.was !== now) setAsked(undefined);
-  if (lost !== undefined && lost !== now) setLost(undefined);
-  const state = asked?.as ?? entry?.state ?? (lost !== undefined ? "failed" : undefined);
+  const state = asked ?? entry?.state ?? (lost ? "failed" : undefined);
   /** Why an update or a repair stopped. */
-  const stop = lost !== undefined && state !== "failed" ? "failed" : (state === "newer-map" || state === "broken") && !entry?.unlisted ? entry?.stopped : undefined;
+  const stop = lost && state !== "failed" ? "failed" : (state === "newer-map" || state === "broken") && !entry?.unlisted ? entry?.stopped : undefined;
   // One that only waits for signal says so without any; the rest is about trying again.
-  const stopped = online || stop === "paused" || lost !== undefined ? stop : undefined;
+  const stopped = online || stop === "paused" || lost ? stop : undefined;
   const offer = offerFor(state, entry?.unlisted, online);
+  const needsGuide = offer === "download" && state === undefined && isIosBrowser();
   const lines = state ? linesFor(state, entry ?? {}, online) : [];
 
   const word = stop ?? state;
@@ -74,7 +71,8 @@ export default function DownloadStateBox({ slug }: { slug: string }) {
   const [said, setSaid] = useState("");
   if (saying !== heard) {
     setHeard(saying);
-    setSaid(saying);
+    // Behind the Save sheet, whose own box reads this out.
+    setSaid(!starter && document.querySelector(".sheet[open] .dl") ? "" : saying);
   } else if (said !== "" && said !== saying && !lines.some(({ words }) => words === said)) {
     setSaid(""); // it was given what was on show when the button went, and that's no longer so
   }
@@ -94,9 +92,17 @@ export default function DownloadStateBox({ slug }: { slug: string }) {
     look().catch((error) => console.error("downloads", error));
   }, [slug]);
 
-  // The button that was tapped has gone: focus goes to the words in its place.
+  // A save may have started the download before this was here to read that out.
   useEffect(() => {
-    if (asked) status.current?.focus();
+    if (begun.current) setSaid(saying);
+    begun.current = false;
+  });
+
+  // The button that was tapped has gone: focus goes to the words in its place. A save leaves focus where it is.
+  const tapped = useRef(false);
+  useEffect(() => {
+    if (asked && tapped.current) status.current?.focus();
+    tapped.current = false;
   }, [asked]);
 
   // The button can also go by itself (signal lost, a repair that starts): if it had focus, the same.
@@ -109,42 +115,40 @@ export default function DownloadStateBox({ slug }: { slug: string }) {
     hadFocus.current = false;
   });
 
-  async function start(what: "download" | "update"): Promise<void> {
-    setLost(undefined);
-    setAsked({ as: what === "update" ? "updating" : "waiting", was: now });
-    try {
-      if (what === "update" && entry) await (await import("@/lib/downloads/upkeep")).updateMap(entry.osmId);
-      else await (await import("@/lib/downloads/downloader")).downloads.add(slug);
-    } catch (error) {
-      console.error("downloads", error);
-      setLost(now);
-    }
-    setAsked(undefined);
-  }
+  const download = () => {
+    tapped.current = true;
+    void start("waiting", async () => (await import("@/lib/downloads/downloader")).downloads.add(slug));
+  };
+  const update = (osmId: number) => {
+    tapped.current = true;
+    void start("updating", async () => (await import("@/lib/downloads/upkeep")).updateMap(osmId));
+  };
   const onTap = () => {
-    if (offer === "update") void start("update");
-    else if (isIosBrowser() && !entry && lost === undefined) setGuide(true);
-    else void start("download");
+    if (offer === "update" && entry) update(entry.osmId);
+    else if (needsGuide) setGuide(true);
+    else download();
   };
 
   return (
     <div className="dl" data-boxed={state ? "" : undefined}>
       {lines.map((line) => <StatusLine key={line.icon} {...line} said={said === line.words || (covered && !stopped)} />)}
       {(state === "downloading" || state === "updating") && <div className="bar" aria-hidden="true"><span style={{ width: `${entry?.percent ?? 0}%` }} /></div>}
-      {offer && (
+      {offer && !(starter && needsGuide) && (
         <button ref={(el) => () => { hadFocus.current = document.activeElement === el; }} type="button" className="btn" onClick={onTap}>
           {offer === "download" && <Icon id="i-download" small />}
           {ot(`dl.${offer}`)}
         </button>
       )}
       {stopped && <StatusLine {...STOPPED[stopped]} said={covered} />}
+      {starter && needsGuide && <IosGuideNote onAnyway={download} />}
+      {children}
       <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said}</p>
-      <IosGuide open={guide} onClose={() => setGuide(false)} onAnyway={() => { setGuide(false); void start("download"); }} />
+      {!starter && <IosGuide open={guide} onClose={() => setGuide(false)} onAnyway={() => { setGuide(false); download(); }} />}
     </div>
   );
 }
 
 /** `said`: the status line has the same words, so this one is only for the eye. */
-function StatusLine({ icon, words, tone, said }: Line) {
-  return <p className="status-line" data-state={tone ?? TONE[icon]} aria-hidden={said || undefined}><Icon id={icon} small />{words}</p>;
+export function StatusLine({ icon, words, size, tone, said }: Line) {
+  return <p className="status-line" data-state={tone ?? TONE[icon]} aria-hidden={said || undefined}><Icon id={icon} small />{words}{size && <span className="meta num">{size}</span>}</p>;
 }

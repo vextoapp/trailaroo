@@ -13,3 +13,38 @@ export function isIosBrowser(): boolean {
   const ios = /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1);
   return ios && !standalone && !window.matchMedia("(display-mode: standalone)").matches;
 }
+
+/** Chrome's offer to install the app, which TypeScript doesn't know: other browsers have none. It can be used once. */
+type InstallOffer = Event & { prompt: () => Promise<unknown> };
+type OnOffer = (prompt: () => Promise<void>) => void;
+
+let offer: InstallOffer | undefined;
+const waiting = new Set<OnOffer>();
+/** Only from a tap: the browser refuses it otherwise. */
+const prompt = async (): Promise<void> => {
+  const made = offer;
+  offer = undefined;
+  await made?.prompt();
+};
+
+// The offer is made once, soon after the page loads, so it's listened for from the start (components/downloads/keeper.tsx
+// brings this file in). It's kept until there's something to gain from installing: the browser's own banner is held back.
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    offer = event as InstallOffer;
+    for (const fn of waiting) fn(prompt);
+  });
+  window.addEventListener("appinstalled", () => {
+    offer = undefined;
+  });
+}
+
+/** Calls `fn`, now or later, once the browser offers to install the app. Returns the function that stops listening. */
+export function onInstallable(fn: OnOffer): () => void {
+  if (offer) fn(prompt);
+  waiting.add(fn);
+  return () => {
+    waiting.delete(fn);
+  };
+}

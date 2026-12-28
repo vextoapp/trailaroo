@@ -3,19 +3,34 @@ import { type ApiList, apiListsSchema } from "@trailaroo/core/api";
 import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
+import { heldFor, useStart } from "@/components/downloads/use-held";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
+import { canDownload, mayAutoDownload } from "@/lib/downloads/index-store";
 import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { outbox } from "@/lib/outbox";
 import { setSaved } from "@/lib/saved";
+import { useLazy } from "@/lib/use-lazy";
 
 const ListFormSheet = dynamic(() => import("./list-form-sheet"), { ssr: false });
+const loadDownload = () => import("./downloads/save-download");
 
-/** Saved to Favourites, and the other lists to add the trail to (docs/mockups/list.html). Opening it saves to Favourites. */
+/** Saved to Favourites, and the other lists to add the trail to (docs/mockups/list.html). Opening it saves to Favourites, and saving downloads the trail. */
 export default function SaveSheet({ slug, name, onClose }: { slug: string; name: string; onClose: () => void }) {
   const [lists, setLists] = useState<ApiList[]>();
   const [creating, setCreating] = useState(false);
   const [offline, setOffline] = useState(false);
+
+  const starter = useStart(slug);
+  const { start } = starter;
+  const Download = useLazy(loadDownload, canDownload);
+
+  /** Whatever comes of it, the trail is saved. Not for one that's here, on its way or no longer listed. */
+  const download = useCallback(() => {
+    const held = heldFor(slug);
+    const wanted = !held || (!held.unlisted && (held.state === "failed" || held.state === "no-room"));
+    if (wanted && mayAutoDownload("save")) void start("waiting", async () => (await import("@/lib/downloads/downloader")).downloads.add(slug));
+  }, [slug, start]);
 
   const toggle = useCallback((list: ApiList, on: boolean) => {
     void outbox().enqueue({ method: on ? "PUT" : "DELETE", path: `/v1/lists/${list.id}/items/${slug}` });
@@ -24,7 +39,8 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
       setSaved(slug, next.some((l) => l.contains));
       return next;
     });
-  }, [slug]);
+    if (on) download();
+  }, [slug, download]);
 
   useEffect(() => {
     let alive = true;
@@ -42,13 +58,16 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
         // Offline: Favourites by trail alone, queued until there's signal.
         void outbox().enqueue({ method: "PUT", path: `/v1/me/favourites/${slug}` });
         setSaved(slug, true);
+        download();
         setOffline(true);
       });
     return () => {
       alive = false;
     };
-  }, [slug, toggle]);
+  }, [slug, toggle, download]);
 
+  /** In any list, once that's known. */
+  const saved = lists ? lists.some((l) => l.contains) : offline || undefined;
   const fav = lists?.find((l) => l.system === "favourites");
   // Until the lists load, opening the sheet has just saved it.
   const title = lists && !fav?.contains ? ct("save.titleRemoved") : ct("save.title");
@@ -56,6 +75,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
   return (
     <Sheet open onClose={onClose} title={title} foot={<button type="button" className="btn btn-primary" onClick={onClose}>{ct("save.done")}</button>}>
       {offline && <p className="meta">{ct("save.offline")}</p>}
+      {Download !== "none" && (Download && saved !== undefined ? <Download slug={slug} saved={saved} starter={starter} /> : <div className="dl" />)}
       {lists && (
         <fieldset className="field">
           <legend>{ct("save.alsoAdd", { trail: name })}</legend>

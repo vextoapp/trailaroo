@@ -48,10 +48,12 @@
           <button type="button" data-set="dl=updating" aria-pressed="false">Updating</button>
           <button type="button" data-set="dl=missing" aria-pressed="false">Pieces missing</button>
           <button type="button" data-set="dl=still" aria-pressed="false">Unsaved</button>
+          <button type="button" data-set="dl=deleted" aria-pressed="false">Unsaved, deleted</button>
+          <button type="button" data-set="dl=undeleted" aria-pressed="false">Unsaved, couldn't delete</button>
         </div>
       </div>
       <section class="sheet-demo" aria-labelledby="sv-title">
-        <div class="sheet-head"><h2 id="sv-title"><span data-dl-in="none guide waiting downloading paused failed noroom ready stale updating missing">Saved to Favourites</span><span data-dl-in="still">Removed from Favourites</span></h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-head"><h2 id="sv-title"><span data-dl-in="none guide waiting downloading paused failed noroom ready stale updating missing">Saved to Favourites</span><span data-dl-in="still deleted undeleted">Removed from Favourites</span></h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
         <div class="sheet-body">
           <div class="dl">
             <button type="button" class="btn" data-dl-in="none" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
@@ -70,15 +72,19 @@
             <div class="bar" aria-hidden="true" data-dl-in="downloading updating"><span style="width: 40%"></span></div>
             <p class="status-line" data-state="pending" data-dl-in="missing"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Needs downloading again</p>
             <button type="button" class="btn" data-dl-in="noroom missing" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
-            <p class="status-line" data-dl-in="still"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Still on this phone<span class="meta num">6.4 MB</span></p>
-            <button type="button" class="btn" data-dl-in="still">Delete download</button>
+            <p class="status-line" data-dl-in="still undeleted"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Still on this phone<span class="meta num">6.4 MB</span></p>
+            <button type="button" class="btn" data-dl-in="still undeleted" data-set="dl=deleted">Delete download</button>
+            <p class="status-line" data-state="removed" data-dl-in="undeleted"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Couldn't delete the download. Try again.</p>
+            <p class="status-line" data-dl-in="deleted"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Download deleted</p>
+            <!-- Only where the browser offers to install the app (Chrome, not on an iPhone) and it isn't installed. Nothing depends on it. -->
+            <button type="button" class="btn" data-dl-in="ready stale"><span>Install <span data-app-name translate="no"></span></span></button>
             <div class="notice dl-guide" role="note" data-dl-in="guide">
               <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
               <div><strong>Add to Home Screen first</strong><br>To use this offline, add <span data-app-name translate="no"></span> to your Home Screen, open it there and download this trail.</div>
               <div class="actions"><button type="button" class="btn" data-set="dl=downloading">Download here anyway</button></div>
             </div>
             <!-- Read out when a download starts and when it stops, never at each step. -->
-            <p class="visually-hidden" role="status"><span data-dl-in="downloading">Downloading for offline</span><span data-dl-in="updating">Updating the map. It still works offline</span><span data-dl-in="ready">Works offline</span><span data-dl-in="paused">Paused. Carries on when you have signal</span><span data-dl-in="failed">Download didn't finish</span><span data-dl-in="noroom">Not enough room on this phone</span></p>
+            <p class="visually-hidden" role="status"><span data-dl-in="downloading">Downloading for offline</span><span data-dl-in="updating">Updating the map. It still works offline</span><span data-dl-in="ready">Works offline</span><span data-dl-in="paused">Paused. Carries on when you have signal</span><span data-dl-in="failed">Download didn't finish</span><span data-dl-in="noroom">Not enough room on this phone</span><span data-dl-in="deleted">Download deleted</span><span data-dl-in="undeleted">Couldn't delete the download. Try again.</span></p>
           </div>
           <fieldset class="field"><legend>Also add Gibraltar Peak to</legend>
             <ul class="rows">
@@ -125,7 +131,7 @@
   // Unticking Favourites unsaves the trail but keeps its download; the switch above and the tick stay in step.
   const fav = document.getElementById("sv-fav");
   fav.addEventListener("change", () => document.querySelector(`[role="group"] [data-set="dl=${fav.checked ? "ready" : "still"}"]`).click());
-  document.querySelectorAll('[data-set^="dl="]').forEach((b) => b.addEventListener("click", () => { fav.checked = b.dataset.set !== "dl=still"; }));
+  document.querySelectorAll('[data-set^="dl="]').forEach((b) => b.addEventListener("click", () => { fav.checked = !["dl=still", "dl=deleted", "dl=undeleted"].includes(b.dataset.set); }));
 </script>
 </body>
 </html>

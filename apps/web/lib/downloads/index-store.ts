@@ -44,6 +44,9 @@ function read(text = raw()): { all: Entry[]; progress?: Progress } {
 export const entries = (): Entry[] => read().all;
 export const isRunning = (e: Entry): boolean => e.state === "downloading" || e.state === "updating";
 
+/** Whether a whole copy is on the phone, also while a newer one is being fetched. */
+export const worksOffline = (e: Entry | undefined): boolean => e?.state === "ready" || e?.state === "newer-map" || e?.state === "updating";
+
 /** Kept while a removal is clearing the phone, so one that's cut off is finished later even if the list is empty. */
 export function setLeftovers(some: boolean): void {
   try {

@@ -243,6 +243,7 @@
   "save.save": "Save {name}",
   "save.saved": "Saved: {name}. Change lists",
   "save.label": "Save",
+  "dl.ready": "Works offline",
   "privacy.title": "Privacy",
   "privacy.link": "Privacy",
   "privacy.linkMeta": "What we count and keep, and what stays on this device",

@@ -158,7 +158,7 @@ test("nothing for downloads is loaded or made when there are none", async ({ pag
 const trailUrl = `/trails/${FIXTURE_SLUG}`;
 const TODAY = new RegExp(`Saved ${new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long" }).format(new Date())}`);
 const READY = /^Works offline, \d+(\.\d)? MB$/;
-const box = (page: Page) => page.locator(".fact-actions .dl");
+const box = (page: Page) => page.locator(".fact-actions > .dl");
 /** What the box says, one line each. The status line for screen readers and the hidden percentage aren't on show. */
 const words = (page: Page) => box(page).locator(".status-line");
 const button = (page: Page, name: string) => box(page).getByRole("button", { name, exact: true });
@@ -433,6 +433,8 @@ test("a private window has no Download button", async ({ page, context }) => {
   await page.goto(trailUrl);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Saved to Favourites" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Favourites/ })).toBeChecked();
+  await expect(page.locator("dialog .dl")).toHaveCount(0); // nor does saving say anything about one
   await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
   await expect(box(page)).toHaveCount(0);
@@ -460,7 +462,7 @@ test("a download is announced when it starts and when it ends, and focus stays w
   await page.evaluate(() => {
     const said: string[] = [];
     Object.assign(window, { said });
-    const region = document.querySelector(".fact-actions .dl [role=status]");
+    const region = document.querySelector(".fact-actions > .dl [role=status]");
     if (region) new MutationObserver(() => said.push(region.textContent ?? "")).observe(region, { childList: true, subtree: true, characterData: true });
   });
   await button(page, "Download").focus();
@@ -676,7 +678,7 @@ test("signal coming and going doesn't announce an old failure again", async ({ p
     Storage.prototype.setItem = () => {};
     const said: string[] = [];
     Object.assign(window, { said });
-    const region = document.querySelector(".fact-actions .dl [role=status]");
+    const region = document.querySelector(".fact-actions > .dl [role=status]");
     if (region) new MutationObserver(() => said.push(region.textContent ?? "")).observe(region, { childList: true, subtree: true, characterData: true });
   });
   for (const offline of [true, false, true, false]) {
@@ -741,6 +743,287 @@ for (const { name, entry, percent, lines, offers, offline } of STATES) {
   });
 }
 
+// ---------- Saving ----------
+
+const sheet = (page: Page) => page.getByRole("dialog", { name: /(Saved to|Removed from) Favourites/ });
+const sheetBox = (page: Page) => sheet(page).locator(".dl");
+const sheetWords = (page: Page) => sheetBox(page).locator(".status-line");
+const favourites = (page: Page) => sheet(page).getByRole("checkbox", { name: /Favourites/ });
+const sheetViolations = async (page: Page) => (await new AxeBuilder({ page }).include("dialog[open]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations;
+const savedOnServer = async (page: Page): Promise<string[]> => (await page.request.get("/v1/me/saved")).json();
+
+/** Signs in and opens the trail page, with the app settled and in charge of its own pages. */
+async function openSignedIn(page: Page, tag: string): Promise<void> {
+  await signInByEmail(page, newEmail(tag));
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await openSettled(page);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+}
+const save = (page: Page) => page.getByRole("button", { name: "Save", exact: true }).click();
+
+/** Keeps the map's next requests waiting until the returned function is called. */
+async function holdMap(page: Page, context: BrowserContext): Promise<() => void> {
+  await expect(page.locator(".trail-map .map-modes")).toBeVisible(); // the page's own map has all it wants
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await context.route("https://tiles.trailaroo.com/**", async (route) => { await held; await route.fallback(); });
+  return go;
+}
+
+/** Takes the app's files that contain `marker` off the phone and off the server, once the app is installed. Returns what puts them back. */
+async function loseCode(page: Page, context: BrowserContext, marker: string): Promise<() => Promise<void>> {
+  let lost = true;
+  await failCode(context, marker, () => lost);
+  const move = (from: RegExp, back: boolean) =>
+    page.evaluate(async ({ from, marker, back }) => {
+      const aside = await caches.open("e2e-aside");
+      for (const name of (await caches.keys()).filter((n) => new RegExp(from).test(n))) {
+        const cache = await caches.open(name);
+        for (const req of await cache.keys()) {
+          const res = await cache.match(req);
+          if (!res || !new URL(req.url).pathname.endsWith(".js") || !(await res.clone().text()).includes(marker)) continue;
+          await (back ? await caches.open(res.headers.get("x-from") ?? "") : aside).put(req, new Response(await res.text(), { headers: { "Content-Type": "text/javascript", "x-from": name } }));
+          await cache.delete(req);
+        }
+      }
+    }, { from: from.source, marker, back });
+  await move(/^(?!e2e-aside)/, false);
+  return async () => {
+    lost = false;
+    await move(/^e2e-aside$/, true);
+  };
+}
+
+test("saving a trail downloads it", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "save");
+  const go = await holdMap(page, context);
+  // Everything read out from now on, by whom.
+  await page.evaluate(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    new MutationObserver((all) => {
+      for (const { target } of all) {
+        const el = target instanceof Element ? target : target.parentElement;
+        if (el?.matches(".dl > [role=status]") && el.textContent) said.push(`${el.closest("dialog") ? "sheet" : "page"}: ${el.textContent}`);
+      }
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await save(page);
+  await expect(sheet(page)).toHaveAccessibleName("Saved to Favourites");
+  await expect(sheetWords(page)).toHaveText([/^Downloading, \d+%$/]);
+  await expect(sheetBox(page).getByRole("button")).toHaveCount(0);
+  expect(await sheetViolations(page)).toEqual([]);
+  go();
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  expect(await listed(page)).toMatchObject([{ osmId: OSM_ID, state: "ready" }]);
+  // Read out at the start and the end, never by both boxes.
+  const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+  expect(said.filter((s) => s.startsWith("page"))).toEqual([]);
+  expect(said.at(-1)).toBe("sheet: Works offline");
+  expect(said).toContain("sheet: Downloading");
+  await expect.poll(() => savedOnServer(page)).toContain(FIXTURE_SLUG);
+});
+
+test("a download that ends after the sheet is closed is read out by the page", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "closed");
+  const go = await holdMap(page, context);
+  await save(page);
+  await expect(favourites(page)).toBeChecked();
+  await sheet(page).getByRole("button", { name: "Done" }).click();
+  await expect(words(page)).toHaveText([/^Downloading, \d+%$/]);
+  go();
+  await expect(words(page)).toHaveText([READY], { timeout: 20_000 });
+  await expect(status(page)).toHaveText("Works offline");
+});
+
+test("with the setting off, saving doesn't download", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "off");
+  await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+  await save(page);
+  await expect(favourites(page)).toBeChecked();
+  const download = sheetBox(page).getByRole("button", { name: "Download", exact: true });
+  await expect(download).toBeVisible();
+  await expect(sheetWords(page)).toHaveCount(0);
+  expect(await listed(page)).toEqual([]);
+  // It's still there to tap.
+  await download.click();
+  await expect(sheetBox(page).getByRole("status")).toBeFocused();
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+});
+
+test("saving with no signal queues the download, which finishes when signal is back", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "no-signal");
+  await context.setOffline(true);
+  await save(page);
+  await expect(sheet(page)).toHaveAccessibleName("Saved to Favourites");
+  await expect(sheet(page)).toContainText("Saved on this phone.");
+  await expect(sheetWords(page)).toHaveText(["Paused. Carries on when you have signal"]);
+  await expect(sheetBox(page).getByRole("status")).toHaveText("Paused. Carries on when you have signal");
+  expect(await sheetViolations(page)).toEqual([]);
+  await context.setOffline(false);
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await expect.poll(() => savedOnServer(page)).toContain(FIXTURE_SLUG);
+});
+
+test("saving works when the download's code can't load, and says the download didn't finish", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "no-code");
+  const giveBack = await loseCode(page, context, 'trailaroo-downloads"');
+  await save(page);
+  await expect(sheet(page)).toHaveAccessibleName("Saved to Favourites");
+  await expect(favourites(page)).toBeChecked();
+  await expect(sheetWords(page)).toHaveText(["Download didn't finish."]);
+  await expect(sheetBox(page).getByRole("status")).toHaveText("Download didn't finish");
+  await expect.poll(() => savedOnServer(page)).toContain(FIXTURE_SLUG);
+  await giveBack();
+  await sheetBox(page).getByRole("button", { name: "Try again" }).click();
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await sheet(page).getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("saving works, and starts the download, when only the words for it can't load", async ({ page, context }) => {
+  await serveMap(context);
+  await failCode(context, "data-boxed", () => true);
+  await signInByEmail(page, newEmail("no-words"));
+  await page.goto(trailUrl);
+  await save(page);
+  await expect(favourites(page)).toBeChecked();
+  await expect.poll(() => savedOnServer(page)).toContain(FIXTURE_SLUG);
+  await expect.poll(async () => (await listed(page)).length).toBe(1);
+  await expect(sheetWords(page)).toHaveCount(0);
+});
+
+test("saving with no room says so, and is still saved", async ({ page, context }) => {
+  await serveMap(context);
+  await page.addInitScript(() => { StorageManager.prototype.estimate = async () => ({ quota: 60_000_000, usage: 59_000_000 }); });
+  await openSignedIn(page, "no-room");
+  await save(page);
+  await expect(sheetWords(page)).toHaveText(["Not enough room on this phone"]);
+  await expect(favourites(page)).toBeChecked();
+  await expect(sheetBox(page).getByRole("button", { name: "Download", exact: true })).toBeVisible();
+  expect(await sheetViolations(page)).toEqual([]);
+  await expect.poll(() => savedOnServer(page)).toContain(FIXTURE_SLUG);
+});
+
+test("unsaving keeps the download", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "unsave");
+  await save(page);
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await favourites(page).uncheck();
+  await expect(sheet(page)).toHaveAccessibleName("Removed from Favourites");
+  await expect(sheetWords(page)).toHaveText([/^Still on this phone\s*\d+(\.\d)? MB$/]);
+  await expect(favourites(page)).toBeFocused();
+  expect(await listed(page)).toMatchObject([{ state: "ready" }]);
+  expect(await sheetViolations(page)).toEqual([]);
+  // What's shown can be read, even though "Works offline" was the last thing read out.
+  await expect(sheetBox(page).locator(".status-line[aria-hidden]")).toHaveCount(0);
+
+  await sheetBox(page).getByRole("button", { name: "Delete download" }).click();
+  await expect(sheetWords(page)).toHaveText(["Download deleted"]);
+  await expect(sheetBox(page).getByRole("status")).toBeFocused();
+  await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+  expect(await sheetViolations(page)).toEqual([]);
+  // Saved again: downloaded again.
+  await favourites(page).check();
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+});
+
+test("a download that can't be deleted stays, and says so", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "undeleted");
+  await loseCode(page, context, 'trailaroo-downloads"');
+  await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+  await save(page);
+  await favourites(page).uncheck();
+  await setList(page, { state: "ready", bytes: 6_400_000 });
+  const remove = sheetBox(page).getByRole("button", { name: "Delete download" });
+  await remove.click();
+  await expect(sheetWords(page)).toHaveText([/^Still on this phone\s*6\.4 MB$/, "Couldn't delete the download. Try again."]);
+  await expect(sheetBox(page).getByRole("status")).toHaveText("Couldn't delete the download. Try again.");
+  await expect(remove).toBeVisible();
+});
+
+test("an unfinished download of a trail that's unsaved isn't called \"on this phone\"", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "unfinished");
+  await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+  await save(page);
+  await favourites(page).uncheck();
+  await expect(sheetWords(page)).toHaveCount(0); // nothing here, so nothing to say
+  await expect(sheetBox(page).getByRole("button")).toHaveCount(0);
+  for (const [entry, line] of [[{ state: "paused" }, "Paused. Carries on when you have signal"], [{ state: "broken", bytes: 6_400_000 }, "Needs downloading again"]] as const) {
+    await setList(page, entry);
+    await expect(sheetWords(page)).toHaveText([line]);
+    await expect(sheetBox(page).getByRole("button")).toHaveText(["Delete download"]);
+  }
+});
+
+test("a downloaded trail's card says Works offline", async ({ page, context }) => {
+  await serveMap(context);
+  await signInByEmail(page, newEmail("card"));
+  await page.goto("/explore?q=Hermitage");
+  const card = page.locator(".pcard").filter({ hasText: "Hermitage Foreshore Walk" });
+  const mark = card.getByText("Works offline");
+  await expect(card).toBeVisible();
+  await expect(mark).toHaveCount(0);
+  await card.getByRole("button", { name: "Save Hermitage Foreshore Walk" }).click();
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await sheet(page).getByRole("button", { name: "Done" }).click();
+  await expect(mark).toBeVisible();
+  await expect(page.getByText("Works offline")).toHaveCount(1);
+  await page.reload();
+  await expect(mark).toBeVisible();
+  expect((await new AxeBuilder({ page }).include(".pcard").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
+  // Only a whole copy: not one that lost a piece, nor one that's still coming.
+  for (const [state, shown] of [["broken", 0], ["newer-map", 1], ["downloading", 0], ["updating", 1], ["paused", 0]] as const) {
+    await setList(page, { state });
+    await expect(mark).toHaveCount(shown);
+  }
+});
+
+/** Chrome's offer to install the app, which a test browser never makes. */
+const offerInstall = (page: Page) =>
+  page.evaluate(() => {
+    const counts = window as unknown as { prompts?: number };
+    counts.prompts ??= 0;
+    window.dispatchEvent(Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: async () => { counts.prompts = (counts.prompts ?? 0) + 1; return { outcome: "dismissed" }; } }));
+  });
+
+test("on Android in the browser, an Install button is offered once a trail is downloaded", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "install");
+  await offerInstall(page); // before the sheet, or any of its code, is there
+  const go = await holdMap(page, context);
+  await save(page);
+  const install = sheet(page).getByRole("button", { name: "Install Trailaroo" });
+  await expect(sheetWords(page)).toHaveText([/^Downloading, \d+%$/]);
+  await expect(install).toHaveCount(0);
+  go();
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await expect(install).toBeVisible();
+  expect(await sheetViolations(page)).toEqual([]);
+  await install.click();
+  expect(await page.evaluate(() => (window as unknown as { prompts: number }).prompts)).toBe(1);
+  await expect(install).toHaveCount(0); // an offer can be used once
+  await expect(sheetBox(page).getByRole("status")).toBeFocused();
+  await offerInstall(page);
+  await expect(install).toBeVisible();
+});
+
+test("without the browser's offer there's no Install button", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "no-install");
+  await save(page);
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await expect(sheet(page).getByRole("button", { name: /Install/ })).toHaveCount(0);
+});
+
 test.describe("in a browser on an iPhone", () => {
   test.use({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1" });
 
@@ -776,6 +1059,38 @@ test.describe("in a browser on an iPhone", () => {
     await page.goto(`/trails/${ACT_SLUG}`);
     await button(page, "Download").click();
     await expect(guide).toBeVisible();
+    expect(await listed(page)).toHaveLength(1);
+  });
+
+  test("in Safari on an iPhone, saving shows the guide", async ({ page, context }) => {
+    const map = await serveMap(context);
+    await openSignedIn(page, "iphone");
+    await expect(page.locator(".trail-map .map-modes")).toBeVisible(); // the page's own map has all it wants
+    const asked = map.requests.length;
+    await save(page);
+    const guide = sheet(page).getByRole("note");
+    await expect(guide).toContainText("Add to Home Screen first");
+    await expect(guide).toContainText("To use this offline, add Trailaroo to your Home Screen, open it there and download this trail.");
+    await expect(favourites(page)).toBeChecked();
+    await expect.poll(() => savedOnServer(page)).toContain(FIXTURE_SLUG);
+    expect(await sheetViolations(page)).toEqual([]);
+    expect(await listed(page)).toEqual([]);
+    expect(map.requests.length).toBe(asked);
+
+    await guide.getByRole("button", { name: "Download here anyway" }).click();
+    await expect(guide).toHaveCount(0);
+    await expect(sheetBox(page).getByRole("status")).toBeFocused();
+    await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+
+    // It has a download now, so saving it again needs no guide. The next trail has its own.
+    await favourites(page).uncheck();
+    await favourites(page).check();
+    await expect(sheetWords(page)).toHaveText([READY]);
+    await expect(guide).toHaveCount(0);
+    await page.goto(`/trails/${ACT_SLUG}`);
+    await save(page);
+    await expect(guide).toBeVisible();
+    await expect(favourites(page)).toBeChecked();
     expect(await listed(page)).toHaveLength(1);
   });
 });
