@@ -9,7 +9,7 @@ import * as z from "zod/mini";
 import { trailSchema } from "../recorder/kept-trails";
 import { TILES_URL } from "../tiles";
 import { type Download, type DownloadsDb, headerKey, MAX_ZOOM, type MapFile, openDownloads, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
-import { type Entry, entries, isRunning, publish } from "./index-store";
+import { type Entry, entries, isRunning, publish, setLeftovers } from "./index-store";
 import { hostedMap, MapChanged, type MapSource } from "./map-source";
 import * as pagePack from "./page-pack";
 import { limited, sixAtOnce } from "./requests";
@@ -34,9 +34,9 @@ const MAX_MAP_CHANGES = 3;
 /** How long a first visit's install is waited for. */
 const INSTALL_MS = 30_000;
 
-const webLocks: Deps["locks"] = { request: async (name, fn) => await navigator.locks.request(name, fn) };
+export const webLocks: Deps["locks"] = { request: async (name, fn) => await navigator.locks.request(name, fn) };
 
-const FILES: MapFile[] = ["basemap", "terrain"];
+export const FILES: MapFile[] = ["basemap", "terrain"];
 /** The trail as the API serves it; the pack keeps only what following needs. */
 const servedSchema = z.extend(trailSchema, { photos: z.optional(z.array(z.object({ file: z.string() }))) });
 
@@ -47,10 +47,12 @@ class Removed extends Error {
 /** The run can't go on, and trying again now won't help. */
 class Stopped extends Error {
   override name = "Stopped";
-  constructor(readonly why: Stop) {
+  constructor(readonly why: Stop, readonly notListed = false) {
     super(why);
   }
 }
+/** How a run ended: `not-listed` when the server answered that there's no such trail, undefined when it stopped otherwise. */
+type Ended = "done" | "not-listed" | undefined;
 
 /** Dexie may hand the QuotaExceededError over as the inner error of an AbortError. */
 const isQuota = (e: unknown) => {
@@ -59,7 +61,7 @@ const isQuota = (e: unknown) => {
 };
 
 /** The trail's OSM number, which ends its address. */
-const osmIdOf = (slug: string) => Number(/(?:^|-)(\d+)$/.exec(slug)?.[1]);
+export const osmIdOf = (slug: string) => Number(/(?:^|-)(\d+)$/.exec(slug)?.[1]);
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((done) => {
@@ -120,13 +122,19 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   let current: Run | undefined;
 
   /**
-   * How downloads ended that isn't in their rows yet: `is` goes over the row, as long as that's still as it `was`. On
-   * a full phone the row may not fit until pieces are cleared, or at all, so everything here goes by `is` meanwhile.
+   * How downloads ended, or were found to be, that isn't in their rows yet: `is` goes over the row, as long as that's
+   * still as it `was`. On a full phone the row may not fit until pieces are cleared, or at all, so everything here goes
+   * by `is` meanwhile.
    */
-  const unwritten = new Map<number, { was: Download; is: Pick<Download, "pending" | "stop"> }>();
+  const unwritten = new Map<number, { was: Download; is: Partial<Download> }>();
   const asIs = (row: Download): Download => {
     const note = unwritten.get(row.osmId);
     return note && isSame(row, note.was) ? { ...row, ...note.is } : row;
+  };
+  /** Holds `is` for the row, over what's already held for it. */
+  const hold = (was: Download, is: Partial<Download>) => {
+    const note = unwritten.get(was.osmId);
+    unwritten.set(was.osmId, { was, is: note && isSame(was, note.was) ? { ...note.is, ...is } : is });
   };
   /**
    * Downloads whose first row didn't fit, so nothing of them is on the phone: "no room" is only said, in the list, and
@@ -166,11 +174,11 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     return told;
   }
 
-  const locked = (fn: () => Promise<void>): Promise<void> =>
+  const locked = <T>(fn: () => Promise<T>): Promise<T | undefined> =>
     locks.request(LOCK, async () => {
       holding = true;
       try {
-        await fn();
+        return await fn();
       } catch (error) {
         console.error("downloads", error); // the phone's storage failed: the next run starts from what's there
       } finally {
@@ -186,7 +194,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       if (row?.addedAt !== of.addedAt) throw new Removed();
       await write(row);
     });
-  const change = (of: Of, how: (row: Download) => Partial<Download>) => keep(of, (row) => db.downloads.put({ ...row, ...how(row) }));
+  const change = (of: Of, how: (row: Download) => Partial<Download>) => keep(of, (row) => db.downloads.put({ ...asIs(row), ...how(row) }));
 
   /** Clears every piece that no download uses. Only with the lock. */
   async function sweep(): Promise<void> {
@@ -201,6 +209,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     const slugs = new Set(rows.filter(({ active }) => active).map(({ slug }) => slug));
     const kept = await pages.keptNow();
     await pages.dropFiles({ slugs: kept.slugs.filter((slug) => !slugs.has(slug)), urls: kept.urls.filter((url) => !files.has(url)) });
+    setLeftovers(false);
   }
 
   /** Clears unused pieces, then writes down how downloads ended: in that order, to make room for it. Only with the lock. */
@@ -318,7 +327,8 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     await db.tiles.where("key").anyOf(pack.tiles).each(({ data }) => { pack.bytes += data.byteLength; });
     // An update that found the same map: there's nothing newer to offer.
     const newest = run.map && FILES.every((file) => versions[file] === active?.[file]);
-    await change(run, (row) => ({ pending: { ...pack, html }, newerMap: newest ? undefined : row.newerMap }));
+    // Its page was found, so it's listed. Said here, not later: if it goes before the copy is in place, that counts.
+    await change(run, (row) => ({ pending: { ...pack, html }, newerMap: newest ? undefined : row.newerMap, unlisted: undefined }));
   }
 
   /**
@@ -332,7 +342,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     await pages.putPage(pack.trail.slug, html, pack.at);
     const { slug, name } = pack.trail;
     const newerMap = isMapUpdate(row) ? undefined : row.newerMap;
-    await change(of, () => ({ slug, name, active: pack, newerMap, pending: undefined, stop: undefined, broken: undefined, unlisted: undefined }));
+    await change(of, () => ({ slug, name, active: pack, newerMap, pending: undefined, stop: undefined, broken: undefined }));
   }
 
   /** Fetches until it's done, trying again after a failure while that can help. Throws `Stopped` when it can't. */
@@ -365,7 +375,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
         failures = run.fetched > before ? 1 : failures + 1;
         if (failures >= MAX_FAILURES || error instanceof MapChanged || error instanceof pagePack.NotListed) {
           console.error("downloads", error);
-          throw new Stopped("failed");
+          throw new Stopped("failed", error instanceof pagePack.NotListed);
         }
         await pause(RETRY_MS * failures, signal);
       }
@@ -388,8 +398,8 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     return quota === undefined || usage === undefined || quota - usage >= ROOM_BYTES;
   }
 
-  /** One download, from wherever it got to until it's done or has to stop. Returns whether it's done. Only with the lock. */
-  async function download(row: Download, slug: string, map: boolean): Promise<boolean> {
+  /** One download, from wherever it got to until it's done or has to stop. Only with the lock. */
+  async function download(row: Download, slug: string, map: boolean): Promise<Ended> {
     const quiet = row.active !== undefined && !row.broken && !map;
     // A whole copy only waits to be put in place, which needs no signal and hardly any room.
     const whole = row.pending?.html !== undefined;
@@ -407,18 +417,18 @@ export function createDownloads(deps: Partial<Deps> = {}) {
         await installed(run.stop.signal);
       }
       await untilDone(run);
-      return true;
+      return "done";
     } catch (error) {
-      if (run.stop.signal.aborted || error instanceof Removed) return false;
+      if (run.stop.signal.aborted || error instanceof Removed) return;
       const why = error instanceof Stopped ? error.why : isQuota(error) ? "no-room" : undefined;
       if (!why) throw error;
       const was = await readDownload(db, run.osmId);
-      if (was?.addedAt !== run.addedAt) return false; // deleted
+      if (was?.addedAt !== run.addedAt) return; // deleted
       // A quiet refresh leaves the working copy as it was and says nothing; the next one starts again. Once a copy has
       // its page it's whole, and the page may already be in place: that's finished later, never dropped.
       const drop = (quiet || why === "no-room") && !was.pending?.html;
-      unwritten.set(run.osmId, { was, is: { pending: drop ? undefined : was.pending, stop: quiet ? run.before : why } });
-      return false; // `tidy` writes it down
+      hold(was, { pending: drop ? undefined : was.pending, stop: quiet ? run.before : why }); // `tidy` writes it down
+      return error instanceof Stopped && error.notListed ? "not-listed" : undefined;
     } finally {
       navigator.serviceWorker.removeEventListener("controllerchange", released);
       current = undefined;
@@ -426,18 +436,19 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   }
 
   /** Waits for the lock, then does what `how` says is left to do for the download as it is by then. */
-  const take = (osmId: number, how: (row: Download) => { map: boolean } | undefined, newSlug?: string) =>
+  const take = (osmId: number, how: (row: Download) => { map: boolean } | undefined, newSlug?: string): Promise<Ended> =>
     locked(async () => {
       // A map update that stopped partway is carried on, even by a refresh: starting that would undo it.
       const go = (row: Download, todo?: { map: boolean }) => download(row, newSlug ?? row.slug, todo?.map || (row.active !== undefined && isMapUpdate(row)));
       try {
         let row = await readOne(osmId);
         if (row?.pending?.html) {
-          if (!(await go(row, how(row)))) return;
+          const ended = await go(row, how(row));
+          if (ended !== "done") return ended;
           row = await readOne(osmId);
         }
         const todo = row && how(row);
-        if (row && todo) await go(row, todo);
+        return row && todo ? await go(row, todo) : undefined;
       } finally {
         await tidy();
       }
@@ -445,6 +456,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
 
   const remove = async (clear: () => Promise<unknown>, isIts: (osmId: number) => boolean) => {
     await clear(); // first, so that nothing more is stored for it, in any tab
+    setLeftovers(true);
     if (current && isIts(current.osmId)) current.stop.abort(new Removed());
     for (const notes of [unwritten, unbegun]) for (const osmId of [...notes.keys()].filter(isIts)) notes.delete(osmId);
     await tell();
@@ -479,15 +491,42 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     /** Carries on with every download that isn't finished, and clears what a run that was cut off left behind. */
     async resume(): Promise<void> {
       await locked(tidy);
-      for (const { osmId, active, pending, stop } of (await readAll()).rows) {
-        // With no room, it waits to be asked; a finished copy waiting for its page needs none.
-        if (pending?.html || (stop !== "no-room" && (pending || !active))) await take(osmId, unfinished);
+      for (const { osmId, active, pending, stop, unlisted } of (await readAll()).rows) {
+        // With no room, or no longer listed, it waits to be asked; a finished copy waiting for its page needs neither.
+        if (pending?.html || (!unlisted && stop !== "no-room" && (pending || !active))) await take(osmId, unfinished);
       }
     },
     remove: (osmId: number): Promise<void> => remove(() => db.downloads.delete(osmId), (its) => its === osmId),
     removeAll: (): Promise<void> => remove(() => db.downloads.clear(), () => true),
-    /** Fetches a new copy of `d` (at `d.slug`, if the trail has moved) and swaps it in. `map` false keeps the map's version. */
-    run: (d: Download, o: { map: boolean }): Promise<void> => take(d.osmId, () => o, d.slug),
+    /**
+     * Fetches a new copy of `d` (at `d.slug`, if the trail has moved) and swaps it in. `map` false keeps the map's
+     * version. `when`: only if that's so once it's this one's turn, because another tab may have done it already.
+     */
+    run: (d: Download, { map, when = () => true }: { map: boolean; when?: (row: Download) => boolean }): Promise<Ended> => take(d.osmId, (row) => (when(row) ? { map } : undefined), d.slug),
+
+    // For upkeep.ts:
+    read: async (): Promise<Download[]> => (await readAll()).rows,
+    /** Whether the copy in use has every required piece, its page included. */
+    isWhole: async ({ active }: Download): Promise<boolean> =>
+      active !== undefined && (await hasEveryPiece(db, active, pages)) && (await pages.keptNow()).slugs.includes(active.trail.slug),
+    /** Writes down something found out about `d`'s copy. Returns false if that copy has been deleted or replaced meanwhile. */
+    async mark(d: Download, found: (row: Download) => Partial<Download>): Promise<boolean> {
+      let row: Download | undefined;
+      try {
+        await keep(d, async (now) => {
+          if (now.active?.at !== d.active?.at) throw new Removed();
+          row = now;
+          await db.downloads.put({ ...asIs(now), ...found(now) });
+        });
+        unwritten.delete(d.osmId);
+      } catch (error) {
+        if (error instanceof Removed) return false;
+        if (!row || !isQuota(error)) throw error;
+        hold(row, found(row));
+      }
+      await tell();
+      return true;
+    },
   };
   return api;
 }

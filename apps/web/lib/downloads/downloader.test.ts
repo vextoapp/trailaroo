@@ -988,7 +988,7 @@ describe("a release that takes over during a run", () => {
 
 describe("cut off by the phone closing the app", () => {
   /** What was on the phone when the app closed: nothing after `at` happens, and the lock is let go. */
-  async function cutOff(at: (cut: () => Promise<never>) => void, work: () => Promise<void>) {
+  async function cutOff(at: (cut: () => Promise<never>) => void, work: () => Promise<unknown>) {
     let closed = () => {};
     const cut = new Promise<void>((done) => { closed = done; });
     at(() => {

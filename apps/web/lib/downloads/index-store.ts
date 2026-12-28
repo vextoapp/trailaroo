@@ -14,6 +14,7 @@ type Progress = { osmId: number; percent: number };
 
 const KEY = "ta-downloads";
 const AUTO_KEY = "ta-downloads-auto";
+const LEFT_KEY = "ta-downloads-left";
 const EVENT = "trailaroo:downloads";
 
 const raw = (): string | null => {
@@ -42,6 +43,25 @@ function read(text = raw()): { all: Entry[]; progress?: Progress } {
 
 export const entries = (): Entry[] => read().all;
 export const isRunning = (e: Entry): boolean => e.state === "downloading" || e.state === "updating";
+
+/** Kept while a removal is clearing the phone, so one that's cut off is finished later even if the list is empty. */
+export function setLeftovers(some: boolean): void {
+  try {
+    if (some) localStorage.setItem(LEFT_KEY, "1");
+    else localStorage.removeItem(LEFT_KEY);
+  } catch {
+    /* storage blocked or full: they're cleared the next time anything is downloaded */
+  }
+}
+
+/** Whether there's anything to look after: a download, or what a removal left. */
+export function hasDownloads(): boolean {
+  try {
+    return entries().length > 0 || localStorage.getItem(LEFT_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
 
 /** Replaces the list. Without `progress`, a download that's still running keeps the percentage it had. */
 export function publish(all: Entry[], progress?: Progress): void {

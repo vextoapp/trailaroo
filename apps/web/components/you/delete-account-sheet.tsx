@@ -17,7 +17,11 @@ export default function DeleteAccountSheet({ onClose, onDeleted }: { onClose: ()
     const res = await sendAndWait({ method: "DELETE", path: "/v1/me", body: { confirm: "delete" } });
     setBusy(false);
     if (res === "queued") return setError("delete.queued");
-    if (res.ok) return onDeleted();
+    if (res.ok) {
+      // The account is gone whether or not the phone can be cleared, and clearing it can take a while.
+      import("@/lib/downloads/downloader").then(({ downloads }) => downloads.removeAll()).catch((error) => console.error("downloads", error));
+      return onDeleted();
+    }
     setError("delete.failed");
   };
 
