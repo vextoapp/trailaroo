@@ -66,7 +66,8 @@ const serwist = new Serwist({
     { matcher: ({ request, sameOrigin }) => sameOrigin && request.headers.has("X-Offline-Download"), handler: new NetworkOnly() },
     // Sign-in and the API: always the network, never cached (personal data, sessions). Offline writes go through the outbox (M3 plan 5).
     { matcher: ({ url, sameOrigin }) => sameOrigin && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/v1/")), handler: new NetworkOnly() },
-    // Map tiles are read with range requests, which don't cache cleanly. Offline maps arrive in M5.
+    // Map tiles are read with range requests, which don't cache cleanly. A download's tiles never get here: the page
+    // reads them itself (lib/downloads/stored-tiles.ts).
     { matcher: ({ url }) => url.pathname.endsWith(".pmtiles"), handler: new NetworkOnly() },
     // The trailhead forecast: fresh when online, the last copy offline (the panel shows its age and hides old hints).
     {
