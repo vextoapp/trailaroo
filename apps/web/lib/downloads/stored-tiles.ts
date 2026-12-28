@@ -29,24 +29,24 @@ function versionsOf(downloads: Download[]): Versions {
 }
 
 const NONE: Versions = { basemap: [], terrain: [] };
-/** How long a map waits for the phone's database: one that never answers must not stall it. */
-const WAIT_MS = 2000;
-const after = <T>(ms: number, value: T) => new Promise<T>((done) => setTimeout(done, ms, value));
+/** How long the phone's database is waited for alone. Nobody stops listening for its answer after that. */
+export const WAIT_MS = 2000;
 const readVersions = (db: DownloadsDb): Promise<Versions> => db.downloads.toArray().then(versionsOf, () => NONE);
 
 /** The versions in use, held in memory and re-read when the downloads change (in this tab or another). */
-function watchVersions(db: DownloadsDb, waitMs: number): () => Promise<Versions> {
-  let current = NONE;
+function watchVersions(db: DownloadsDb, waitMs: number) {
+  let current: Versions | undefined; // undefined until the database has answered
   const keep = (versions: Versions) => {
     current = versions;
   };
   // Read once outright: liveQuery says nothing at all when the database can't open.
-  const first = Promise.race([readVersions(db).then(keep), after(waitMs, undefined)]);
+  const answered = readVersions(db).then(keep);
+  const soon = Promise.race([answered, new Promise<void>((done) => setTimeout(done, waitMs))]);
   liveQuery(() => db.downloads.toArray()).subscribe({
     next: (downloads) => keep(versionsOf(downloads)),
     error: (error) => console.error("downloads", error),
   });
-  return () => first.then(() => current);
+  return { answered, soon, now: () => current };
 }
 
 /** The stored answer to a map request, or undefined when the phone has none. */
@@ -71,7 +71,15 @@ async function fromPhone(db: DownloadsDb, versions: Versions, url: string): Prom
 /** `network` (the pmtiles protocol), asked only for what isn't stored on the phone. */
 export function withStored(db: DownloadsDb, network: AddProtocolAction, waitMs = WAIT_MS): AddProtocolAction {
   const versions = watchVersions(db, waitMs);
-  return async (request, abort) => (await fromPhone(db, await versions(), request.url).catch(() => undefined)) ?? network(request, abort);
+  return async (request, abort) => {
+    const phone = () => fromPhone(db, versions.now() ?? NONE, request.url).catch(() => undefined);
+    await versions.soon;
+    if (versions.now()) return (await phone()) ?? network(request, abort);
+    // The database is slow: ask the network too and take whichever has it first. If the network fails (no signal),
+    // the phone may still answer.
+    const fetched = network(request, abort);
+    return Promise.any([fetched, versions.answered.then(phone).then((stored) => stored ?? fetched)]).catch(() => fetched);
+  };
 }
 
 /**
@@ -91,11 +99,11 @@ export function renewedOnFailure(create: () => AddProtocolAction): AddProtocolAc
   };
 }
 
-/** Whether a map centred on `at` has something stored to draw. */
-export async function coversPoint(db: DownloadsDb, at: Position, waitMs = WAIT_MS): Promise<boolean> {
+/** Whether a map centred on `at` has something stored to draw. Answers only when the database does: a slow yes counts. */
+export async function coversPoint(db: DownloadsDb, at: Position): Promise<boolean> {
   const tile = tilesAround([[at]], 0, COVER_ZOOM).at(-1);
   if (!tile) return false;
-  for (const version of (await Promise.race([readVersions(db), after(waitMs, NONE)])).basemap) {
+  for (const version of (await readVersions(db)).basemap) {
     const stored = tileSchema.safeParse(await db.tiles.get(tileKey(version, "basemap", tile)).catch(() => undefined));
     if (stored.success && stored.data.data.byteLength > 0) return true;
   }

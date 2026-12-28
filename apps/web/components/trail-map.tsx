@@ -8,6 +8,7 @@ import maplibregl, { type ExpressionSpecification, type LayerSpecification, type
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useRouter } from "next/navigation";
 import { type MouseEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
+import { WAIT_MS } from "@/lib/downloads/stored-tiles";
 import type { BBox } from "@/lib/location";
 import { CONDITIONS_EVENT, HIGHLIGHT_EVENT, type SharedConditions, sharedConditions } from "@/lib/map-events";
 import { SURFACE_COLOUR } from "@/lib/surface-colours";
@@ -326,12 +327,15 @@ export default function TrailMap(props: Props) {
     // With no connection, build the map only if the phone has tiles there.
     if (!navigator.onLine && (offline || !buildOffline)) {
       let left = false;
+      const slow = setTimeout(() => setOffline(true), WAIT_MS); // say so meanwhile; a late yes takes it back
       void storedAt(middle).then((yes) => {
         if (left) return;
-        if (yes || navigator.onLine) setBuildOffline(true); // signal may be back by now
-        else setOffline(true);
+        clearTimeout(slow);
+        const build = yes || navigator.onLine; // signal may be back by now
+        if (build) setBuildOffline(true);
+        setOffline(!build);
       });
-      return () => { left = true; };
+      return () => { left = true; clearTimeout(slow); };
     }
     const all = props.mode === "all";
     const data: string | FeatureCollection = all

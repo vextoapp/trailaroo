@@ -106,6 +106,9 @@ describe("a database that is slow to open", () => {
     const db = open();
     await download(db, 1, { active: pack("v1", 1) });
     await store(db, "v1-map", bytes(5));
+    const zoom8 = tilesAround([[HERE]], 0, 8).at(-1);
+    if (!zoom8) throw new Error("no tile");
+    await store(db, "v1-map", bytes(1), "basemap", zoom8);
     db.close({ disableAutoOpen: false });
     let answer = () => {};
     const opened = new Promise<void>((done) => { answer = done; });
@@ -114,17 +117,58 @@ describe("a database that is slow to open", () => {
     return { db, answer };
   }
 
-  it("lets tiles go to the network after a short wait, and uses the answer when it comes", async () => {
-    const { db, answer } = await held();
-    const tiles = withStored(db, fakeNetwork(), 20);
-    expect((await ask(tiles, tileUrl("basemap"))).data).toBe("net");
+  /** A network that fails at once: no signal. */
+  const noSignal: AddProtocolAction = async () => { throw new TypeError("Failed to fetch"); };
+  /** The request's answer, once it has had time to start on the network. */
+  async function slowly(tiles: AddProtocolAction, u: string, answer: () => void) {
+    const got = ask(tiles, u);
+    got.catch(() => {}); // the test looks at it below
+    await new Promise((done) => setTimeout(done, 60));
     answer();
-    await vi.waitFor(async () => expect((await ask(tiles, tileUrl("basemap"))).data).toEqual(new Uint8Array([5])));
+    return got;
+  }
+
+  it("with no signal, still gives the stored tile when the database answers late", async () => {
+    const { db, answer } = await held();
+    expect((await slowly(withStored(db, noSignal, 20), tileUrl("basemap"), answer)).data).toEqual(new Uint8Array([5]));
   });
 
-  it("counts as not covering a point", async () => {
+  it("gives the stored tile when the database is slow and the network never answers", async () => {
+    const { db, answer } = await held();
+    expect((await slowly(withStored(db, silent, 20), tileUrl("basemap"), answer)).data).toEqual(new Uint8Array([5]));
+  });
+
+  it("fails as the network did when the late answer is that nothing is stored", async () => {
+    const { db, answer } = await held();
+    await expect(slowly(withStored(db, noSignal, 20), `${url("basemap")}/14/0/0`, answer)).rejects.toThrow("Failed to fetch");
+  });
+
+  it("goes to the network after a short wait when the database never answers", async () => {
     const { db } = await held();
-    await expect(coversPoint(db, HERE, 20)).resolves.toBe(false);
+    expect((await ask(withStored(db, fakeNetwork(), 20), tileUrl("basemap"))).data).toBe("net");
+  });
+
+  it("uses the phone first again once the database has answered", async () => {
+    const { db, answer } = await held();
+    const network = fakeNetwork();
+    const tiles = withStored(db, network, 20);
+    await ask(tiles, tileUrl("basemap"));
+    answer();
+    await vi.waitFor(async () => expect((await ask(tiles, tileUrl("basemap"))).data).toEqual(new Uint8Array([5])));
+    network.mockClear();
+    await ask(tiles, tileUrl("basemap"));
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("says a point is covered however late the answer comes", async () => {
+    const { db, answer } = await held();
+    let covered: boolean | undefined;
+    const asked = coversPoint(db, HERE).then((yes) => { covered = yes; });
+    await new Promise((done) => setTimeout(done, 2100));
+    expect(covered).toBeUndefined();
+    answer();
+    await asked;
+    expect(covered).toBe(true);
   });
 });
 

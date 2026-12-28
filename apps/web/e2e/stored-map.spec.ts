@@ -105,6 +105,20 @@ async function pixelIs(page: Page, map: ReturnType<typeof recordMap>, x: number,
 }
 const ME = "#2F80ED"; // record-map.tsx: the position dot
 
+/** From the next load, the app's read of the downloads waits until `releaseDatabase`: a phone slow to answer. */
+async function holdDatabase(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("holdDatabase")) return;
+    const open = indexedDB.open("trailaroo-offline");
+    open.onsuccess = () => {
+      const store = open.result.transaction("downloads", "readwrite").objectStore("downloads");
+      const hold = () => { if (!(window as unknown as { release?: boolean }).release) store.count().onsuccess = hold; };
+      hold();
+    };
+  });
+}
+const releaseDatabase = (page: Page) => page.evaluate(() => Object.assign(window, { release: true }));
+
 /** The middle of the fixture trail's map, once the page has it. */
 async function trailMiddle(page: Page): Promise<Position> {
   const { lines } = (await (await page.request.get(`/v1/trails/${FIXTURE_SLUG}`)).json()) as { lines: Position[][] };
@@ -185,16 +199,7 @@ test("the record map draws from the phone with no signal, and carries on in plac
 test("signal returning while the phone's database is still answering leaves no offline message", async ({ page }) => {
   await stubOnline(page);
   await page.route(TILES, (route) => route.abort());
-  // Once asked, hold the downloads store so the app's read of it waits.
-  await page.addInitScript(() => {
-    if (!sessionStorage.getItem("holdDatabase")) return;
-    const open = indexedDB.open("trailaroo-offline");
-    open.onsuccess = () => {
-      const store = open.result.transaction("downloads", "readwrite").objectStore("downloads");
-      const hold = () => { if (!(window as unknown as { release?: boolean }).release) store.count().onsuccess = hold; };
-      hold();
-    };
-  });
+  await holdDatabase(page);
   await page.goto(trailUrl);
   await trailMap(page).scrollIntoViewIfNeeded();
   await expect(page.locator(".trail-map canvas")).toBeVisible();
@@ -204,10 +209,45 @@ test("signal returning while the phone's database is still answering leaves no o
   await expect(page.locator(".trail-map .map-status")).toHaveText("Loading map…");
   await page.waitForTimeout(300); // the map's code has loaded and is waiting on the database
   await signalBack(page);
-  await page.evaluate(() => Object.assign(window, { release: true }));
+  await releaseDatabase(page);
   await expect(page.locator(".trail-map canvas")).toBeVisible();
   // These need a map that isn't marked offline.
   await expect(page.locator(".trail-map .map-colour")).toBeVisible();
   await expect(flyButton(page)).toBeVisible();
+  await expect(offlineMessage(page)).toHaveCount(0);
+});
+
+// Longer than the app waits before it also tries the network, which with no signal fails at once.
+const SLOW_MS = 3000;
+
+test("with no signal, a trail map draws from the phone though its database is slow", async ({ page }) => {
+  await stubOnline(page);
+  await page.route(TILES, (route) => route.abort());
+  await holdDatabase(page);
+  await downloadTrail(page);
+  await page.evaluate(() => { sessionStorage.setItem("noSignal", "1"); sessionStorage.setItem("holdDatabase", "1"); });
+  await page.reload();
+  await trailMap(page).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(SLOW_MS);
+  await expect(offlineMessage(page)).toHaveCount(1); // said while the phone is still answering
+  await releaseDatabase(page);
+  await expect.poll(() => pixelIs(page, trailMap(page), 0.1, 0.5, "--map-water")).toBe(true);
+  await expect(offlineMessage(page)).toHaveCount(0);
+});
+
+test("with no signal, the record map draws from the phone though its database is slow", async ({ page, context }) => {
+  await stubOnline(page);
+  await page.route(TILES, (route) => route.abort());
+  await holdDatabase(page);
+  await downloadTrail(page);
+  await seed(page, START);
+  await page.evaluate(() => { sessionStorage.setItem("noSignal", "1"); sessionStorage.setItem("holdDatabase", "1"); });
+  await startGps(context, page, START);
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect.poll(async () => { await page.clock.runFor(1000); return pixelIs(page, recordMap(page), 0.5, 0.5, ME); }, { timeout: 20_000 }).toBe(true);
+  await page.waitForTimeout(SLOW_MS);
+  await releaseDatabase(page);
+  await expect.poll(async () => { await page.clock.runFor(1000); return pixelIs(page, recordMap(page), 0.3, 0.3, "--map-water"); }).toBe(true);
   await expect(offlineMessage(page)).toHaveCount(0);
 });
