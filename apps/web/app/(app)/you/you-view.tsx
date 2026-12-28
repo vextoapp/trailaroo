@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { Contributions } from "@/components/you/contributions";
 import { authClient } from "@/lib/auth-client";
-import { markSignedIn, sessionEpoch } from "@/lib/signed-in";
+import { markSignedIn, nameAccount, sessionEpoch } from "@/lib/signed-in";
 
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
 const EditProfileSheet = dynamic(() => import("@/components/you/edit-profile-sheet"), { ssr: false });
@@ -41,8 +41,7 @@ export function YouView() {
       const res = await fetch("/v1/me", { cache: "no-store" });
       if (res.ok) {
         const me = (await res.json()) as Me;
-        // Someone else may have signed in in another tab while this was on its way: then the name isn't kept.
-        markSignedIn(true, sessionEpoch() === asOf ? me.id : undefined);
+        nameAccount(asOf, me.id);
         setState({ kind: "signed-in", me });
       } else {
         markSignedIn(false);
@@ -55,7 +54,10 @@ export function YouView() {
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (params.has("signed-in")) setNote("you.signedInLink");
+    if (params.has("signed-in")) {
+      markSignedIn(true); // back from Google or an emailed link: a new session, maybe someone else's
+      setNote("you.signedInLink");
+    }
     if (params.has("sign-in-error") || params.has("error")) setNote("you.linkError");
     if (params.size) history.replaceState(null, "", "/you");
     void load();

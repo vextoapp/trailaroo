@@ -1,5 +1,5 @@
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it } from "vitest";
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
+import { describe, expect, it, vi } from "vitest";
 import { backoffMs, createOutbox, dropRecordingWrites, MAX_AGE_MS, MAX_SERVER_ERRORS, type OutboxEvent } from "./outbox";
 
 type Call = { path: string; key: string | null };
@@ -235,5 +235,17 @@ describe("outbox", () => {
     await settle(box);
     expect(fresh).not.toBe(old);
     expect(api.calls.at(-1)?.key).toBe(fresh);
+  });
+
+  it("keeps the old write when its replacement can't be saved", async () => {
+    const { box } = make([400]);
+    const old = await box.enqueue({ method: "POST", path: "/v1/x" });
+    await settle(box);
+    const add = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await expect(box.retry(old)).rejects.toThrow();
+    add.mockRestore();
+    expect((await box.entries()).map((e) => e.key)).toEqual([old]);
   });
 });

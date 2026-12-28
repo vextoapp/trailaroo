@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lighthouse", () => ({ identifyMember: async () => {} }));
 
@@ -26,6 +26,57 @@ describe("naming the account when signing in", () => {
     expect(lastAccount()).toBe("account-b");
     markSignedIn(true);
     expect(lastAccount()).toBeUndefined();
+  });
+});
+
+describe("naming the account from an answer that took a while", () => {
+  let kept: Map<string, string>;
+  const load = async () => ({ ...(await import("./signed-in")), ...(await import("./account")) });
+  beforeEach(() => {
+    vi.resetModules();
+    kept = new Map();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
+    vi.stubGlobal("document", { cookie: "ta_signed_in=1" });
+    vi.stubGlobal("location", { protocol: "http:" });
+    vi.stubGlobal("window", new EventTarget());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the session when it's first named, so what was written in it is still theirs", async () => {
+    const s = await load();
+    s.markSignedIn(true);
+    const epoch = s.sessionEpoch();
+    s.nameAccount(epoch, "account-a");
+    expect(s.sessionEpoch()).toBe(epoch);
+    expect(s.lastAccount()).toBe("account-a");
+  });
+  it("starts a new session when the account isn't the one known for it", async () => {
+    const s = await load();
+    s.markSignedIn(true, "account-a");
+    const epoch = s.sessionEpoch();
+    s.nameAccount(epoch, "account-b");
+    expect(s.sessionEpoch()).not.toBe(epoch);
+    expect(s.lastAccount()).toBe("account-b");
+  });
+  it("ignores it when someone else has signed in since", async () => {
+    const s = await load();
+    s.markSignedIn(true);
+    const asked = s.sessionEpoch();
+    s.markSignedIn(true, "account-b");
+    s.nameAccount(asked, "account-a");
+    expect(s.lastAccount()).toBe("account-b");
+  });
+  it("names no one when the marker couldn't follow a sign-in since", async () => {
+    const s = await load();
+    s.markSignedIn(true);
+    const asked = s.sessionEpoch();
+    let full = true;
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, removeItem: (k: string) => kept.delete(k), setItem: (k: string, v: string) => { if (full) throw new Error("QuotaExceededError"); kept.set(k, v); } });
+    s.markSignedIn(true, "account-b"); // not kept
+    full = false;
+    expect(s.sessionEpoch()).toBe(asked);
+    s.nameAccount(asked, "account-a");
+    expect(s.lastAccount()).toBeUndefined();
   });
 });
 

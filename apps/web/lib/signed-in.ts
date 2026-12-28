@@ -95,6 +95,30 @@ export function markSignedIn(on: boolean, id?: string): void {
   window.dispatchEvent(new Event(SIGNED_IN_EVENT));
 }
 
+/**
+ * The API named `id` for the session cookie, asked while the session was `asOf`. The first name for a session keeps it, so
+ * what was written in it is still theirs; another account than the one known is a new session. An answer that crossed a
+ * sign-in is dropped, and names no one if the marker couldn't follow them all.
+ */
+export function nameAccount(asOf: string, id: string): void {
+  if (sessionEpoch() !== asOf) return;
+  if (!sessionShared()) {
+    markSignedIn(true);
+    return;
+  }
+  try {
+    const seen = JSON.parse(localStorage.getItem(LOGBOOK_ACCOUNT_KEY) ?? "null") as { epoch?: string } | null;
+    if (isSignedIn() && seen?.epoch !== asOf) {
+      localStorage.setItem(LOGBOOK_ACCOUNT_KEY, accountNow(asOf, id));
+      window.dispatchEvent(new Event(SIGNED_IN_EVENT));
+      return;
+    }
+  } catch {
+    // Unreadable or full: a new session, below.
+  }
+  markSignedIn(true, id);
+}
+
 function startSession(id: string | undefined): void {
   thisTab = newEpoch();
   try {

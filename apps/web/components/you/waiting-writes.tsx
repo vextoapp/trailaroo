@@ -30,7 +30,11 @@ export function WaitingWrites() {
     };
     const update = () => void refresh().catch((e) => console.error("waiting writes:", e));
     update();
-    const offs = [outbox().subscribe(update), onSessionChange(update)];
+    const changed = () => {
+      setDiscarding(undefined); // someone else may be here now
+      update();
+    };
+    const offs = [outbox().subscribe(update), onSessionChange(changed)];
     return () => {
       live = false;
       for (const off of offs) off();
@@ -39,6 +43,7 @@ export function WaitingWrites() {
 
   if (!shown || shown.others + shown.unclaimed.length + shown.expired.length === 0) return null;
   const { me, others, unclaimed, expired } = shown;
+  const asked = [...unclaimed, ...expired].find((e) => e.key === discarding?.key); // gone if it was sent or claimed meanwhile
 
   const row = (e: OutboxEntry, note: string, action: "status.sendAsMe" | "status.sendAgain", send: () => Promise<unknown>) => {
     const kind = writeKind(e);
@@ -81,17 +86,17 @@ export function WaitingWrites() {
       )}
       {others > 0 && <p className="meta log-note">{others === 1 ? ct("waiting.othersOne") : ct("waiting.others", { count: others })}</p>}
       <Sheet
-        open={discarding !== undefined}
+        open={asked !== undefined}
         onClose={keep}
         title={ct("waiting.discardTitle")}
         foot={
           <>
             <button type="button" className="btn" onClick={keep}>{ct("waiting.discardKeep")}</button>
-            <button type="button" className="btn btn-danger" onClick={() => discarding && discard(discarding.key)}>{ct("status.discard")}</button>
+            <button type="button" className="btn btn-danger" onClick={() => asked && discard(asked.key)}>{ct("status.discard")}</button>
           </>
         }
       >
-        {discarding && <p>{ct("waiting.discardBody", { what: ct(`waiting.kind.${writeKind(discarding)}`), day: dayText(discarding.createdAt) })}</p>}
+        {asked && <p>{ct("waiting.discardBody", { what: ct(`waiting.kind.${writeKind(asked)}`), day: dayText(asked.createdAt) })}</p>}
       </Sheet>
     </section>
   );

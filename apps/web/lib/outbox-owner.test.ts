@@ -150,11 +150,11 @@ describe("a write is only ever sent under the account it was written in", () => 
   });
 
   describe("already waiting on the phone from before writes had an owner", () => {
-    const old = async (createdAt: number) => {
+    const old = async (createdAt: number, write: { method: string; path: string } = { method: "POST", path: "/v1/trails/x/reviews" }) => {
       const { default: Dexie } = await import("dexie");
       const db = new Dexie("trailaroo");
       db.version(1).stores({ outbox: "key, createdAt" });
-      await db.table("outbox").add({ key: "old", method: "POST", path: "/v1/trails/x/reviews", createdAt, attempts: 0, state: "queued" });
+      await db.table("outbox").add({ key: "old", ...write, createdAt, attempts: 0, state: "queued" });
       db.close();
     };
 
@@ -165,6 +165,12 @@ describe("a write is only ever sent under the account it was written in", () => 
       expect(sent).toEqual([{ path: "/v1/trails/x/reviews", as: "account-a" }]);
     });
 
+    it("never sends a request to delete an account by itself", async () => {
+      kept.set("ta-session", `${Date.now() - 1000}-x`);
+      await old(Date.now(), { method: "DELETE", path: "/v1/me" });
+      await online();
+      expect(sent).toEqual([]);
+    });
     it("holds one written before it, until someone says it's theirs", async () => {
       kept.set("ta-session", `${Date.now()}-x`);
       await old(Date.now() - 1000);
@@ -174,6 +180,16 @@ describe("a write is only ever sent under the account it was written in", () => 
       await outbox().claim("old", "account-a");
       await idle();
       expect(sent).toEqual([{ path: "/v1/trails/x/reviews", as: "account-a" }]);
+    });
+
+    it("can't be claimed once it has an owner, even from a page that hasn't caught up", async () => {
+      kept.set("ta-session", `${Date.now()}-x`);
+      await old(Date.now() - 1000);
+      const { outbox } = await import("./outbox");
+      session = "no signal";
+      await outbox().claim("old", "account-b");
+      await outbox().claim("old", "account-a");
+      expect((await outbox().entries()).map((e) => e.owner)).toEqual(["account-b"]);
     });
   });
 });

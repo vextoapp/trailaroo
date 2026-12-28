@@ -78,7 +78,7 @@ test("a review written with no signal waits for its writer, not for whoever sign
   await context.setOffline(false);
   await signInByEmail(page, sam);
   const notSent = page.getByRole("region", { name: "Not sent yet" });
-  await expect(notSent.getByText("1 thing written on this phone is waiting for the account that wrote it.")).toBeVisible();
+  await expect(notSent.getByText("1 thing written on this phone is waiting for the account that wrote it to sign in here.")).toBeVisible();
   await expect(notSent.getByRole("button")).toHaveCount(0);
   await expect(page.getByText("Reviews, photos and reports you post show here")).toBeVisible(); // nothing went out as Sam
   expect((await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations).toEqual([]);

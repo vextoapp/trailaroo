@@ -1,11 +1,12 @@
 // What the You page says about writes still on the phone that need explaining or a decision (components/you/waiting-writes.tsx).
-import { inSession, isRecordingWrite, MAX_AGE_MS, type OutboxEntry } from "./outbox";
+import { inSession, isAccountDelete, isRecordingWrite, MAX_AGE_MS, type OutboxEntry } from "./outbox";
 
 export type WriteKind = "review" | "photo" | "list" | "report" | "deleteAccount" | "other";
 
 /** What kind of write it is, for its row. */
-export function writeKind({ method, path }: OutboxEntry): WriteKind {
-  if (method === "DELETE" && path === "/v1/me") return "deleteAccount";
+export function writeKind(e: OutboxEntry): WriteKind {
+  const { path } = e;
+  if (isAccountDelete(e)) return "deleteAccount";
   if (path.startsWith("/v1/photos/")) return "photo";
   if (/^\/v1\/(lists|me\/favourites)(\/|$)/.test(path)) return "list";
   if (path.includes("/reviews")) return "review";

@@ -21,6 +21,10 @@ describe("what the You page says about waiting writes", () => {
   it("asks about ones from a session nobody was named for", () => {
     expect(seen([entry("a", { session: "earlier" }), entry("b", { createdAt: NOW - 5000 }), entry("c", { session: "earlier", state: "expired" })], "me")).toEqual({ ...none, unclaimed: ["a", "b", "c"] });
   });
+  it("asks about an old request to delete an account, even one made in this sign-in", () => {
+    const old = { method: "DELETE", path: "/v1/me" } as const;
+    expect(seen([entry("a", old), entry("b", { ...old, session: EPOCH })], "me")).toEqual({ ...none, unclaimed: ["a"] });
+  });
   it("lists your own that waited too long, never another account's", () => {
     expect(seen([entry("a", { owner: "me", state: "expired" }), entry("b", { owner: "other", state: "expired", createdAt: NOW - MAX_AGE_MS - 1 })], "me")).toEqual({ ...none, expired: ["a"] });
   });

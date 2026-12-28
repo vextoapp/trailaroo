@@ -45,9 +45,12 @@ const UNKNOWN_WAIT = 5;
 
 /**
  * Whether a write with no owner was made in this session, so it's by whoever that is. Writes from before each had an
- * owner or a session (Dec 2026) go by time: made since this sign-in, whose marker starts with when it was.
+ * owner or a session (Dec 2026) go by time: made since this sign-in, whose marker starts with when it was. Not for
+ * deleting an account: that's never guessed.
  */
-export const inSession = (e: OutboxEntry, epoch: string): boolean => (e.session !== undefined ? e.session === epoch : e.createdAt >= Number.parseFloat(epoch));
+export const inSession = (e: OutboxEntry, epoch: string): boolean =>
+  e.session !== undefined ? e.session === epoch : !isAccountDelete(e) && e.createdAt >= Number.parseFloat(epoch);
+export const isAccountDelete = (e: OutboxEntry): boolean => e.method === "DELETE" && e.path === "/v1/me";
 
 /**
  * `autoFlush: false` lets tests decide when sending happens. `account` is who is signed in now: only their writes are
@@ -140,8 +143,8 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       if (globalThis.navigator?.onLine) later(UNKNOWN_WAIT); // online, but the API couldn't say who this is: ask again
       return undefined;
     }
-    await db.outbox.update(entry.key, { owner: me });
-    return { ...entry, owner: me };
+    const named = await db.outbox.where("key").equals(entry.key).and((w) => w.owner === undefined).modify({ owner: me });
+    return named ? { ...entry, owner: me } : undefined; // else another tab named or sent it meanwhile
   }
 
   /**
@@ -193,16 +196,26 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     entries: () => db.outbox.orderBy("createdAt").toArray(),
     /** Sends a failed or expired write again as a new write (new key), or drops it. */
     async retry(key: string): Promise<string | undefined> {
-      const old = await db.outbox.get(key);
-      if (!old) return undefined;
-      await db.outbox.delete(key);
-      return this.enqueue({ method: old.method, path: old.path, body: old.body, owner: old.owner });
+      // In one step: if the new write can't be saved, the old one stays.
+      const fresh = await db.transaction("rw", db.outbox, async () => {
+        const old = await db.outbox.get(key);
+        if (!old) return undefined;
+        const { method, path, body, owner } = old;
+        await db.outbox.delete(key);
+        return db.outbox.add({ key: uuidv7(), method, path, body, ...(owner === undefined ? by() : { owner }), createdAt: now(), attempts: 0, state: "queued" });
+      });
+      if (fresh === undefined) return undefined;
+      emit({ type: "changed" });
+      if (autoFlush) void flush();
+      return fresh;
     },
     /** Gives a write nobody was known for to the person who says it's theirs, and sends it. */
     async claim(key: string, owner: string): Promise<void> {
-      await db.outbox.update(key, { owner });
+      // Only while it still has no owner: another tab may have claimed it since this page was drawn.
+      const claimed = await db.outbox.where("key").equals(key).and((w) => w.owner === undefined).modify({ owner });
       const e = await db.outbox.get(key);
-      if (e && (e.state === "expired" || now() - e.createdAt > MAX_AGE_MS)) await this.retry(key);
+      if (!claimed) emit({ type: "changed" });
+      else if (e && (e.state === "expired" || now() - e.createdAt > MAX_AGE_MS)) await this.retry(key);
       else if (autoFlush) void flush();
     },
     discard: async (key: string) => {
