@@ -281,6 +281,13 @@
   };
   document.getElementById("ex-h").textContent = `${T.length} of 37 trails (sample)`;
   document.getElementById("ex-cards").innerHTML = T.map((t, i) => window.cardHtml({ ...t, photos: i === 0 ? ["rg-menzies", "wetlands-view", "majura-bush"] : t.photos, badge: badges[t.name] })).join("");
+  // Trails downloaded to this phone (sample): a small mark under the facts. The heart is the download, so there's no second button.
+  ["RG Menzies Walk", "Mulligans Bird Walk"].forEach((name) => {
+    const heart = document.querySelector(`#ex-cards .heart[aria-label="Save ${name}"]`);
+    heart.setAttribute("aria-pressed", "true");
+    heart.querySelector("use").setAttribute("href", "icons.svg#i-saved-fill");
+    heart.closest(".pcard").querySelector("h3 + .meta").insertAdjacentHTML("afterend", '<p class="offline-badge"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline</p>');
+  });
   fillPhotos();
 
   // Search panel: opens on focus, groups appear once you type, Escape closes.

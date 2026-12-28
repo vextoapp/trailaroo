@@ -540,3 +540,21 @@ details.more summary { cursor: pointer; font-weight: 650; min-height: var(--tap)
 @media (min-width: 1024px) { .mod-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; } }
 .log td, .log th { text-align: left; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--divider); font-size: var(--step--1); vertical-align: top; }
 .log { width: 100%; border-collapse: collapse; }
+
+/* ---------- M5 trail downloads (trail, list, saved, record) ---------- */
+/* Which words show in which download state: elements list their states in data-dl-in. */
+body[data-dl="none"] [data-dl-in]:not([data-dl-in~="none"]),
+body[data-dl="guide"] [data-dl-in]:not([data-dl-in~="guide"]),
+body[data-dl="waiting"] [data-dl-in]:not([data-dl-in~="waiting"]),
+body[data-dl="downloading"] [data-dl-in]:not([data-dl-in~="downloading"]),
+body[data-dl="paused"] [data-dl-in]:not([data-dl-in~="paused"]),
+body[data-dl="failed"] [data-dl-in]:not([data-dl-in~="failed"]),
+body[data-dl="noroom"] [data-dl-in]:not([data-dl-in~="noroom"]),
+body[data-dl="ready"] [data-dl-in]:not([data-dl-in~="ready"]),
+body[data-dl="stale"] [data-dl-in]:not([data-dl-in~="stale"]),
+body[data-dl="missing"] [data-dl-in]:not([data-dl-in~="missing"]),
+body[data-dl="still"] [data-dl-in]:not([data-dl-in~="still"]) { display: none !important; }
+.dl { display: grid; gap: var(--space-2); justify-items: start; align-content: center; min-width: 0; }
+.dl .bar { width: 100%; height: 6px; background: var(--surface-2); }
+.dl .bar > span { background: var(--accent); }
+.dl-guide .btn { padding: var(--space-2) var(--space-4); white-space: normal; } /* wraps at 320 px */

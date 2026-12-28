@@ -38,7 +38,7 @@
   .estimate summary { cursor: pointer; color: var(--accent); font-size: var(--step--1); font-weight: 650; min-height: 32px; display: inline-flex; align-items: center; }
   .estimate ul { margin: var(--space-2) 0 0; padding-left: 1.2em; font-size: var(--step--1); color: var(--text-muted); }
   .safety { display: grid; gap: var(--space-2); }
-  .main-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+  .main-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); }
   .main-actions .btn { white-space: normal; text-align: center; }
   .main-actions .btn-primary { grid-column: 1 / -1; min-height: var(--tap-trail); font-size: var(--step-1); }
   @media (min-width: 640px) { .main-actions { display: flex; flex-wrap: wrap; } }
@@ -131,10 +131,21 @@
   body[data-weather="old"] .wx-time-old { display: inline; }
   body[data-weather="old"] .wx-time-ok, body[data-weather="error"] .wx-time-ok { display: none; }
   body[data-weather="old"] .wx-old-note, body[data-weather="error"] .wx-error-note, body[data-weather="offline"] .wx-offline-note { display: grid; }
+  /* Downloads: the state sits where the Download button was, so Start and More never move. */
+  body:not([data-dl="none"], [data-dl="guide"]) .main-actions .dl { min-height: var(--tap); padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface); }
+  .main-actions .dl > .btn:first-child { width: 100%; }
+  /* How the page opened: from the network, or from the download. */
+  body:not([data-page="offline"]) .page-offline, body:not([data-page="gone"]) .page-gone, body:not([data-page="live"]) .newhere { display: none; }
+  /* The map with no signal: inside the download, zoomed out past it, or nothing stored here. */
+  .map-far, .map-status { display: none; }
+  body[data-mapnet="edge"] .trail-map > svg:not(.map-far), body[data-mapnet="none"] .trail-map > svg, body[data-mapnet="none"] :is(.map-modes, .map-colour, .map-controls) { display: none; }
+  body[data-mapnet="edge"] .map-far { display: block; }
+  .map-status { position: absolute; inset: 0; place-items: center; padding: var(--space-4); text-align: center; color: var(--text-muted); }
+  body[data-mapnet="none"] .map-status { display: grid; }
   body[data-weather="old"] .wx-computed, body[data-weather="error"] .wx-computed, body[data-weather="error"] .wx-card { display: none; }
 </style>
 </head>
-<body data-screen="trail" data-alerts="act" data-mapmode="none" data-weather="ok" data-routecolour="plain">
+<body data-screen="trail" data-alerts="act" data-mapmode="none" data-weather="ok" data-routecolour="plain" data-dl="ready" data-page="live" data-mapnet="stored">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
@@ -160,6 +171,22 @@
       <span class="photo-count" aria-live="polite">1 of 3</span>
     </div>
 
+    <div class="mock-switch">
+      <p class="meta" id="page-switch-h">Mock-up only. How the page opened. Offline also switches the alerts and weather to offline.</p>
+      <div class="segmented" role="group" aria-labelledby="page-switch-h">
+        <button type="button" data-set="page=live" aria-pressed="true">With signal</button>
+        <button type="button" data-set="page=offline" aria-pressed="false">No signal, downloaded</button>
+        <button type="button" data-set="page=gone" aria-pressed="false">No longer listed</button>
+      </div>
+    </div>
+    <div class="notice page-offline" data-severity="unknown" role="note">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#i-cloud-off"/></svg>
+      <div>You're offline. Saved 29 December</div>
+    </div>
+    <div class="notice page-gone" data-severity="unknown" role="note">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
+      <div>No longer listed on <span data-app-name translate="no"></span>. Saved 29 December</div>
+    </div>
     <div class="newhere" role="note"><span>New here? <span data-app-name translate="no"></span> is a free, open trail app for Canberra.</span><a href="home.html">See what it does</a></div>
     <div class="title-block gh-head">
       <h1>Gibraltar Peak</h1>
@@ -207,6 +234,15 @@
           <button type="button" data-set="mapmode=paused" aria-pressed="false">Flyover paused</button>
           <button type="button" data-set="mapmode=still" aria-pressed="false">Still 3D</button>
           <button type="button" data-set="mapmode=photo" aria-pressed="false">Photo tour</button>
+        </div>
+      </div>
+
+      <div class="mock-switch">
+        <p class="meta" id="net-switch-h">Mock-up only. The map with no signal.</p>
+        <div class="segmented" role="group" aria-labelledby="net-switch-h">
+          <button type="button" data-set="mapnet=stored" aria-pressed="true">Downloaded</button>
+          <button type="button" data-set="mapnet=edge" aria-pressed="false">Zoomed out past it</button>
+          <button type="button" data-set="mapnet=none" aria-pressed="false">Not downloaded</button>
         </div>
       </div>
 
@@ -423,11 +459,47 @@
       <p class="meta">Park alerts from <a href="https://www.nationalparks.nsw.gov.au/">NSW National Parks and Wildlife Service</a>, © State of NSW and DCCEEW (CC BY 4.0)</p>
     </div>
 
+    <div class="mock-switch">
+      <p class="meta" id="dl-switch-h">Mock-up only. The download on this phone.</p>
+      <div class="segmented" role="group" aria-labelledby="dl-switch-h">
+        <button type="button" data-set="dl=none" aria-pressed="false">Not downloaded</button>
+        <button type="button" data-set="dl=guide" aria-pressed="false">iPhone guide</button>
+        <button type="button" data-set="dl=waiting" aria-pressed="false">Waiting</button>
+        <button type="button" data-set="dl=downloading" aria-pressed="false">Downloading</button>
+        <button type="button" data-set="dl=paused" aria-pressed="false">No signal</button>
+        <button type="button" data-set="dl=failed" aria-pressed="false">Failed</button>
+        <button type="button" data-set="dl=noroom" aria-pressed="false">No room</button>
+        <button type="button" data-set="dl=ready" aria-pressed="true">Ready</button>
+        <button type="button" data-set="dl=stale" aria-pressed="false">Newer map</button>
+        <button type="button" data-set="dl=missing" aria-pressed="false">Pieces missing</button>
+      </div>
+    </div>
     <div class="main-actions">
       <a class="btn btn-primary" href="record.html?trail=gibraltar-peak"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-play"/></svg>Start this trail</a>
-      <button type="button" class="btn"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download, 6.4 MB</button>
+      <div class="dl">
+        <button type="button" class="btn" data-dl-in="none guide" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
+        <p class="status-line" data-dl-in="waiting"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Waiting to download</p>
+        <p class="status-line" data-dl-in="downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Downloading, 40%</p>
+        <div class="bar" aria-hidden="true" data-dl-in="downloading"><span style="width: 40%"></span></div>
+        <p class="status-line" data-state="pending" data-dl-in="paused"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Carries on when you have signal</p>
+        <p class="status-line" data-state="removed" data-dl-in="failed"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Download didn't finish.</p>
+        <button type="button" class="btn" data-dl-in="failed" data-set="dl=downloading">Try again</button>
+        <p class="status-line" data-state="removed" data-dl-in="noroom"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Not enough room on this phone</p>
+        <p class="status-line" data-state="live" data-dl-in="ready"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline, 6.4 MB</p>
+        <p class="status-line" data-state="live" data-dl-in="stale"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline. Newer map available:</p>
+        <button type="button" class="btn" data-dl-in="stale">Update</button>
+        <p class="status-line" data-state="pending" data-dl-in="missing"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Needs downloading again</p>
+        <button type="button" class="btn" data-dl-in="noroom missing" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
+      </div>
       <button type="button" class="btn" data-open-sheet="more-sheet">More</button>
     </div>
+    <div class="notice dl-guide" role="note" data-dl-in="guide">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
+      <div>To use this offline, add <span data-app-name translate="no"></span> to your Home Screen, open it there and download this trail.</div>
+      <div class="actions"><button type="button" class="btn" data-set="dl=downloading">Download in Safari anyway</button></div>
+    </div>
+    <!-- Read out when a download starts and when it stops, never at each step. -->
+    <p class="visually-hidden" role="status"><span data-dl-in="downloading">Downloading for offline</span><span data-dl-in="ready">Works offline</span><span data-dl-in="paused">Paused. Carries on when you have signal</span><span data-dl-in="failed">Download didn't finish</span><span data-dl-in="noroom">Not enough room on this phone</span></p>
   </div>
 
   <aside class="t-side" aria-label="Map and elevation">
@@ -449,6 +521,14 @@
         <g class="poi-icon"><circle class="poi" cx="470" cy="300" r="16"/><use href="icons.svg#i-camera" x="460" y="290" width="20" height="20"/></g>
         <circle id="scrub-dot" class="scrub-dot" cx="110" cy="520" r="10" hidden/>
       </svg>
+      <!-- Zoomed out with no signal: full detail in the downloaded area, the coarser stored levels around it. -->
+      <svg class="map-far" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <clipPath id="dl-area"><rect x="180" y="230" width="380" height="270"/></clipPath>
+        <use href="icons.svg#terrain-water" class="creek"/>
+        <g clip-path="url(#dl-area)"><use href="icons.svg#terrain" class="terrain" style="stroke-width: 5" transform="translate(170 210) scale(0.5)"/></g>
+        <g transform="translate(270 270) scale(0.3)"><path class="route-casing" style="stroke-width: 34" d="M110 520 C190 500 230 470 300 450 S380 380 430 340 S520 300 560 250 S600 210 610 200"/><path class="route" style="stroke-width: 20" d="M110 520 C190 500 230 470 300 450 S380 380 430 340 S520 300 560 250 S600 210 610 200"/><circle class="pin-start" style="stroke-width: 10" cx="110" cy="520" r="34"/></g>
+      </svg>
+      <p class="map-status">The map needs a connection.</p>
       <div class="map-controls">
         <button type="button" class="btn btn-icon" aria-label="Map layers"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-layers"/></svg></button>
       </div>
@@ -806,6 +886,14 @@
   document.getElementById("tour-prev").addEventListener("click", () => { if (tourAt > 0) { tourAt--; showTour(); } });
   document.getElementById("tour-next").addEventListener("click", () => { if (tourAt < tour.length - 1) { tourAt++; showTour(); } });
   showTour();
+  // A map that isn't downloaded can't also say "Works offline".
+  document.querySelectorAll('[data-set^="mapnet="]').forEach((b) => b.addEventListener("click", () => document.querySelector(`[role="group"] [data-set="dl=${b.dataset.set === "mapnet=none" ? "none" : "ready"}"]`).click()));
+  // With no signal, alerts and weather are offline too: show all three together.
+  document.querySelectorAll('[data-set^="page="]').forEach((b) => b.addEventListener("click", () => {
+    const off = b.dataset.set === "page=offline";
+    document.querySelector(`[data-set="alerts=${off ? "offline" : "act"}"]`).click();
+    document.querySelector(`[data-set="weather=${off ? "offline" : "ok"}"]`).click();
+  }));
   // Play and Pause swap in the mock-up; the real app does it from the camera loop.
   document.querySelector(".fly-pause").addEventListener("click", () => { document.body.dataset.mapmode = "paused"; document.querySelectorAll('[data-set^="mapmode="]').forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === "mapmode=paused"))); });
   document.querySelector(".fly-play").addEventListener("click", () => { document.body.dataset.mapmode = "playing"; document.querySelectorAll('[data-set^="mapmode="]').forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.set === "mapmode=playing"))); });

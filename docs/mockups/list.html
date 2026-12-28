@@ -9,9 +9,12 @@
 <script src="mockups.js"></script>
 <style>
   .list-hero { display: grid; gap: var(--space-2); max-width: 64ch; }
+  .mock-switch { display: grid; gap: var(--space-2); padding: var(--space-3); margin-bottom: var(--space-3); border: 1.5px dashed var(--border); border-radius: var(--radius-m); }
+  .mock-switch .segmented { flex-wrap: wrap; border-radius: var(--radius-m); }
+  .demos > div { min-width: 0; }
 </style>
 </head>
-<body data-screen="saved">
+<body data-screen="saved" data-dl="ready">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
@@ -30,12 +33,52 @@
   <div class="demos section">
     <div>
       <p class="demo-label">Save, from a card or the trail page</p>
+      <div class="mock-switch">
+        <p class="meta" id="dl-switch-h">Mock-up only. The download on this phone.</p>
+        <div class="segmented" role="group" aria-labelledby="dl-switch-h">
+          <button type="button" data-set="dl=none" aria-pressed="false">Not downloaded</button>
+          <button type="button" data-set="dl=guide" aria-pressed="false">iPhone guide</button>
+          <button type="button" data-set="dl=waiting" aria-pressed="false">Waiting</button>
+          <button type="button" data-set="dl=downloading" aria-pressed="false">Downloading</button>
+          <button type="button" data-set="dl=paused" aria-pressed="false">No signal</button>
+          <button type="button" data-set="dl=failed" aria-pressed="false">Failed</button>
+          <button type="button" data-set="dl=noroom" aria-pressed="false">No room</button>
+          <button type="button" data-set="dl=ready" aria-pressed="true">Ready</button>
+          <button type="button" data-set="dl=stale" aria-pressed="false">Newer map</button>
+          <button type="button" data-set="dl=missing" aria-pressed="false">Pieces missing</button>
+          <button type="button" data-set="dl=still" aria-pressed="false">Unsaved</button>
+        </div>
+      </div>
       <section class="sheet-demo" aria-labelledby="sv-title">
-        <div class="sheet-head"><h2 id="sv-title">Saved to Favourites</h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
+        <div class="sheet-head"><h2 id="sv-title"><span data-dl-in="none guide waiting downloading paused failed noroom ready stale missing">Saved to Favourites</span><span data-dl-in="still">Removed from Favourites</span></h2><button type="button" class="btn btn-icon btn-quiet" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></div>
         <div class="sheet-body">
+          <div class="dl">
+            <button type="button" class="btn" data-dl-in="none" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
+            <p class="status-line" data-dl-in="waiting"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Waiting to download</p>
+            <p class="status-line" data-dl-in="downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Downloading for offline<span class="meta num">40%</span></p>
+            <div class="bar" aria-hidden="true" data-dl-in="downloading"><span style="width: 40%"></span></div>
+            <p class="status-line" data-state="pending" data-dl-in="paused"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Carries on when you have signal</p>
+            <p class="status-line" data-state="removed" data-dl-in="failed"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Download didn't finish.</p>
+            <button type="button" class="btn" data-dl-in="failed" data-set="dl=downloading">Try again</button>
+            <p class="status-line" data-state="removed" data-dl-in="noroom"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Not enough room on this phone</p>
+            <p class="status-line" data-state="live" data-dl-in="ready"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline, 6.4 MB</p>
+            <p class="status-line" data-state="live" data-dl-in="stale"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline. Newer map available:</p>
+            <button type="button" class="btn" data-dl-in="stale">Update</button>
+            <p class="status-line" data-state="pending" data-dl-in="missing"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Needs downloading again</p>
+            <button type="button" class="btn" data-dl-in="noroom missing" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
+            <p class="status-line" data-dl-in="still"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Still on this phone<span class="meta num">6.4 MB</span></p>
+            <button type="button" class="btn" data-dl-in="still">Delete download</button>
+            <div class="notice dl-guide" role="note" data-dl-in="guide">
+              <svg class="icon" aria-hidden="true"><use href="icons.svg#i-info"/></svg>
+              <div>To use this offline, add <span data-app-name translate="no"></span> to your Home Screen, open it there and download this trail.</div>
+              <div class="actions"><button type="button" class="btn" data-set="dl=downloading">Download in Safari anyway</button></div>
+            </div>
+            <!-- Read out when a download starts and when it stops, never at each step. -->
+            <p class="visually-hidden" role="status"><span data-dl-in="downloading">Downloading for offline</span><span data-dl-in="ready">Works offline</span><span data-dl-in="paused">Paused. Carries on when you have signal</span><span data-dl-in="failed">Download didn't finish</span><span data-dl-in="noroom">Not enough room on this phone</span></p>
+          </div>
           <fieldset class="field"><legend>Also add Gibraltar Peak to</legend>
             <ul class="rows">
-              <li><label class="row check-row"><input type="checkbox" checked><span class="grow"><strong>Favourites</strong><span class="meta">12 trails · Private</span></span></label></li>
+              <li><label class="row check-row"><input type="checkbox" id="sv-fav" checked><span class="grow"><strong>Favourites</strong><span class="meta">12 trails · Private</span></span></label></li>
               <li><label class="row check-row"><input type="checkbox"><span class="grow"><strong>Summits before 40</strong><span class="meta">9 trails · Private</span></span></label></li>
               <li><label class="row check-row"><input type="checkbox"><span class="grow"><strong>Winter in the Brindabellas</strong><span class="meta">11 trails · Anyone with the link</span></span></label></li>
             </ul>
@@ -75,6 +118,10 @@
     const t = window.Dir.byName(n);
     return `<article class="pcard"><div class="cover drawn">${window.Dir.route(t)}</div><div><h3><a class="title-link" href="trail.html">${t.name}</a></h3><p class="meta num">${window.Dir.km(t)} · ${t.up} m climb</p></div></article>`;
   }).join("");
+  // Unticking Favourites unsaves the trail but keeps its download; the switch above and the tick stay in step.
+  const fav = document.getElementById("sv-fav");
+  fav.addEventListener("change", () => document.querySelector(`[role="group"] [data-set="dl=${fav.checked ? "ready" : "still"}"]`).click());
+  document.querySelectorAll('[data-set^="dl="]').forEach((b) => b.addEventListener("click", () => { fav.checked = b.dataset.set !== "dl=still"; }));
 </script>
 </body>
 </html>
