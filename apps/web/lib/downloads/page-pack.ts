@@ -49,9 +49,9 @@ export async function keepAppFiles(html: string, signal?: AbortSignal): Promise<
   const builds = [...installed.keys()].flatMap((path) => BUILD.exec(path)?.[1] ?? []);
   const [build] = builds;
   if (!build || builds.length > 1 || !html.includes(build)) throw new ReleaseMismatch("the page is from another release");
-  const named = new Set(html.match(APP_FILE));
-  const fonts = [...named].filter((path) => path.startsWith("/_next/static/media/") && !installed.has(path));
-  if ([...named].some((path) => !installed.has(path) && !fonts.includes(path))) throw new ReleaseMismatch("the page names files that aren't installed");
+  // The precache holds scripts and styles only, so fonts are all that may be missing from it.
+  const fonts = [...new Set(html.match(APP_FILE))].filter((path) => !installed.has(path));
+  if (!fonts.every((path) => path.startsWith("/_next/static/media/"))) throw new ReleaseMismatch("the page names files that aren't installed");
 
   const kept = await caches.open(APP_FILES);
   const files = [...installed].filter(([path]) => path.startsWith("/_next/static/"));
@@ -62,7 +62,6 @@ export async function keepAppFiles(html: string, signal?: AbortSignal): Promise<
       return read(path, file);
     }),
   );
-  // The precache holds scripts and styles only.
   const fetched = await sixAtOnce(fonts, (path) =>
     limited(signal, async (stop) => {
       const font = (await kept.match(path, { ignoreVary: true })) ?? (await fetch(path, { headers: DIRECT, signal: stop }));

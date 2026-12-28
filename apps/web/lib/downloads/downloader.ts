@@ -9,7 +9,7 @@ import * as z from "zod/mini";
 import { trailSchema } from "../recorder/kept-trails";
 import { TILES_URL } from "../tiles";
 import { type Download, type DownloadsDb, headerKey, MAX_ZOOM, type MapFile, openDownloads, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
-import { type Entry, entries, isRunning, publish, setLeftovers } from "./index-store";
+import { type DownloadState, type Entry, entries, isRunning, publish, setLeftovers } from "./index-store";
 import { hostedMap, MapChanged, type MapSource } from "./map-source";
 import * as pagePack from "./page-pack";
 import { limited, sixAtOnce } from "./requests";
@@ -81,11 +81,16 @@ function unfinished(row: Download): { map: boolean } | undefined {
   return row.broken ? { map: false } : undefined;
 }
 
+function stateOf({ active, broken, stop, newerMap }: Download, runs: boolean): DownloadState {
+  if (!active) return runs ? "downloading" : (stop ?? "waiting");
+  if (broken) return runs ? "downloading" : "broken";
+  if (runs) return "updating";
+  return newerMap ? "newer-map" : "ready";
+}
+
 function entryOf(row: Download, runs: boolean): Entry {
-  const { osmId, slug, active, broken, stop, newerMap, unlisted } = row;
-  const kept = !active ? (stop ?? "waiting") : broken ? "broken" : newerMap ? "newer-map" : "ready";
-  const running = active && !broken ? "updating" : "downloading";
-  return { osmId, slug, state: runs ? running : kept, stopped: active && !runs ? stop : undefined, unlisted, bytes: active?.bytes };
+  const { osmId, slug, active, stop, unlisted } = row;
+  return { osmId, slug, state: stateOf(row, runs), stopped: active && !runs ? stop : undefined, unlisted, bytes: active?.bytes };
 }
 
 const storedKeys = async (db: DownloadsDb, keys: string[]) => new Set(await db.tiles.where("key").anyOf(keys).primaryKeys());
