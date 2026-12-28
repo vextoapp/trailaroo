@@ -100,8 +100,7 @@ export default function RecordMap(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const [ready, setReady] = useState(false);
-  const [offline, setOffline] = useState(false);
-  const [drawn, setDrawn] = useState(false); // every tile in view has arrived or failed
+  const [offline, setOffline] = useState(false); // no signal, and no map to show here
   const pushedAt = useRef(0);
   const { points, pauses, gaps, trail, here, followMe, back, point, heading, frame, onPick } = props;
   const download = useHeld(trail?.slug ?? "");
@@ -136,8 +135,24 @@ export default function RecordMap(props: Props) {
     resize.observe(node);
     // Ready as soon as the sources exist: where you are and the track never wait for tiles, which may not arrive.
     map.on("style.load", () => setReady(true));
-    map.on("load", () => setDrawn(true));
-    const stopRetrying = retryWhenBack(map, () => setOffline(false));
+    // Whether any of the basemap is on show, in part or from a wider zoom. Failed tiles have nothing in them.
+    const drawn = () => ["earth", "water"].some((sourceLayer) => map.querySourceFeatures("basemap", { sourceLayer }).length > 0);
+    let asking = false;
+    // After each frame, not on "load" or "idle": those also come when every tile has failed, and never when one has no terrain.
+    map.on("render", () => {
+      if (navigator.onLine || drawn()) return setOffline(false);
+      if (asking) return;
+      asking = true;
+      const c = map.getCenter();
+      void storedAt([c.lng, c.lat]).then((yes) => {
+        asking = false;
+        if (mapRef.current === map) setOffline(!yes && !navigator.onLine && !drawn()); // a stored one is on its way
+      });
+    });
+    const onSignal = () => map.triggerRepaint();
+    window.addEventListener("online", onSignal);
+    window.addEventListener("offline", onSignal);
+    const stopRetrying = retryWhenBack(map);
     map.on("click", (ev) => latest.current.onPick?.([ev.lngLat.lng, ev.lngLat.lat]));
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Enter" || ev.target !== map.getCanvas()) return;
@@ -150,10 +165,6 @@ export default function RecordMap(props: Props) {
     map.on("dragstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("zoomstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("error", (ev) => {
-      if (!navigator.onLine && !map.loaded()) {
-        const c = map.getCenter();
-        void storedAt([c.lng, c.lat]).then((yes) => { if (!yes && !navigator.onLine) setOffline(true); });
-      }
       console.error("map", ev.error);
       map.triggerRepaint();
     });
@@ -163,11 +174,12 @@ export default function RecordMap(props: Props) {
       window.removeEventListener("themechange", onTheme);
       node.removeEventListener("keydown", onKey);
       resize.disconnect();
+      window.removeEventListener("online", onSignal);
+      window.removeEventListener("offline", onSignal);
       stopRetrying();
       map.remove();
       mapRef.current = null;
       setReady(false);
-      setDrawn(false);
     };
   }, []);
 
@@ -236,7 +248,7 @@ export default function RecordMap(props: Props) {
   return (
     <>
       <section ref={el} className="map-canvas" aria-label={props.label ?? rt("record.map.label")} tabIndex={-1} data-picking={onPick ? "" : undefined} />
-      {(offline ? !drawn : !ready) && <p className="map-status" role="status">{!offline ? rt("map.loading") : couldDownload ? rt("map.offline") : ot("map.offlineShort")}</p>}
+      {(offline || !ready) && <p className="map-status" role="status">{!offline ? rt("map.loading") : couldDownload ? rt("map.offline") : ot("map.offlineShort")}</p>}
     </>
   );
 }

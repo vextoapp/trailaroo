@@ -214,6 +214,7 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 @media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .map-col { grid-row: 2; grid-column: 1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; margin-top: 0; } }
 .map-col { display: flex; flex-direction: column; gap: var(--space-2); }
 .live-map { flex: 1; min-height: 300px; }
+.live-map .map-status { place-items: start center; padding: var(--space-4) 3.5rem; text-align: center; color: var(--text); } /* clear of the dot in the middle and the zoom buttons; they can stay up, so the full text colour */
 .live-map .map-controls { right: auto; left: var(--space-3); }
 .live-map .map-controls .btn { width: var(--tap-trail); min-height: var(--tap-trail); }
 .live-map .map-controls .btn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }

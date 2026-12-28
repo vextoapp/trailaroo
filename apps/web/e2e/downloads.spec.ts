@@ -372,9 +372,9 @@ test("a download from before a rename is moved when the new address is opened", 
   }
 });
 
-/** Records with no signal, and looks at the record map's words. They go once every tile has failed, so the terrain's never answer. */
+/** Records with no signal, and looks at the record map's words. */
 async function expectRecordMapSays(page: Page, url: string, says: string): Promise<void> {
-  await page.context().route("https://tiles.trailaroo.com/**", (route) => (route.request().url().includes("terrain") ? undefined : route.abort("internetdisconnected")));
+  await page.context().route("https://tiles.trailaroo.com/**", (route) => route.abort("internetdisconnected"));
   await page.goto(url);
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect.poll(async () => { await page.clock.runFor(100); return page.locator(".live-map .map-status").allTextContents(); }, { timeout: 15_000 }).toEqual([says]);

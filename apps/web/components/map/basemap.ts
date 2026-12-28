@@ -33,7 +33,7 @@ export const storedAt = (at: Position) => coversPoint(ensureProtocol(), at);
  * When signal returns, a map that was built or had an error without it asks again for its map and terrain tiles, in
  * place: the view and the other layers stay. `also` runs then too. Returns the function that stops listening.
  */
-export function retryWhenBack(map: maplibregl.Map, also: () => void): () => void {
+export function retryWhenBack(map: maplibregl.Map, also?: () => void): () => void {
   let missed = !navigator.onLine;
   map.on("error", () => {
     if (!navigator.onLine) missed = true;
@@ -45,7 +45,7 @@ export function retryWhenBack(map: maplibregl.Map, also: () => void): () => void
       const source = map.getSource<maplibregl.VectorTileSource>(id);
       source?.setUrl(source.url); // reloads every tile in view, failed ones too
     }
-    also();
+    also?.();
   };
   window.addEventListener("online", back);
   return () => window.removeEventListener("online", back);
