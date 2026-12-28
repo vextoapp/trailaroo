@@ -1,9 +1,11 @@
 // The basemap shared by every MapLibre map: our own Protomaps and Mapterhorn extracts (never a public tile server),
 // the theme's colours, and the pmtiles protocol. Client-only; loaded with a map's lazy chunk.
 import { layers, namedFlavor } from "@protomaps/basemaps";
-import { ACTIVE_REGION, t } from "@trailaroo/core/client";
+import { ACTIVE_REGION, type Position, t } from "@trailaroo/core/client";
 import maplibregl, { type LayerSpecification, type StyleSpecification } from "maplibre-gl";
 import { Protocol } from "pmtiles";
+import { type DownloadsDb, openDownloads } from "@/lib/downloads/db";
+import { coversPoint, withStored } from "@/lib/downloads/stored-tiles";
 import { TILES_URL } from "@/lib/tiles";
 
 // Basemap (Protomaps) and terrain (Mapterhorn) extracts for the region, on R2 behind the Cloudflare CDN
@@ -14,12 +16,18 @@ const [rw, rs, re, rn] = ACTIVE_REGION.bbox;
 export const REGION_LIMIT: [number, number, number, number] = [rw - 0.5, rs - 0.5, re + 0.5, rn + 0.5];
 const absolute = (url: string) => new URL(url, location.origin).href;
 
-let protocolAdded = false;
-export function ensureProtocol() {
-  if (protocolAdded) return;
-  maplibregl.addProtocol("pmtiles", new Protocol().tile);
-  protocolAdded = true;
+let downloads: DownloadsDb | undefined;
+/** Registers pmtiles:// once: tiles stored on the phone first, then the network. */
+export function ensureProtocol(): DownloadsDb {
+  if (!downloads) {
+    downloads = openDownloads();
+    maplibregl.addProtocol("pmtiles", withStored(downloads, new Protocol().tile));
+  }
+  return downloads;
 }
+
+/** Whether the phone holds map tiles at `at`, so a map there can be drawn with no connection. */
+export const storedAt = (at: Position) => coversPoint(ensureProtocol(), at);
 
 export const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 export const themeNow = (): "dark" | "light" => (document.documentElement.dataset.theme === "light" ? "light" : "dark");

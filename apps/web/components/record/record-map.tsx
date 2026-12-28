@@ -8,7 +8,7 @@ import maplibregl, { type FilterSpecification, type StyleSpecification } from "m
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import { gapLines, trackLines } from "@/lib/recorder/track-lines";
-import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT } from "../map/basemap";
+import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, storedAt } from "../map/basemap";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const lineFC = (lines: Position[][]): FeatureCollection =>
@@ -140,7 +140,10 @@ export default function RecordMap(props: Props) {
     map.on("dragstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("zoomstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("error", (ev) => {
-      if (!navigator.onLine && !map.loaded()) setOffline(true);
+      if (!navigator.onLine && !map.loaded()) {
+        const c = map.getCenter();
+        void storedAt([c.lng, c.lat]).then((yes) => { if (!yes) setOffline(true); });
+      }
       console.error("map", ev.error);
       map.triggerRepaint();
     });

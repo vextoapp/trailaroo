@@ -14,7 +14,7 @@ import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
 import { SCRUB_EVENT } from "./elevation-profile";
 import type { Photo } from "./home-photos";
-import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT } from "./map/basemap";
+import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, storedAt } from "./map/basemap";
 import { PhotoCredit } from "./photo-credit";
 import type { Flight, FlyState } from "./trail/flyover";
 
@@ -242,6 +242,7 @@ export default function TrailMap(props: Props) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [stored, setStored] = useState(false); // no connection, but the phone holds the map here
   const [online, setOnline] = useState(true); // the connection now; `offline` means the map couldn't load
   const onlineNow = useRef(true); // the same, for checks after an await
   const [areaButton, setAreaButton] = useState(false);
@@ -319,8 +320,15 @@ export default function TrailMap(props: Props) {
   useEffect(() => {
     const node = el.current;
     if (!node) return;
-    if (!navigator.onLine) { setOffline(true); return; }
     ensureProtocol();
+    const [west, south, east, north] = props.mode === "one" ? props.bbox : props.focus;
+    const middle: Position = [(west + east) / 2, (south + north) / 2];
+    // With no connection, build the map only if the phone has tiles there.
+    if (!navigator.onLine && !stored) {
+      let left = false;
+      void storedAt(middle).then((yes) => { if (!left) (yes ? setStored : setOffline)(true); });
+      return () => { left = true; };
+    }
     const all = props.mode === "all";
     const data: string | FeatureCollection = all
       ? "/trails.geojson"
@@ -368,7 +376,7 @@ export default function TrailMap(props: Props) {
       setReady(true);
     });
     map.on("error", (e) => {
-      if (!navigator.onLine && !map.loaded()) setOffline(true);
+      if (!navigator.onLine && !map.loaded()) void storedAt(middle).then((yes) => { if (!yes && mapRef.current === map) setOffline(true); });
       console.error("map", e.error);
       // MapLibre counts a failed source as done but draws no new frame, and "load" is only checked while drawing:
       // a failure that lands after the map went idle (tile server down, slow device) would leave it loading forever.
@@ -483,7 +491,7 @@ export default function TrailMap(props: Props) {
       styleLoaded.current = false;
       setReady(false);
     };
-  }, [offline]);
+  }, [offline, stored]);
 
   // Trail page: mark water points with what hikers reported.
   useEffect(() => {

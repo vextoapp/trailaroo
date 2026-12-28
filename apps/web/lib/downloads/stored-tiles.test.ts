@@ -1,0 +1,115 @@
+import "fake-indexeddb/auto"; // before Dexie, which looks for IndexedDB as it loads
+import type { Position } from "@trailaroo/core/client";
+import { tilesAround } from "@trailaroo/core/tile-cover";
+import type { AddProtocolAction } from "maplibre-gl";
+import { describe, expect, it, vi } from "vitest";
+import { type DownloadsDb, headerKey, type MapFile, openDownloads, type Pack, tileKey } from "./db";
+import { coversPoint, withStored } from "./stored-tiles";
+
+const HERE: Position = [149.13, -35.28];
+const TILE = [14, 14_981, 9_904] as const;
+const bounds: [number, number, number, number] = [148, -36, 151, -34];
+const url = (file: MapFile) => `pmtiles://https://tiles.example/act/${file}.pmtiles`;
+const tileUrl = (file: MapFile) => `${url(file)}/${TILE.join("/")}`;
+const bytes = (...b: number[]) => new Uint8Array(b).buffer;
+
+let n = 0;
+const open = () => openDownloads(`t${n++}`);
+const pack = (version: string, at: number): Pack => ({ basemap: `${version}-map`, terrain: `${version}-terrain`, at, tiles: [], files: [], bytes: 0, trail: { slug: "a", name: "A", lines: [[HERE]], lengthM: 1, start: HERE } });
+const download = (db: DownloadsDb, osmId: number, packs: { active?: Pack; pending?: Pack }) => db.downloads.put({ osmId, slug: `t${osmId}`, name: "T", addedAt: 0, ...packs });
+const store = (db: DownloadsDb, version: string, data: ArrayBuffer, file: MapFile = "basemap", at: readonly [number, number, number] = TILE) =>
+  db.tiles.put({ key: tileKey(version, file, [...at]), data });
+
+/** A network that answers "net", and records what it was asked. */
+const fakeNetwork = () => vi.fn<AddProtocolAction>(async () => ({ data: "net" }));
+/** A network that never replies: weak signal. */
+const silent: AddProtocolAction = () => new Promise(() => {});
+const ask = (action: AddProtocolAction, u: string) => action({ url: u, type: u.endsWith(".pmtiles") ? "json" : "arrayBuffer" }, new AbortController());
+
+describe("withStored", () => {
+  it("a stored tile is returned without calling the network", async () => {
+    const db = open();
+    await download(db, 1, { active: pack("v1", 1) });
+    await store(db, "v1-map", bytes(1, 2, 3));
+    const network = fakeNetwork();
+    expect((await ask(withStored(db, network), tileUrl("basemap"))).data).toEqual(new Uint8Array([1, 2, 3]));
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("answers from the phone while the network never replies", async () => {
+    const db = open();
+    await download(db, 1, { active: pack("v1", 1) });
+    await store(db, "v1-map", bytes(1));
+    await db.headers.put({ key: headerKey("v1-map", "basemap"), minzoom: 0, maxzoom: 14, bounds });
+    const tiles = withStored(db, silent);
+    expect((await ask(tiles, tileUrl("basemap"))).data).toEqual(new Uint8Array([1]));
+    expect((await ask(tiles, url("basemap"))).data).toMatchObject({ maxzoom: 14 });
+  });
+
+  it("TileJSON comes from the stored header", async () => {
+    const db = open();
+    await download(db, 1, { active: pack("v1", 1) });
+    await db.headers.put({ key: headerKey("v1-map", "basemap"), minzoom: 0, maxzoom: 14, bounds });
+    expect((await ask(withStored(db, silent), url("basemap"))).data).toEqual({ tiles: [`${url("basemap")}/{z}/{x}/{y}`], minzoom: 0, maxzoom: 14, bounds });
+  });
+
+  it("a stored empty tile is empty, not an error", async () => {
+    const db = open();
+    await download(db, 1, { active: pack("v1", 1) });
+    await store(db, "v1-map", bytes());
+    await store(db, "v1-terrain", bytes(), "terrain");
+    const tiles = withStored(db, silent);
+    expect((await ask(tiles, tileUrl("basemap"))).data).toEqual(new Uint8Array());
+    expect((await ask(tiles, tileUrl("terrain"))).data).toBeNull();
+  });
+
+  it("prefers the newest map version when two hold the tile", async () => {
+    const db = open();
+    // The older one is first by osmId, so table order can't pick the newest by luck; the newest is still pending.
+    await download(db, 1, { active: pack("old", 1) });
+    await download(db, 2, { pending: pack("new", 2) });
+    await store(db, "old-map", bytes(1));
+    await store(db, "new-map", bytes(2));
+    expect((await ask(withStored(db, silent), tileUrl("basemap"))).data).toEqual(new Uint8Array([2]));
+  });
+
+  it("finds a download stored after the map started", async () => {
+    const db = open();
+    const tiles = withStored(db, fakeNetwork());
+    expect((await ask(tiles, tileUrl("basemap"))).data).toBe("net");
+    await store(db, "v1-map", bytes(7));
+    await download(db, 1, { active: pack("v1", 1) });
+    await vi.waitFor(async () => expect((await ask(tiles, tileUrl("basemap"))).data).toEqual(new Uint8Array([7])));
+  });
+
+  it("a tile not stored goes to the network", async () => {
+    const db = open();
+    await download(db, 1, { active: pack("v1", 1) });
+    const network = fakeNetwork();
+    expect((await ask(withStored(db, network), tileUrl("basemap"))).data).toBe("net");
+    expect((await ask(withStored(db, network), url("basemap"))).data).toBe("net");
+    expect(network).toHaveBeenCalledTimes(2);
+  });
+
+  it("a storage error goes to the network", async () => {
+    const db = open();
+    db.close(); // as in a private window or with storage blocked: every read fails
+    expect((await ask(withStored(db, fakeNetwork()), tileUrl("basemap"))).data).toBe("net");
+    await expect(coversPoint(db, HERE)).resolves.toBe(false);
+  });
+});
+
+describe("coversPoint", () => {
+  it("is true inside a download's area and false elsewhere", async () => {
+    const db = open();
+    const zoom8 = tilesAround([[HERE]], 0, 8).at(-1);
+    if (!zoom8) throw new Error("no tile");
+    await expect(coversPoint(db, HERE)).resolves.toBe(false);
+    await download(db, 1, { active: pack("v1", 1) });
+    await store(db, "v1-map", bytes(1), "basemap", zoom8);
+    await expect(coversPoint(db, HERE)).resolves.toBe(true);
+    await expect(coversPoint(db, [151.2, -33.87])).resolves.toBe(false); // Sydney
+    await store(db, "v1-map", bytes(), "basemap", zoom8); // the source has nothing there: nothing to draw
+    await expect(coversPoint(db, HERE)).resolves.toBe(false);
+  });
+});
