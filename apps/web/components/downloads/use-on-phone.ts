@@ -6,6 +6,8 @@ import { type Item, itemsOf, storedBytes } from "@/lib/downloads/on-phone";
 
 /** How long the phone's database has to answer before the screen says it's slow. It's still listened for after that. */
 const SLOW_MS = 5000;
+/** Adding up reads every stored file, so it waits until the list has stayed the same this long. */
+const SETTLED_MS = 1000;
 
 /** `bytes` is undefined when what's stored can't be added up. */
 type Room = { bytes?: number; quota?: number; isProtected: boolean };
@@ -33,7 +35,8 @@ const listNow = (): Item["entry"][] => entries().map((e) => downloadOf(e.slug) ?
 const asListed = (item: Item): Item => ({ ...item, entry: listNow().find((e) => e.osmId === item.osmId) ?? item.entry });
 
 /**
- * The downloads in the phone's database, read again whenever they change in this tab or another. `caughtUp` reads them
+ * The downloads in the phone's database, read again whenever they change in this tab or another, and when this tab comes
+ * to the front: damaged ones aren't in the quick list, so another tab's Delete all may not change it. `caughtUp` reads them
  * once more and resolves when what's shown is what was read, or when it can't be.
  */
 export function useOnPhone(): OnPhone & { caughtUp: () => Promise<void> } {
@@ -41,6 +44,7 @@ export function useOnPhone(): OnPhone & { caughtUp: () => Promise<void> } {
   const readRows = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     let turn = 0; // only the latest reading counts
+    let added = false; // the first total doesn't wait
     let had: { list: string; percent?: number } | undefined;
     const add = (more: OnPhone) => setFound((all) => ({ ...all, ...more }));
     const slow = setTimeout(() => add({ trouble: "slow" }), SLOW_MS);
@@ -58,8 +62,12 @@ export function useOnPhone(): OnPhone & { caughtUp: () => Promise<void> } {
         if (mine !== turn) return;
         add({ items: itemsOf(rows, listNow()), damaged, trouble: undefined });
         shown();
+        if (added) await new Promise((done) => setTimeout(done, SETTLED_MS));
+        if (added && mine !== turn) return;
         const room = await measure();
-        if (mine === turn) add({ room });
+        if (added && mine !== turn) return;
+        added = true;
+        add({ room });
       } catch (error) {
         console.error("downloads", error);
         clearTimeout(slow);
@@ -81,11 +89,14 @@ export function useOnPhone(): OnPhone & { caughtUp: () => Promise<void> } {
     readRows.current = () => new Promise((done) => { waiting.push(done); void read(); });
     look();
     const stop = subscribe(look);
+    const onFront = () => document.visibilityState === "visible" && void read();
+    document.addEventListener("visibilitychange", onFront);
     return () => {
       turn = -1;
       shown();
       clearTimeout(slow);
       stop();
+      document.removeEventListener("visibilitychange", onFront);
     };
   }, []);
   return { ...found, caughtUp: useCallback(() => readRows.current(), []) };

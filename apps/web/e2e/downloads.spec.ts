@@ -1833,10 +1833,38 @@ test("the total goes down once a deleted download's files are cleared, even if t
   await page.getByRole("button", { name: `Delete ${ACT_NAME} download` }).click();
   await expect(rowOf(page, ACT_NAME)).toHaveCount(0);
   await expect(total(page)).not.toContainText("share some map files");
-  await page.waitForTimeout(500); // it's added up again, with the files still there
+  await page.waitForTimeout(1500); // it's added up again, with the files still there
   expect(await size()).toBe(both);
   await page.evaluate(() => (window as unknown as { go: () => void }).go());
   await expect.poll(async () => `Works offline, ${await size()}`).toBe(await rowWords(page, NAME).textContent());
+});
+
+test("the total is added up once the list has settled, not at each change", async ({ page, context }) => {
+  await serveMap(context);
+  // Each adding up asks this once, and nothing else does.
+  await page.addInitScript(() => {
+    const real = StorageManager.prototype.persisted;
+    StorageManager.prototype.persisted = function () {
+      Object.assign(window, { sums: ((window as unknown as { sums?: number }).sums ?? 0) + 1 });
+      return real.call(this);
+    };
+  });
+  const sums = () => page.evaluate(() => (window as unknown as { sums: number }).sums);
+  await downloadHere(page);
+  await page.goto("/saved");
+  await expect(total(page)).toContainText(/\d MB of/);
+  await page.waitForTimeout(1500); // the look that opening Saved takes is over
+  const before = await sums();
+  await page.evaluate(async () => {
+    for (let i = 0; i < 10; i++) {
+      window.dispatchEvent(new Event("trailaroo:downloads"));
+      await new Promise((next) => setTimeout(next, 100));
+    }
+  });
+  await expect.poll(async () => (await sums()) - before).toBe(1);
+  await page.waitForTimeout(1500);
+  expect((await sums()) - before).toBe(1);
+  await expect.poll(async () => `Works offline, ${await total(page).locator("strong").textContent()}`).toBe(await rowWords(page, NAME).textContent());
 });
 
 test("deleting a download keeps the trail in the person's lists", async ({ page, context }) => {
@@ -2165,6 +2193,27 @@ test("a damaged download is said to be there, and Delete all frees its space", a
   await expect(downloadsHere(page)).toContainText(NONE_YET);
   await expect(downloadsHere(page)).not.toContainText("damaged");
   await expect.poll(everything).toEqual({ downloads: 0, tiles: 0, headers: 0, files: 0 });
+});
+
+test("Delete all in one tab clears what another says about damaged downloads, once that comes to the front", async ({ page, context }) => {
+  await serveMap(context);
+  await openSavedSettled(page);
+  // Damaged ones aren't in the quick list, so deleting them doesn't change it.
+  await putRows(page, [{ osmId: 1, slug: "odd-walk-1", name: "Odd Walk", state: "ready", row: { slug: 7 } }]);
+  await page.evaluate(() => localStorage.setItem("ta-downloads", JSON.stringify({ all: [] })));
+  const other = await context.newPage();
+  for (const tab of [page, other]) {
+    await tab.goto("/saved");
+    await expect(downloadsHere(tab)).toContainText("One download is damaged");
+    await expect(total(tab)).toContainText(/\d MB/);
+  }
+  await downloadsHere(page).getByRole("button", { name: "Delete all" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete all" }).click();
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  await other.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); // a tab here is never hidden
+  await expect(downloadsHere(other)).toContainText(NONE_YET);
+  await expect(downloadsHere(other)).not.toContainText("damaged");
+  await expect(total(other)).toHaveCount(0);
 });
 
 /** What a screen reader hears from Saved's downloads, in order. */
