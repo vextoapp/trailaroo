@@ -1156,6 +1156,130 @@ test("a download that can't be deleted stays, and says so", async ({ page, conte
   await expect(remove).toBeVisible();
 });
 
+// Deleting with no signal, in the Save sheet and in Saved: the map can't be fetched again out there, so it asks first.
+const question = (page: Page, name: string) => page.getByRole("dialog", { name: `Delete ${name} download?` });
+const CANT_UNDO = "This trail won't work offline any more, and you can't download it again until you have signal.";
+const NO_DELETE = {
+  "Keep it": (dialog: Locator) => dialog.getByRole("button", { name: "Keep it" }).press("Enter"),
+  Escape: (dialog: Locator) => dialog.press("Escape"),
+  "the close button": (dialog: Locator) => dialog.getByRole("button", { name: "Close" }).press("Enter"),
+};
+/** No signal, once the page knows it. */
+const loseSignal = (page: Page, context: BrowserContext) =>
+  expect(async () => {
+    await context.setOffline(true);
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+  }).toPass({ timeout: 15_000 });
+/** Another tab with the app open. Returns what deletes the fixture trail's download there. */
+async function anotherTab(context: BrowserContext): Promise<() => Promise<void>> {
+  const other = await context.newPage();
+  await other.goto("/privacy");
+  await other.addScriptTag({ content: code });
+  return () => other.evaluate((id) => (window as unknown as WithDownloader).downloader.downloads.remove(id), OSM_ID);
+}
+/** Downloads the trail by saving it, then unsaves it. Returns the button that deletes the download. */
+async function unsaveDownloaded(page: Page, context: BrowserContext, tag: string): Promise<Locator> {
+  await serveMap(context);
+  await openSignedIn(page, tag);
+  await save(page);
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await favourites(page).uncheck();
+  await expect(sheetWords(page)).toHaveText([/^Still on this phone/]);
+  return sheetBox(page).getByRole("button", { name: "Delete download" });
+}
+
+test("with no signal, Delete download in the Save sheet asks first", async ({ page, context }) => {
+  const remove = await unsaveDownloaded(page, context, "ask");
+  const ask = question(page, NAME);
+  await loseSignal(page, context);
+  for (const [how, no] of Object.entries(NO_DELETE)) {
+    await test.step(how, async () => {
+      await openAgain(remove, ask);
+      await expect(ask).toContainText(CANT_UNDO);
+      await no(ask);
+      await expect(ask).toHaveCount(0);
+      await expect(sheet(page)).toBeVisible();
+      await expect(remove).toBeFocused();
+      expect(await listed(page)).toMatchObject([{ state: "ready" }]);
+      expect((await stored(page)).downloads).toBe(1);
+    });
+  }
+  await openAgain(remove, ask);
+  expect(await sheetViolations(page)).toEqual([]);
+  // A long name leaves the close button its 44 px, and nothing is cut off with text twice the size.
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  expect((await ask.getByRole("button", { name: "Close" }).boundingBox())?.width).toBe(44);
+  expect(await ask.evaluate((el) => [el, ...el.querySelectorAll(".btn")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.outerHTML))).toEqual([]);
+  await ask.getByRole("button", { name: "Delete download" }).press("Enter");
+  await expect(sheetWords(page)).toHaveText(["Download deleted"]);
+  await expect(ask).toHaveCount(0);
+  await expect(sheet(page)).toBeVisible();
+  await expect(sheetBox(page).getByRole("status")).toBeFocused();
+  await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+});
+
+test("the Save sheet's question stays when signal is back, and still deletes", async ({ page, context }) => {
+  const remove = await unsaveDownloaded(page, context, "ask-signal");
+  await loseSignal(page, context);
+  await remove.click();
+  await expect(question(page, NAME)).toBeVisible();
+  await context.setOffline(false);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+  await expect(question(page, NAME)).toBeVisible();
+  await question(page, NAME).getByRole("button", { name: "Delete download" }).click();
+  await expect(sheetWords(page)).toHaveText(["Download deleted"]);
+  await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+});
+
+test("the Save sheet's question goes when the download is deleted in another tab", async ({ page, context }) => {
+  const remove = await unsaveDownloaded(page, context, "ask-gone");
+  const removeThere = await anotherTab(context);
+  await page.bringToFront();
+  await loseSignal(page, context);
+  await remove.click();
+  await expect(question(page, NAME)).toBeVisible();
+  const said = await readOut(page);
+  await removeThere();
+  await expect(question(page, NAME)).toHaveCount(0);
+  await expect(sheet(page)).toBeVisible();
+  await expect(sheetWords(page)).toHaveCount(0);
+  expect(await said()).toEqual([]);
+  // It doesn't come back with a new download.
+  await setList(page, { state: "ready", bytes: 6_400_000 });
+  await expect(remove).toBeVisible();
+  await expect(question(page, NAME)).toHaveCount(0);
+});
+
+test("a double tap on the Save sheet's Delete download only asks, and one on the question deletes once", async ({ page, context }) => {
+  const remove = await unsaveDownloaded(page, context, "ask-twice");
+  await loseSignal(page, context);
+  // Both buttons in the same place, as they can be on a phone: the second tap lands on the other.
+  await page.addStyleTag({ content: "dialog dialog .btn-danger { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9; }" });
+  const { x, y, width, height } = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).parse(await remove.boundingBox());
+  const doubleTap = () => page.mouse.dblclick(x + width / 2, y + height / 2);
+  await doubleTap();
+  await expect(question(page, NAME)).toBeVisible();
+  await settle(page);
+  expect((await stored(page)).downloads).toBe(1);
+  await doubleTap();
+  await expect(sheetWords(page)).toHaveText(["Download deleted"]);
+  await expect(question(page, NAME)).toHaveCount(0);
+  await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+});
+
+test("in the Save sheet, a download that doesn't work offline is deleted in one tap with no signal", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "ask-not");
+  await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+  await save(page);
+  await favourites(page).uncheck();
+  await loseSignal(page, context);
+  await setList(page, { state: "paused" });
+  await sheetBox(page).getByRole("button", { name: "Delete download" }).click();
+  await expect(sheetWords(page)).toHaveText(["Download deleted"]);
+});
+
 test("an unfinished download of a trail that's unsaved isn't called \"on this phone\"", async ({ page, context }) => {
   await serveMap(context);
   await openSignedIn(page, "unfinished");
@@ -2325,6 +2449,78 @@ test("a download that can't be deleted from Saved stays, and says so", async ({ 
   await page.getByRole("dialog").getByRole("button", { name: "Delete all" }).click();
   await expect(downloadsHere(page).getByText("Couldn't delete the downloads. Try again.").first()).toBeVisible();
   await expect(rowOf(page, NAME)).toHaveCount(1);
+});
+
+test("with no signal, deleting from Saved asks first", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await downloadHere(page, `/trails/${ACT_SLUG}`);
+  await openSavedOffline(page, context);
+  await expect(rowWords(page, ACT_NAME)).toHaveText([READY]);
+  const remove = page.getByRole("button", { name: `Delete ${ACT_NAME} download` });
+  const ask = question(page, ACT_NAME);
+  for (const [how, no] of Object.entries(NO_DELETE)) {
+    await test.step(how, async () => {
+      await openAgain(remove, ask);
+      await expect(ask).toContainText(CANT_UNDO);
+      await no(ask);
+      await expect(ask).toHaveCount(0);
+      await expect(remove).toBeFocused();
+      expect((await stored(page)).downloads).toBe(2);
+    });
+  }
+  await openAgain(remove, ask);
+  expect(await pageViolations(page)).toEqual([]);
+  await ask.getByRole("button", { name: "Delete download" }).press("Enter");
+  // As after one tap: the next row's button has focus, and it's read out.
+  await expect(rowOf(page, ACT_NAME)).toHaveCount(0);
+  await expect(ask).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Delete ${NAME} download` })).toBeFocused();
+  await expect(downloadsHere(page).getByRole("status").filter({ hasText: `${ACT_NAME}: Download deleted` })).toBeAttached();
+  await expect(rowWords(page, NAME)).toHaveText([READY]);
+  expect((await stored(page)).downloads).toBe(1);
+});
+
+test("the question in Saved stays when signal is back, and still deletes, once for a double tap", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await openSavedOffline(page, context);
+  await page.getByRole("button", { name: `Delete ${NAME} download` }).click();
+  await expect(question(page, NAME)).toBeVisible();
+  await context.setOffline(false);
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+  await expect(question(page, NAME)).toBeVisible();
+  const heard = await heardHere(page);
+  await question(page, NAME).getByRole("button", { name: "Delete download" }).dblclick();
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await heard()).toEqual([`${NAME}: Download deleted`]);
+});
+
+test("the question in Saved goes when the download is deleted in another tab", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  const removeThere = await anotherTab(context);
+  await page.bringToFront();
+  await openSavedOffline(page, context);
+  await page.getByRole("button", { name: `Delete ${NAME} download` }).click();
+  await expect(question(page, NAME)).toBeVisible();
+  const heard = await heardHere(page);
+  await removeThere();
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  await expect(question(page, NAME)).toHaveCount(0);
+  await expect(downloadsHere(page).getByRole("heading", { name: "Downloads" })).toBeFocused();
+  expect(await heard()).toEqual([]);
+});
+
+test("in Saved, a download that doesn't work offline is deleted in one tap with no signal", async ({ page, context }) => {
+  await openSavedSettled(page);
+  await putRows(page, [{ osmId: 1, slug: "paused-walk-1", name: "Paused Walk", state: "paused" }]);
+  await expect(rowOf(page, "Paused Walk")).toBeVisible();
+  await loseSignal(page, context);
+  await page.getByRole("button", { name: "Delete Paused Walk download" }).click();
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("the setting turns automatic downloads off on this phone", async ({ page }) => {

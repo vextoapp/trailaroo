@@ -4,12 +4,13 @@ import { ot } from "@trailaroo/core/offline-i18n";
 import { useEffect, useRef, useState } from "react";
 import { worksOffline } from "@/lib/downloads/index-store";
 import { onInstallable } from "@/lib/install";
+import { DeleteQuestion } from "./delete-question";
 import DownloadStateBox, { linesFor, StatusLine, sayingFor, sizeOf, stopOf } from "./download-state";
 import { useHeld, useOnline, type useStart } from "./use-held";
 
 /** The trail's download, inside the Save sheet (docs/mockups/list.html). `saved`: the trail is in at least one list. */
-export default function SaveDownload({ slug, saved, starter }: { slug: string; saved: boolean; starter: ReturnType<typeof useStart> }) {
-  if (!saved) return <Unsaved slug={slug} />;
+export default function SaveDownload({ slug, name, saved, starter }: { slug: string; name: string; saved: boolean; starter: ReturnType<typeof useStart> }) {
+  if (!saved) return <Unsaved slug={slug} name={name} />;
   return <DownloadStateBox slug={slug} starter={starter}><InstallButton slug={slug} /></DownloadStateBox>;
 }
 
@@ -35,10 +36,12 @@ function InstallButton({ slug }: { slug: string }) {
 }
 
 /** Unsaving a trail keeps its download: losing a map by unticking a box is worse than a few MB. */
-function Unsaved({ slug }: { slug: string }) {
+function Unsaved({ slug, name }: { slug: string; name: string }) {
   const entry = useHeld(slug);
   const online = useOnline();
   const [deleting, setDeleting] = useState<"asked" | "failed">();
+  const [asking, setAsking] = useState(false);
+  if (asking && !entry) setAsking(false); // deleted in another tab
   const status = useRef<HTMLParagraphElement>(null);
   const deleted = deleting === "asked" && !entry;
   useEffect(() => {
@@ -67,11 +70,14 @@ function Unsaved({ slug }: { slug: string }) {
   const said = deleted ? ot("dl.deleted") : deleting === "failed" ? ot("dl.deleteFailed") : undefined;
   const lines = entry && (worksOffline(entry) ? [{ icon: "i-download" as const, words: ot("dl.still"), size: entry.bytes ? sizeOf(entry.bytes) : undefined }] : linesFor(entry.state, entry, online));
   return (
-    <div className="dl" data-says>
-      {lines?.map((line) => <StatusLine key={line.icon} {...line} said={!said && news === line.words} />)}
-      {entry && <button type="button" className="btn" onClick={() => void remove(entry.osmId)}>{ot("dl.delete")}</button>}
-      {said && <StatusLine icon={deleted ? "i-check" : "i-alert"} tone={deleted ? "plain" : undefined} words={said} said />}
-      <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said ?? news}</p>
-    </div>
+    <>
+      <div className="dl" data-says>
+        {lines?.map((line) => <StatusLine key={line.icon} {...line} said={!said && news === line.words} />)}
+        {entry && <button type="button" className="btn" onClick={() => (!online && worksOffline(entry) ? setAsking(true) : void remove(entry.osmId))}>{ot("dl.delete")}</button>}
+        {said && <StatusLine icon={deleted ? "i-check" : "i-alert"} tone={deleted ? "plain" : undefined} words={said} said />}
+        <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said ?? news}</p>
+      </div>
+      {asking && entry && <DeleteQuestion name={name} onDelete={() => void remove(entry.osmId)} onClose={() => setAsking(false)} />}
+    </>
   );
 }

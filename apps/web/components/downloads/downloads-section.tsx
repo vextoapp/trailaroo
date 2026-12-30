@@ -7,11 +7,12 @@ import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
 import { osmIdOf } from "@/lib/downloads/db";
 import { downloads } from "@/lib/downloads/downloader";
-import { autoOn, canDownload, setAutoOn } from "@/lib/downloads/index-store";
+import { autoOn, canDownload, setAutoOn, worksOffline } from "@/lib/downloads/index-store";
 import { nameFromSlug } from "@/lib/downloads/on-phone";
 import { updateMap } from "@/lib/downloads/upkeep";
 import { isIosBrowser } from "@/lib/install";
 import { trailCount } from "@/lib/list-text";
+import { DeleteQuestion } from "./delete-question";
 import DownloadStateBox, { StatusLine, sizeOf } from "./download-state";
 import { IosGuide } from "./ios-guide";
 import { lookAfter } from "./look-after";
@@ -40,6 +41,8 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
   const [news, setNews] = useState({ words: "", again: false });
   const say = useCallback((words: string) => setNews((last) => ({ words, again: last.words === words && !last.again })), []);
   const [asking, setAsking] = useState(false);
+  const [askingFor, setAskingFor] = useState<{ osmId: number; name: string }>();
+  if (askingFor && items && !items.some((item) => item.osmId === askingFor.osmId)) setAskingFor(undefined); // deleted in another tab
   const [updating, setUpdating] = useState(false);
   const [guideFor, setGuideFor] = useState<string[]>();
   const [showAll, setShowAll] = useState(false);
@@ -144,7 +147,7 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
                 <DownloadStateBox slug={slug} inList={{ name, entry, caughtUp }}>
                   {failed === osmId && <StatusLine icon="i-alert" words={ot("dl.deleteFailed")} />}
                 </DownloadStateBox>
-                <button type="button" className="btn btn-icon btn-quiet" aria-label={ot("dl.deleteName", { name })} onClick={() => remove(osmId, name)}><Icon id="i-close" small /></button>
+                <button type="button" className="btn btn-icon btn-quiet" aria-label={ot("dl.deleteName", { name })} onClick={() => (!online && worksOffline(entry) ? setAskingFor({ osmId, name }) : remove(osmId, name))}><Icon id="i-close" small /></button>
               </li>
             ))}
           </ul>}
@@ -167,6 +170,7 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
       )}
 
       <p className="visually-hidden" role="status">{news.words}{news.again && "\u00a0" /* or the same words twice aren't read out twice */}</p>
+      {askingFor && <div ref={keepFocus()}><DeleteQuestion name={askingFor.name} onDelete={() => remove(askingFor.osmId, askingFor.name)} onClose={() => setAskingFor(undefined)} /></div>}
       <Sheet open={asking} onClose={() => setAsking(false)} title={ot("dl.deleteAllTitle")}>
         <p>{ot("dl.deleteAllBody")}</p>
         <div className="actions">

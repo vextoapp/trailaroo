@@ -94,7 +94,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
   return (
     <Sheet open onClose={close} title={title} foot={<button type="button" className="btn btn-primary" onClick={(e) => e.currentTarget.closest("dialog")?.close()}>{ct("save.done")}</button>}>
       {offline && <p className="meta">{ct("save.offline")}</p>}
-      {Download !== "none" && (Download && saved !== undefined ? <Download slug={slug} saved={saved} starter={starter} /> : <div className="dl" />)}
+      {Download !== "none" && (Download && saved !== undefined ? <Download slug={slug} name={name} saved={saved} starter={starter} /> : <div className="dl" />)}
       {lists && (
         <fieldset className="field">
           <legend>{ct("save.alsoAdd", { trail: name })}</legend>
