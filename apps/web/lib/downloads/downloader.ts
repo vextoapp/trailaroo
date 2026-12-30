@@ -34,7 +34,7 @@ const RETRY_MS = 2000;
 const MAX_MAP_CHANGES = 3;
 /** Waits between tries when the phone can't be read just as a run ends. */
 const REREAD_MS = [1000, 2000, 3000];
-/** How long a first visit's install is waited for. */
+/** How long a first visit's install is waited for, or a new release's clearing up. */
 const INSTALL_MS = 30_000;
 
 export const webLocks: Deps["locks"] = { request: async (name, fn) => await navigator.locks.request(name, fn) };
@@ -402,10 +402,13 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       run.released = false;
       try {
         // One that's waiting is whole: only putting it in place failed last time.
-        if (!(await isWaiting(run))) await fetchAll(run);
+        if (!(await isWaiting(run))) {
+          await installed(signal);
+          await fetchAll(run);
+        }
         return await putInPlace(run);
       } catch (error) {
-        if (signal.aborted || error instanceof Removed) throw error;
+        if (signal.aborted || error instanceof Removed || error instanceof Stopped) throw error;
         if (isQuota(error)) throw new Stopped("no-room");
         if (error instanceof pagePack.ReleaseMismatch) {
           if (run.released) continue; // the new release is here now
@@ -429,10 +432,17 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     }
   }
 
-  /** Until the first install finishes, the app's own files aren't all there to keep. */
+  /**
+   * Until the first install finishes, the app's own files aren't all there to keep. And a new release takes over the page
+   * a second or so before it has cleared the old one's files: until it has, no page matches what's there.
+   */
   async function installed(signal: AbortSignal): Promise<void> {
     try {
-      await limited(signal, () => navigator.serviceWorker.ready, INSTALL_MS);
+      await limited(signal, async (own) => {
+        const { active } = await navigator.serviceWorker.ready;
+        const worker = navigator.serviceWorker.controller ?? active;
+        if (worker?.state === "activating") await new Promise((done) => worker.addEventListener("statechange", done, { once: true, signal: own }));
+      }, INSTALL_MS);
     } catch {
       signal.throwIfAborted();
       resumeOnNewRelease();
@@ -461,7 +471,6 @@ export function createDownloads(deps: Partial<Deps> = {}) {
         if (!(await readDownloads(db)).rows.some((r) => r.active)) void (async () => storage.persist())().catch(() => {}); // asked once; a no changes nothing
         // An update is written down before anything is fetched, so one asked for with no signal carries on later.
         if (row.active && map && !isMapUpdate(row)) await change(run, (r) => ({ pending: r.active && { ...r.active, basemap: "", terrain: "", tiles: [], files: [], at: now() } }));
-        await installed(run.stop.signal);
       }
       await untilDone(run);
       return "done";

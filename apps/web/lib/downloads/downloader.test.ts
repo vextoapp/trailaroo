@@ -125,7 +125,7 @@ let n = 0;
 let db: DownloadsDb;
 let free: number;
 let locks: ReturnType<typeof lockManager>;
-let nav: { onLine: boolean; serviceWorker: EventTarget & { ready: Promise<unknown>; getRegistration: () => Promise<unknown> } };
+let nav: { onLine: boolean; serviceWorker: EventTarget & { controller?: EventTarget & { state: string }; ready: Promise<unknown>; getRegistration: () => Promise<unknown> } };
 let updated: ReturnType<typeof vi.fn<() => void>>;
 let persist: ReturnType<typeof vi.fn<() => boolean>>;
 let states: DownloadState[];
@@ -1125,6 +1125,49 @@ describe("the app's release", () => {
 });
 
 describe("a release that takes over during a run", () => {
+  /** A service worker as the page sees it. `finish`: it has cleared the old release's files. */
+  function takeOver() {
+    const worker = Object.assign(new EventTarget(), { state: "activating" });
+    const old = [...store(PRECACHE).files];
+    build = "release-two";
+    install(build);
+    for (const [url, body] of old) store(PRECACHE).files.set(url, body);
+    nav.serviceWorker.controller = worker;
+    nav.serviceWorker.dispatchEvent(new Event("controllerchange"));
+    return () => {
+      install(build);
+      worker.state = "activated";
+      worker.dispatchEvent(new Event("statechange"));
+    };
+  }
+
+  it("and has yet to clear the old one's files: a download that waits for it, and one asked for then, carry on once it has", async () => {
+    build = "release-two";
+    await tab().add("near-1");
+    expect(entry(1)?.state).toBe("paused");
+    const finish = takeOver();
+    const added = tab().add("far-3");
+    await idle();
+    finish();
+    await added;
+    await vi.waitFor(() => expect(entry(1)?.state).toBe("ready"));
+    await expectWhole("near-1");
+    await expectWhole("far-3");
+  });
+
+  it("while a page is fetched, with the old one's files still there: it carries on once they've gone", async () => {
+    let finish = () => {};
+    before = (what) => {
+      if (what === "/trails/near-1" && build !== "release-two") finish = takeOver();
+    };
+    const added = tab().add("near-1");
+    await idle();
+    finish();
+    await added;
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1");
+  });
+
   it("between fetching the page and finding the mismatch: it tries again at once", async () => {
     const read = store(PRECACHE).keys;
     before = (what) => {

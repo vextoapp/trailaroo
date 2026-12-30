@@ -13,7 +13,7 @@ import { ACT_SLUG, FIXTURE_SLUG } from "./fixtures";
 import { startGps } from "./gps";
 import { pixelIs } from "./map-file";
 import { serveMap } from "./map-fixture";
-import { release } from "./release";
+import { emptyOtherCaches, release, twoReleases } from "./release";
 
 const OSM_ID = Number(FIXTURE_SLUG.split("-").at(-1));
 /** The trail list as far as a test changes it; everything else in it is passed on. */
@@ -298,6 +298,81 @@ test("it still opens after a new release", async ({ page, context }) => {
   await expectMapDrawn(page);
   expect(map.requests.length).toBe(asked);
 });
+
+/** When in a release's landing the download is asked for. The new version of the app can't install before `installs()`. */
+type Landing = { page: Page; app: Awaited<ReturnType<typeof twoReleases>>; installs: () => void };
+const LANDINGS: Record<string, (landing: Landing) => Promise<void>> = {
+  "before the new version takes over": async ({ page, app, installs }) => {
+    app.next();
+    await page.goto(`${app.origin}/trails/${ACT_SLUG}`);
+    await button(page, "Download").click();
+    await expect(words(page)).toHaveText("Paused. Carries on when you have signal");
+    installs();
+  },
+  "in the moment after it takes over": async ({ page, app, installs }) => {
+    app.next();
+    await page.goto(`${app.origin}/trails/${ACT_SLUG}`);
+    await expect(button(page, "Download")).toBeVisible();
+    await page.evaluate(() => navigator.serviceWorker.addEventListener("controllerchange", () => {
+      Object.assign(window, { stateThen: navigator.serviceWorker.controller?.state });
+      document.querySelector<HTMLElement>(".fact-actions > .dl button")?.click();
+    }));
+    installs();
+    await expect.poll(() => page.evaluate(() => (window as { stateThen?: string }).stateThen)).toBe("activating");
+  },
+  "just before the release": async ({ page, app, installs }) => {
+    await page.goto(`${app.origin}/trails/${ACT_SLUG}`);
+    const details = app.hold(new RegExp(`^/v1/trails/${ACT_SLUG}$`));
+    await button(page, "Download").click();
+    await details.asked;
+    app.next();
+    installs();
+    // It can't take over while the old one is still answering a request, so it's ready and waiting when this one is let go.
+    await expect.poll(() => page.evaluate(async () => {
+      const app = await navigator.serviceWorker.getRegistration();
+      if (!app?.waiting) await app?.update();
+      return app?.waiting?.state;
+    })).toBe("installed");
+    details.go(); // the page it asks for next is the new release's
+    // It takes over at once, or once the browser stops the idle old one: half a minute later, but never under Playwright.
+    await expect(words(page)).toHaveText(/^(Paused|Works offline)/, { timeout: 20_000 });
+    if (await page.evaluate(async () => !(await navigator.serviceWorker.getRegistration())?.waiting)) return;
+    const browser = await page.context().newCDPSession(page);
+    await browser.send("ServiceWorker.enable");
+    await browser.send("ServiceWorker.stopAllWorkers");
+    await browser.detach();
+  },
+};
+for (const [when, land] of Object.entries(LANDINGS)) {
+  test(`a download asked for ${when} finishes by itself, and one from before works with no signal`, async ({ page, context, baseURL }) => {
+    const map = await serveMap(context);
+    const app = await twoReleases(baseURL);
+    try {
+      await atTheTrail(page, context);
+      await downloadHere(page, app.origin + trailUrl);
+      const install = app.hold(/\/_buildManifest\.js$/);
+      await land({ page, app, installs: install.go });
+      await expect(words(page)).toHaveText(READY, { timeout: 20_000 });
+      const asked = map.requests.length;
+
+      // The trail kept before the release: its page and map, then the new release's record screen.
+      await emptyOtherCaches(page, context);
+      await openOffline(page, context, app.origin + trailUrl);
+      await expect(heading(page)).toBeVisible();
+      await expect(words(page)).toHaveText(READY);
+      await expectMapDrawn(page);
+      await page.getByRole("link", { name: "Start this trail" }).click();
+      await expect(page.getByRole("heading", { name: "Record", exact: true })).toBeVisible();
+      await expect(page.getByText(NAME)).toBeVisible();
+      await page.getByRole("button", { name: "Start recording" }).click();
+      await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+      await expect.poll(async () => { await page.clock.runFor(1000); return pixelIs(page, page.locator(".live-map .map-canvas"), 0.04, 0.5, "--map-water"); }, { timeout: 15_000 }).toBe(true);
+      expect(map.requests.length).toBe(asked);
+    } finally {
+      app.close();
+    }
+  });
+}
 
 test("signal lost partway", async ({ page, context }) => {
   const map = await serveMap(context);
