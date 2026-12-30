@@ -11,7 +11,9 @@ import { lookAfter } from "./look-after";
 import { type Shown, useHeld, useOnline, useStart } from "./use-held";
 
 const megabytes = new Intl.NumberFormat(DEFAULT_LOCALE, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
-export const sizeOf = (bytes: number) => megabytes.format(Math.max(bytes / 1_000_000, 0.1));
+/** The number and its unit stay on one line. */
+export const oneLine = (size: string) => size.replace(" ", "\u00a0");
+export const sizeOf = (bytes: number) => oneLine(megabytes.format(Math.max(bytes / 1_000_000, 0.1)));
 
 /** What's read out when a download starts and when it ends. The other states are only shown. */
 const SAID: Partial<Record<DownloadState, OfflineMessageKey>> = {

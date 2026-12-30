@@ -12,7 +12,7 @@ import { type OnPhone, useOnPhone } from "./use-on-phone";
 function wordsFor({ items, damaged = 0, trouble, room }: OnPhone, able: boolean): string {
   const count = (items?.length ?? 0) + damaged;
   if (!able && count === 0) return ot("dl.cannot");
-  if (!items) return trouble ? ot(`dl.${trouble}`) : ct("saved.downloadsLoading");
+  if (!items) return trouble === "slow" ? ct("saved.downloadsSlow") : trouble ? ot(`dl.${trouble}`) : ct("saved.downloadsLoading");
   if (count === 0) return ot("dl.noneYet");
   if (!room) return ct("saved.downloadsLoading");
   if (room.bytes === undefined) return trailCount(count);

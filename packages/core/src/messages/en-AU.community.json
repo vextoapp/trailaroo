@@ -210,6 +210,7 @@
   "saved.routesLater": "Arrives with route planning",
   "saved.downloads": "Downloads",
   "saved.downloadsLoading": "Loading your downloads…",
+  "saved.downloadsSlow": "Your downloads are taking a while to load. They'll show here.",
   "saved.offline": "You're offline. Favourites and your lists show when you have signal.",
   "saved.listsLoading": "Loading your lists…",
   "saved.listsFailed": "Couldn't load your lists.",

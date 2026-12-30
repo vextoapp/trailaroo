@@ -13,7 +13,7 @@ import { updateMap } from "@/lib/downloads/upkeep";
 import { isIosBrowser } from "@/lib/install";
 import { trailCount } from "@/lib/list-text";
 import { asksFirst, DeleteQuestion, dropSecondTap } from "./delete-question";
-import DownloadStateBox, { StatusLine, sizeOf } from "./download-state";
+import DownloadStateBox, { oneLine, StatusLine, sizeOf } from "./download-state";
 import { IosGuide } from "./ios-guide";
 import { lookAfter } from "./look-after";
 import { type KeepFocus, NotOnPhone, NotOnPhoneFailed, useSavedTrails, useTrailNames } from "./not-on-phone";
@@ -21,7 +21,7 @@ import { useOnline } from "./use-held";
 import { type OnPhone, useOnPhone } from "./use-on-phone";
 
 const gigabytes = new Intl.NumberFormat(DEFAULT_LOCALE, { style: "unit", unit: "gigabyte", maximumFractionDigits: 1 });
-const quotaText = (bytes: number) => (bytes < 1_000_000_000 ? sizeOf(bytes) : gigabytes.format(bytes / 1_000_000_000));
+const quotaText = (bytes: number) => (bytes < 1_000_000_000 ? sizeOf(bytes) : oneLine(gigabytes.format(bytes / 1_000_000_000)));
 
 /**
  * The trails kept on this phone, and the ones that could be (docs/mockups/saved.html). Everything here comes from the
@@ -172,7 +172,7 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
       )}
 
       {missing && missing.length > 0 && names && <NotOnPhone trails={missing.map((slug) => ({ slug, name: nameOf(slug) }))} all={showAll} onShowAll={() => setShowAll(true)} lost={lost} onDownload={onDownload} keepFocus={keepFocus} />}
-      {saved.failed && <NotOnPhoneFailed asking={saved.asking ?? false} onRetry={saved.retry} keepFocus={keepFocus} />}
+      <NotOnPhoneFailed failed={saved.failed} asking={saved.asking ?? false} onRetry={saved.retry} keepFocus={keepFocus} />
 
       {able && <AutoSetting />}
       {isIosBrowser() && room && !room.isProtected && (
@@ -210,7 +210,7 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
 /** While the phone's database hasn't answered, that's what is said, never that there are no downloads. */
 function NoAnswer({ trouble }: { trouble: OnPhone["trouble"] | "cannot" }) {
   if (!trouble) return <p className="meta" role="status">{ct("saved.downloadsLoading")}</p>;
-  return <p className="notice" data-severity={trouble === "unreadable" ? "danger" : undefined} role="status">{ot(`dl.${trouble}`)}</p>;
+  return <p className="notice" data-severity={trouble === "unreadable" ? "danger" : undefined} role="status">{trouble === "slow" ? ct("saved.downloadsSlow") : ot(`dl.${trouble}`)}</p>;
 }
 
 function Storage({ room, shared }: { room: OnPhone["room"]; shared: boolean }) {

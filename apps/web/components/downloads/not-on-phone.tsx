@@ -85,7 +85,8 @@ export function NotOnPhone({ trails, all, onShowAll, lost, onDownload, keepFocus
     if (e.detail <= 1) onDownload(slugs);
   };
   return (
-    <Group action={<button type="button" className="btn" ref={keepFocus()} onClick={download(trails.map(({ slug }) => slug))}>{ot("dl.downloadAll")}</button>}>
+    <section className="group" aria-labelledby="nh-h">
+      <GroupHead action={<button type="button" className="btn" ref={keepFocus()} onClick={download(trails.map(({ slug }) => slug))}>{ot("dl.downloadAll")}</button>} />
       <ul className="rows" ref={list}>
         {shown.map(({ slug, name }, i) => (
           <li key={slug} className="row" tabIndex={i === FIRST ? -1 : undefined} ref={keepFocus(() => [...(list.current?.querySelectorAll("button") ?? [])].at(Math.min(i, shown.length - 2)))}>
@@ -100,25 +101,22 @@ export function NotOnPhone({ trails, all, onShowAll, lost, onDownload, keepFocus
       {trails.length > FIRST && !all && (
         <div><button type="button" className="btn btn-quiet" ref={keepFocus(() => list.current?.querySelectorAll("li")[FIRST])} onClick={onShowAll}>{ot("dl.showAll")}</button></div>
       )}
-    </Group>
-  );
-}
-
-/** The button stays while it's asked again, and the words in the status say how that goes. */
-export function NotOnPhoneFailed({ asking, onRetry, keepFocus }: { asking: boolean; onRetry: () => void } & Pick<Props, "keepFocus">) {
-  return (
-    <Group>
-      <p role="status">{ot(asking ? "dl.elsewhereLoading" : "dl.elsewhereFailed")}</p>
-      <div><button type="button" className="btn" ref={keepFocus(() => document.getElementById("nh-h"))} onClick={onRetry}>{ot("dl.tryAgain")}</button></div>
-    </Group>
-  );
-}
-
-function Group({ action, children }: { action?: ReactNode; children: ReactNode }) {
-  return (
-    <section className="group" aria-labelledby="nh-h">
-      <div className="section-head"><h3 id="nh-h" tabIndex={-1}>{ot("dl.elsewhere")}</h3>{action}</div>
-      {children}
     </section>
   );
 }
+
+/**
+ * The button stays while it's asked again, and the words in the status say how that goes. Always on the page, with nothing
+ * in it until then: a status that comes with its words often isn't read out.
+ */
+export function NotOnPhoneFailed({ failed, asking, onRetry, keepFocus }: { failed: boolean; asking: boolean; onRetry: () => void } & Pick<Props, "keepFocus">) {
+  return (
+    <section className={failed ? "group" : "visually-hidden"} aria-labelledby={failed ? "nh-h" : undefined}>
+      {failed && <GroupHead />}
+      <p role="status">{failed && ot(asking ? "dl.elsewhereLoading" : "dl.elsewhereFailed")}</p>
+      {failed && <div><button type="button" className="btn" ref={keepFocus(() => document.getElementById("nh-h"))} onClick={onRetry}>{ot("dl.tryAgain")}</button></div>}
+    </section>
+  );
+}
+
+const GroupHead = ({ action }: { action?: ReactNode }) => <div className="section-head"><h3 id="nh-h" tabIndex={-1}>{ot("dl.elsewhere")}</h3>{action}</div>;
