@@ -42,6 +42,16 @@ describe("who may moderate", () => {
     expect((await post(member, "/v1/moderation/review/00000000-0000-7000-8000-000000000000", { action: "approve" })).status).toBe(403);
   });
 
+  it("refuses a decision made as another moderator", async () => {
+    const id = await review(await fresh("whom"), "Decided by whom?");
+    const headers = browser({ cookie: sam, "Idempotency-Key": uuidv7(), "X-Account-Id": "someone-else" });
+    for (const path of [`/v1/moderation/review/${id}`, `/v1/appeals/${id}/decide`]) {
+      const res = await api.app.request(path, { method: "POST", headers, body: JSON.stringify({ action: "approve" }) });
+      expect([res.status, await res.json()]).toEqual([409, { error: "wrong_account" }]);
+    }
+    expect(await stateOf(id)).toBe("pending");
+  });
+
   it("won't let a moderator decide on their own post", async () => {
     const id = await review(sam, "My own review as staff.");
     expect((await post(sam, `/v1/moderation/review/${id}`, { action: "remove", reason: "spam" })).status).toBe(403);

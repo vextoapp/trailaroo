@@ -6,6 +6,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { v7 as uuidv7 } from "uuid";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
+import { writer } from "@/lib/account";
 import { outbox } from "@/lib/outbox";
 import { PhotoPicker, type Picked } from "./photo-picker";
 
@@ -58,6 +59,7 @@ export default function WriteReviewSheet({ open, onClose, slug, trailName, onPos
     if (photos.some((p) => p.status === "done" && !p.altText.trim())) return setError("photos.altNeeded");
     setBusy(true);
     setError(undefined);
+    const by = writer(); // whoever pressed Post, even if someone else signs in while photos upload
     // Pressing Post while photos upload waits for them (up to 2 minutes), then posts.
     for (let waited = 0; photosNow.current.some((p) => p.status === "uploading") && waited < 120_000; waited += 200) await new Promise((r) => setTimeout(r, 200));
     const uploaded = photosNow.current.filter((p) => p.status === "done" && p.upload);
@@ -71,7 +73,7 @@ export default function WriteReviewSheet({ open, onClose, slug, trailName, onPos
       const up = p.upload;
       if (!up) continue;
       const patch = { altText: p.altText.trim() !== up.altText ? p.altText.trim() : undefined, license: p.license !== "CC-BY-SA-4.0" ? p.license : undefined, pinToTrail: p.pin || undefined };
-      if (patch.altText || patch.license || patch.pinToTrail) await box.enqueue({ method: "PATCH", path: `/v1/photos/${up.id}`, body: patch });
+      if (patch.altText || patch.license || patch.pinToTrail) await box.enqueue({ method: "PATCH", path: `/v1/photos/${up.id}`, body: patch, ...by });
     }
     const payload = { rating, body: body.trim() || undefined, tags, conditions, hikedOn, difficultyFelt: felt, parking, photoIds: uploaded.map((p) => p.upload?.id).filter(Boolean) };
     const key = uuidv7(); // known before sending, so only this write's answer counts
@@ -90,7 +92,7 @@ export default function WriteReviewSheet({ open, onClose, slug, trailName, onPos
         off();
       });
     });
-    await box.enqueue({ method: "POST", path: `/v1/trails/${slug}/reviews`, body: payload, key });
+    await box.enqueue({ method: "POST", path: `/v1/trails/${slug}/reviews`, body: payload, key, ...by });
     if (!navigator.onLine) {
       setBusy(false);
       reset();

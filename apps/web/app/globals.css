@@ -279,3 +279,5 @@ html[data-seen-home] .newhere { display: none; }
 /* The logbook (docs/mockups/profile.html): its place on the You page is kept while its code loads. */
 .logbook-slot { min-height: 6rem; }
 .log-note { margin-top: var(--space-2); }
+.wait-row { flex-wrap: wrap; }
+.wait-row > .grow { flex-basis: 15rem; }

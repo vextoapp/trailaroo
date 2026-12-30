@@ -4,8 +4,8 @@
 // Load only from lazy chunks: Dexie stays out of first-load JS.
 import Dexie, { type DexieOptions, type EntityTable } from "dexie";
 import { v7 as uuidv7 } from "uuid";
-import { signedInAccount } from "./account";
-import { sessionEpoch } from "./signed-in";
+import { lastAccount, signedInAccount, type Writer, writer } from "./account";
+import { isSignedIn, markSignedIn, onSessionChange, sessionEpoch } from "./signed-in";
 
 export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 export type EntryState = "queued" | "failed" | "expired";
@@ -21,12 +21,16 @@ export type OutboxEntry = {
   error?: string;
   /** The account the write is for: it waits while anyone else (or no one) is signed in, and is never sent under them. */
   owner?: string;
+  /** The session it was written in (signed-in.ts > sessionEpoch), when the account wasn't known then. */
+  session?: string;
 };
 export type OutboxEvent =
   | { type: "sent"; key: string; status: number; body: unknown }
   | { type: "failed"; key: string; status: number; error: string }
   | { type: "expired"; key: string }
   | { type: "sign-in-needed" }
+  /** The API says the session is no longer the account a write named. */
+  | { type: "wrong-account" }
   | { type: "changed" };
 
 /** The API keeps idempotency keys 7 days; an entry is never replayed after 6, so a replay can't outlive its key. */
@@ -36,13 +40,25 @@ export const MAX_SERVER_ERRORS = 8;
 /** Wait before trying again after a server error or a rate limit: 5 s, doubling, up to 5 minutes. */
 export const backoffMs = (attempts: number) => Math.min(5000 * 2 ** Math.max(0, attempts - 1), 5 * 60_000);
 
-/**
- * `autoFlush: false` lets tests decide when sending happens. `account` is who is signed in now (for writes with an
- * owner); `epoch` changes whenever the session does (signed-in.ts), so an answer that crossed a change isn't trusted.
- */
-type Deps = { dexie?: DexieOptions; fetch?: typeof fetch; now?: () => number; name?: string; autoFlush?: boolean; account?: () => Promise<string | undefined>; epoch?: () => string };
+/** backoffMs step (80 s) before asking again who is signed in: just over how long lib/account.ts keeps a failed answer. */
+const UNKNOWN_WAIT = 5;
 
-export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), now = Date.now, name = "trailaroo", autoFlush = true, account, epoch = () => "" }: Deps = {}) {
+/**
+ * Whether a write with no owner was made in this session, so it's by whoever that is. Writes from before each had an
+ * owner or a session (Dec 2026) go by time: made since this sign-in, whose marker starts with when it was. Not for
+ * deleting an account: that's never guessed.
+ */
+export const inSession = (e: OutboxEntry, epoch: string): boolean =>
+  e.session !== undefined ? e.session === epoch : !isAccountDelete(e) && e.createdAt >= Number.parseFloat(epoch);
+export const isAccountDelete = (e: OutboxEntry): boolean => e.method === "DELETE" && e.path === "/v1/me";
+
+/**
+ * `autoFlush: false` lets tests decide when sending happens. `account` is who is signed in now: only their writes are
+ * sent. `by` says who a new write is by; `epoch` changes whenever the session does (signed-in.ts), so an answer that crossed a change isn't trusted.
+ */
+type Deps = { dexie?: DexieOptions; fetch?: typeof fetch; now?: () => number; name?: string; autoFlush?: boolean; account?: () => Promise<string | undefined>; by?: () => Writer; epoch?: () => string };
+
+export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), now = Date.now, name = "trailaroo", autoFlush = true, account, by = () => ({}), epoch = () => "" }: Deps = {}) {
   const db = new Dexie(name, dexie) as Dexie & { outbox: EntityTable<OutboxEntry, "key"> };
   db.version(1).stores({ outbox: "key, createdAt" });
   const listeners = new Set<(e: OutboxEvent) => void>();
@@ -75,7 +91,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     try {
       res = await doFetch(entry.path, {
         method: entry.method,
-        headers: { "Content-Type": "application/json", "Idempotency-Key": entry.key },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": entry.key, ...(entry.owner === undefined ? {} : { "X-Account-Id": entry.owner }) },
         body: entry.body === undefined ? undefined : JSON.stringify(entry.body),
         credentials: "same-origin",
       });
@@ -91,6 +107,10 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     // The session changed while it was on its way: a refusal may be about someone else's session. It stays queued,
     // and is sent again (answered for the session it then goes under, since keys are per account).
     if (entry.owner !== undefined && epoch() !== asOf) return "next";
+    if (res.status === 409 && (body as { error?: string } | null)?.error === "wrong_account") {
+      emit({ type: "wrong-account" });
+      return "next"; // nothing was saved: it waits for its owner
+    }
     if (res.status === 401) {
       emit({ type: "sign-in-needed" });
       return "stop";
@@ -115,6 +135,18 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     return "next";
   }
 
+  /** The write, if it's `me`'s to send. One with no owner yet gets it now if it was made in this session; else it's never guessed. */
+  async function ownedBy(entry: OutboxEntry, me: string | undefined): Promise<OutboxEntry | undefined> {
+    if (entry.owner !== undefined) return entry.owner === me ? entry : undefined;
+    if (!inSession(entry, epoch())) return undefined;
+    if (me === undefined) {
+      if (globalThis.navigator?.onLine) later(UNKNOWN_WAIT); // online, but the API couldn't say who this is: ask again
+      return undefined;
+    }
+    const named = await db.outbox.where("key").equals(entry.key).and((w) => w.owner === undefined).modify({ owner: me });
+    return named ? { ...entry, owner: me } : undefined; // else another tab named or sent it meanwhile
+  }
+
   /**
    * Sends queued writes oldest first, stopping at the first one that can't be sent yet. One flush runs at a time;
    * a flush asked for while one runs makes it go round again, so a write added mid-flush isn't left waiting, nor is
@@ -132,9 +164,13 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
           const queued = (await db.outbox.orderBy("createdAt").toArray()).filter((e) => e.state === "queued");
           let result: Awaited<ReturnType<typeof sendOne>> = "next";
           for (const entry of queued) {
-            // A write for one account waits while anyone else is signed in; the writes behind it still go.
-            if (entry.owner !== undefined && account && (await account()) !== entry.owner) continue;
-            result = await sendOne(entry);
+            // A write waits while anyone but its owner is signed in; the writes behind it still go.
+            const me = await account?.();
+            const still = await db.outbox.get(entry.key); // discarded or sent (here or in another tab) since the queue was read?
+            if (still?.state !== "queued") continue;
+            const owned = account ? await ownedBy(still, me) : still;
+            if (!owned) continue;
+            result = await sendOne(owned);
             if (result !== "next") break;
           }
           if (result === "stop") break;
@@ -150,9 +186,11 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
   return {
     /** Saves a write on this device and starts sending. Returns its key; watch `subscribe` for the result. */
     /** `key` lets a caller watch for this write's answer before it can arrive. */
-    async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string; owner?: string }): Promise<string> {
+    async enqueue(req: { method: WriteMethod; path: string; body?: unknown; key?: string } & Writer): Promise<string> {
       const { key = uuidv7(), ...write } = req;
-      await db.outbox.add({ key, ...write, createdAt: now(), attempts: 0, state: "queued" });
+      // Worked out before anything is waited for: who is signed in can change meanwhile.
+      const who = req.owner === undefined && req.session === undefined ? by() : {};
+      await db.outbox.add({ key, ...write, ...who, createdAt: now(), attempts: 0, state: "queued" });
       emit({ type: "changed" });
       if (autoFlush) void flush();
       return key;
@@ -161,13 +199,31 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     entries: () => db.outbox.orderBy("createdAt").toArray(),
     /** Sends a failed or expired write again as a new write (new key), or drops it. */
     async retry(key: string): Promise<string | undefined> {
-      const old = await db.outbox.get(key);
-      if (!old) return undefined;
-      await db.outbox.delete(key);
-      return this.enqueue({ method: old.method, path: old.path, body: old.body, owner: old.owner });
+      // In one step: if the new write can't be saved, the old one stays.
+      const fresh = await db.transaction("rw", db.outbox, async () => {
+        const old = await db.outbox.get(key);
+        if (!old) return undefined;
+        const { method, path, body, owner } = old;
+        await db.outbox.delete(key);
+        return db.outbox.add({ key: uuidv7(), method, path, body, ...(owner === undefined ? by() : { owner }), createdAt: now(), attempts: 0, state: "queued" });
+      });
+      emit({ type: "changed" });
+      if (fresh === undefined) return undefined;
+      if (autoFlush) void flush();
+      return fresh;
     },
-    discard: async (key: string) => {
-      await db.outbox.delete(key);
+    /** Gives a write nobody was known for to the person who says it's theirs, and sends it. */
+    async claim(key: string, owner: string): Promise<void> {
+      // Only while it still has no owner: another tab may have claimed it since this page was drawn.
+      const claimed = await db.outbox.where("key").equals(key).and((w) => w.owner === undefined).modify({ owner });
+      const e = await db.outbox.get(key);
+      if (!claimed) emit({ type: "changed" });
+      else if (e && (e.state === "expired" || now() - e.createdAt > MAX_AGE_MS)) await this.retry(key);
+      else if (autoFlush) void flush();
+    },
+    /** `shown`: the write as the person saw it. It's kept if it's someone else's by now (claimed in another tab). */
+    discard: async (key: string, shown?: Pick<OutboxEntry, "owner">) => {
+      await db.outbox.where("key").equals(key).and((w) => !shown || w.owner === shown.owner).delete();
       emit({ type: "changed" });
     },
     subscribe(listener: (e: OutboxEvent) => void): () => void {
@@ -197,12 +253,22 @@ export async function dropRecordingWrites(box: { entries: () => Promise<OutboxEn
   for (const e of await box.entries()) if (isRecordingWrite(e)) await box.discard(e.key);
 }
 
+/** Drops everything a deleted account still had waiting: there's no one left to send it as. */
+export async function dropWritesOf(owner: string): Promise<void> {
+  const box = outbox();
+  for (const e of await box.entries()) if (e.owner === owner) await box.discard(e.key);
+}
+
 let shared: Outbox | undefined;
-/** The app's one outbox. Sends again when the browser comes back online and when the app starts. */
+/** The app's one outbox. Sends again when the browser comes back online, when the session changes and when the app starts. */
 export function outbox(): Outbox {
   if (!shared) {
-    const box = createOutbox({ account: signedInAccount, epoch: sessionEpoch });
+    const box = createOutbox({ account: async () => (await signedInAccount()) ?? lastAccount(), by: writer, epoch: sessionEpoch });
     shared = box;
+    // The cookie changed before any page could say so (an emailed link in another tab): a new session, asked about afresh.
+    // Not after a sign-out the marker couldn't follow: a late refusal doesn't sign anyone back in.
+    box.subscribe((e) => e.type === "wrong-account" && isSignedIn() && markSignedIn(true));
+    onSessionChange(() => void box.flush());
     window.addEventListener("online", () => void box.flush());
     void box.flush();
   }

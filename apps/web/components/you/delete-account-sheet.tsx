@@ -6,7 +6,7 @@ import type { Key } from "@/lib/mod-text";
 import { sendAndWait } from "@/lib/send";
 
 /** Confirms deleting the account (docs/mockups/profile.html "Delete your account?"). */
-export default function DeleteAccountSheet({ onClose, onDeleted }: { onClose: () => void; onDeleted: () => void }) {
+export default function DeleteAccountSheet({ account, onClose, onDeleted }: { /** The account on the page: someone else may have signed in in another tab since. */ account: string; onClose: () => void; onDeleted: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Key>();
 
@@ -14,7 +14,7 @@ export default function DeleteAccountSheet({ onClose, onDeleted }: { onClose: ()
     // Offline, nothing is queued: deleting an account shouldn't happen later by surprise.
     if (!navigator.onLine) return setError("delete.offline");
     setBusy(true);
-    const res = await sendAndWait({ method: "DELETE", path: "/v1/me", body: { confirm: "delete" } });
+    const res = await sendAndWait({ method: "DELETE", path: "/v1/me", body: { confirm: "delete" }, owner: account });
     setBusy(false);
     if (res === "queued") return setError("delete.queued");
     if (res.ok) {

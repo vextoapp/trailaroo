@@ -68,6 +68,13 @@ export function lastAccount(): string | undefined {
   return isSignedIn() && sessionShared() && seen?.epoch === sessionEpoch() ? seen.id : undefined;
 }
 
+/** Who a write is by, worked out as it's made: the account or, until it's known, the session it was made in. */
+export type Writer = { owner?: string; session?: string };
+export function writer(): Writer {
+  const owner = lastAccount();
+  return owner === undefined ? { session: sessionEpoch() } : { owner };
+}
+
 /** Forget the account (signed in or out, or the API said the session ended). */
 export const forgetAccount = () => {
   known = undefined;
