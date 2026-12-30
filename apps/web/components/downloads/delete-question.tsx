@@ -12,7 +12,7 @@ export const asksFirst = (entry: Entry): boolean => !navigator.onLine && worksOf
  * Stops the second tap of a double tap from pressing what was under the question. It only looks at the next click, then
  * it's gone: a separate tap is the first of its own (`detail` 1, or 0 from a keyboard), so it's let through.
  */
-const dropSecondTap = () =>
+export const dropSecondTap = () =>
   window.addEventListener("click", (next) => {
     if (next.detail <= 1) return;
     next.preventDefault();

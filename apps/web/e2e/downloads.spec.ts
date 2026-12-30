@@ -1256,31 +1256,38 @@ const loseSignal = (page: Page, context: BrowserContext) =>
 const signalJustLost = (page: Page) => page.evaluate(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
 /**
  * Two quick taps in one place, by touch on the phone. The times are given, so a slow machine can't pull them apart.
- * Returns what each one landed on.
+ * `between`: what the page does before the second one. Returns what each one landed on.
  */
-async function doubleTap(page: Page, context: BrowserContext, on: Locator, isMobile: boolean): Promise<string[]> {
+async function doubleTap(page: Page, context: BrowserContext, on: Locator, isMobile: boolean, between: () => Promise<unknown> = async () => {}): Promise<string[]> {
+  await on.scrollIntoViewIfNeeded();
   const { x, y, width, height } = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).parse(await on.boundingBox());
   const at = { x: x + width / 2, y: y + height / 2 };
   await page.evaluate(() => {
     const tapped: string[] = [];
     Object.assign(window, { tapped });
-    window.addEventListener("click", (e) => { if (e.target instanceof Element) tapped.push(`${e.detail} ${e.target.id || e.target.textContent}`); }, true);
+    window.addEventListener("click", (e) => { if (e.target instanceof Element) tapped.push(`${e.detail} ${e.target.id || e.target.closest("button")?.ariaLabel || e.target.textContent}`); }, true);
   });
   if (isMobile) {
     const cdp = await context.newCDPSession(page);
     const now = Date.now() / 1000;
     for (const after of [0, 0.1]) {
+      if (after) await between();
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at], timestamp: now + after });
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: now + after + 0.02 });
     }
     await cdp.detach();
-  } else await page.mouse.dblclick(at.x, at.y);
+  } else {
+    await page.mouse.click(at.x, at.y);
+    await between();
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.up({ clickCount: 2 });
+  }
   const tapped = () => page.evaluate(() => (window as unknown as { tapped: string[] }).tapped);
   await expect.poll(async () => (await tapped()).length).toBe(2);
   return tapped();
 }
 /** Puts something all over the screen, so it's what lies under the question. */
-const layUnder = (page: Page, selector: string) => page.addStyleTag({ content: `${selector} { position: fixed; inset: 0; width: 100vw; height: 100vh; }` });
+const layUnder = (page: Page, selector: string) => page.addStyleTag({ content: `${selector} { position: fixed; inset: 0; width: 100vw; height: 100vh; border-radius: 0; }` });
 /** Another tab with the app open. Returns what deletes the fixture trail's download there. */
 async function anotherTab(context: BrowserContext): Promise<() => Promise<void>> {
   const other = await context.newPage();
@@ -2780,6 +2787,74 @@ for (const [what, selector, landed] of [["a trail's link", ".downloads .row a", 
     if (selector !== "#auto-dl") return;
     await page.locator(selector).click(); // the next tap counts
     await expect(page.locator(selector)).not.toBeChecked();
+  });
+}
+
+test("a double tap on a download's X deletes that one only, and a later tap counts", async ({ page, context, isMobile }) => {
+  await openSavedSettled(page);
+  await putRows(page, OFFLINE_ROWS);
+  const next = page.getByRole("button", { name: "Delete Newer Walk download" });
+  const gone = () => expect(rowOf(page, "Ready Walk")).toHaveCount(0).then(() => layUnder(page, '[aria-label="Delete Newer Walk download"]'));
+  expect(await doubleTap(page, context, page.getByRole("button", { name: "Delete Ready Walk download" }), isMobile, gone)).toEqual(["1 Delete Ready Walk download", "2 Delete Newer Walk download"]);
+  await settle(page);
+  await expect(downloadsHere(page).locator(".rows .dl")).toHaveCount(2);
+  await next.click();
+  await expect(rowOf(page, "Newer Walk")).toHaveCount(0);
+  await expect(rowOf(page, "Updating Walk")).toHaveCount(1);
+});
+
+test("holding Enter on a download's X deletes that one only", async ({ page }) => {
+  await openSavedSettled(page);
+  await putRows(page, OFFLINE_ROWS);
+  await page.getByRole("button", { name: "Delete Ready Walk download" }).focus();
+  await page.keyboard.down("Enter");
+  const next = page.getByRole("button", { name: "Delete Newer Walk download" });
+  await expect(next).toBeFocused();
+  for (let i = 0; i < 5; i++) await page.keyboard.down("Enter"); // still held: each is a repeat
+  await page.keyboard.up("Enter");
+  await settle(page);
+  await expect(downloadsHere(page).locator(".rows .dl")).toHaveCount(2);
+  await next.press("Enter");
+  await expect(rowOf(page, "Newer Walk")).toHaveCount(0);
+});
+
+test("a double tap on Delete all only asks, and one on its question presses nothing under it", async ({ page, context, isMobile }) => {
+  await openSavedSettled(page);
+  await putRows(page, OFFLINE_ROWS);
+  const open = downloadsHere(page).getByRole("button", { name: "Delete all" });
+  const ask = page.getByRole("dialog", { name: "Delete all downloads?" });
+  const confirm = ask.getByRole("button", { name: "Delete all" });
+  const over = await layUnder(page, "dialog[open] .btn-danger"); // as it can be on a phone with large text
+  expect(await doubleTap(page, context, open, isMobile, () => expect(ask).toBeVisible())).toEqual(["1 Delete all", "2 Delete all"]);
+  await settle(page);
+  await expect(ask).toBeVisible();
+  await expect(rowOf(page, "Ready Walk")).toHaveCount(1);
+  await over.evaluate((style) => (style as HTMLStyleElement).remove());
+  await layUnder(page, "#auto-dl");
+  expect(await doubleTap(page, context, confirm, isMobile)).toEqual(["1 Delete all", "2 auto-dl"]);
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  await settle(page);
+  const auto = page.locator("#auto-dl");
+  await expect(auto).toBeChecked();
+  await auto.click(); // the next tap counts
+  await expect(auto).not.toBeChecked();
+});
+
+for (const [landed, selector] of [["Download all", ".downloads .group .section-head .btn"], ["Download Memorial Parks Walk", '[aria-label="Download Memorial Parks Walk"]']] as const) {
+  test(`a double tap on Download under the saved trails never presses ${landed}`, async ({ page, context, isMobile }) => {
+    await serveMap(context);
+    await signInByEmail(page, newEmail("dl-twice"));
+    await saveElsewhere(page, SIX.slice(0, 3).map(([slug]) => slug));
+    await page.goto("/saved");
+    const [, name] = SIX[0];
+    const first = elsewhere(page).getByRole("button", { name: `Download ${name}` });
+    await expect(first).toBeVisible();
+    const moved = () => expect(elsewhere(page).getByRole("listitem")).toHaveCount(2).then(() => layUnder(page, selector)); // up into the downloads, and the rest shifts
+    expect(await doubleTap(page, context, first, isMobile, moved)).toEqual([`1 Download ${name}`, `2 ${landed}`]);
+    await settle(page);
+    await expect(elsewhere(page).getByRole("listitem")).toHaveCount(2);
+    await elsewhere(page).getByRole("button", { name: landed }).click(); // the next tap counts
+    await expect(elsewhere(page).getByRole("listitem")).toHaveCount(landed === "Download all" ? 0 : 1);
   });
 }
 

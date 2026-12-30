@@ -12,7 +12,7 @@ import { nameFromSlug } from "@/lib/downloads/on-phone";
 import { updateMap } from "@/lib/downloads/upkeep";
 import { isIosBrowser } from "@/lib/install";
 import { trailCount } from "@/lib/list-text";
-import { asksFirst, DeleteQuestion } from "./delete-question";
+import { asksFirst, DeleteQuestion, dropSecondTap } from "./delete-question";
 import DownloadStateBox, { StatusLine, sizeOf } from "./download-state";
 import { IosGuide } from "./ios-guide";
 import { lookAfter } from "./look-after";
@@ -147,7 +147,20 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
                 <DownloadStateBox slug={slug} inList={{ name, entry, caughtUp }}>
                   {failed === osmId && <StatusLine icon="i-alert" words={ot("dl.deleteFailed")} />}
                 </DownloadStateBox>
-                <button type="button" className="btn btn-icon btn-quiet" aria-label={ot("dl.deleteName", { name })} onClick={() => (asksFirst(entry) ? setAskingFor({ osmId, name }) : remove(osmId, name))}><Icon id="i-close" small /></button>
+                <button
+                  type="button"
+                  className="btn btn-icon btn-quiet"
+                  aria-label={ot("dl.deleteName", { name })}
+                  // The next row's button takes this one's place and its focus: a double tap or a held Enter deletes one only.
+                  onKeyDown={(e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); }}
+                  onClick={(e) => {
+                    if (e.detail > 1) return;
+                    if (asksFirst(entry)) setAskingFor({ osmId, name });
+                    else remove(osmId, name);
+                  }}
+                >
+                  <Icon id="i-close" small />
+                </button>
               </li>
             ))}
           </ul>}
@@ -175,7 +188,18 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
         <p>{ot("dl.deleteAllBody")}</p>
         <div className="actions">
           <button type="button" className="btn" onClick={(e) => e.currentTarget.closest("dialog")?.close()}>{ot("dl.deleteAllKeep")}</button>
-          <button type="button" className="btn btn-danger" onClick={(e) => { e.currentTarget.closest("dialog")?.close(); removeAll(); }}>{ot("dl.deleteAll")}</button>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={(e) => {
+              if (e.detail > 1) return; // as in DeleteQuestion
+              e.currentTarget.closest("dialog")?.close();
+              dropSecondTap();
+              removeAll();
+            }}
+          >
+            {ot("dl.deleteAll")}
+          </button>
         </div>
       </Sheet>
       <IosGuide open={guideFor !== undefined} many={guideFor !== undefined && guideFor.length > 1} onClose={() => setGuideFor(undefined)} onAnyway={() => { setGuideFor(undefined); if (guideFor) download(guideFor, aboutThese(guideFor)); }} />

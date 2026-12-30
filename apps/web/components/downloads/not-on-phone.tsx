@@ -1,6 +1,6 @@
 "use client";
 import { ot } from "@trailaroo/core/offline-i18n";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import * as z from "zod/mini";
 import { Icon } from "@/components/icon";
 import { osmIdOf } from "@/lib/downloads/db";
@@ -80,8 +80,12 @@ type Props = {
 export function NotOnPhone({ trails, all, onShowAll, lost, onDownload, keepFocus }: Props) {
   const list = useRef<HTMLUListElement>(null);
   const shown = all ? trails : trails.slice(0, FIRST);
+  /** Not for the second tap of a double tap: the first one has moved another button under it. */
+  const download = (slugs: string[]) => (e: MouseEvent) => {
+    if (e.detail <= 1) onDownload(slugs);
+  };
   return (
-    <Group action={<button type="button" className="btn" ref={keepFocus()} onClick={() => onDownload(trails.map(({ slug }) => slug))}>{ot("dl.downloadAll")}</button>}>
+    <Group action={<button type="button" className="btn" ref={keepFocus()} onClick={download(trails.map(({ slug }) => slug))}>{ot("dl.downloadAll")}</button>}>
       <ul className="rows" ref={list}>
         {shown.map(({ slug, name }, i) => (
           <li key={slug} className="row" tabIndex={i === FIRST ? -1 : undefined} ref={keepFocus(() => [...(list.current?.querySelectorAll("button") ?? [])].at(Math.min(i, shown.length - 2)))}>
@@ -89,7 +93,7 @@ export function NotOnPhone({ trails, all, onShowAll, lost, onDownload, keepFocus
               <strong>{name}</strong>
               {lost.includes(slug) && <StatusLine icon="i-alert" words={ot("dl.failedLine")} />}
             </div>
-            <button type="button" className="btn" aria-label={ot("dl.downloadName", { name })} onClick={() => onDownload([slug])}><Icon id="i-download" small />{ot("dl.download")}</button>
+            <button type="button" className="btn" aria-label={ot("dl.downloadName", { name })} onClick={download([slug])}><Icon id="i-download" small />{ot("dl.download")}</button>
           </li>
         ))}
       </ul>
