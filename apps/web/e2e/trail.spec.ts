@@ -249,9 +249,14 @@ test("weather loads when scrolled to", async ({ page }) => {
   await page.waitForTimeout(500);
   expect(asked).toEqual([]);
 
+  const answer = page.waitForResponse((r) => new URL(r.url()).pathname.startsWith("/weather/"));
   await scrollToWeather(page);
   const w = weather(page);
-  await expect(w.getByRole("list", { name: "Forecast for the next 7 days" }).getByRole("listitem")).toHaveCount(7);
+  // The server keeps a forecast for an hour. One it fetched before midnight in Canberra starts with a day that's over, which isn't shown.
+  const { fetchedAt } = z.object({ fetchedAt: z.number() }).parse(await (await answer).json());
+  const day = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(ms);
+  const days = day(fetchedAt * 1000) < day(Date.now()) ? 6 : 7;
+  await expect(w.getByRole("list", { name: "Forecast for the next 7 days" }).getByRole("listitem")).toHaveCount(days);
   for (const text of [/^UV \d+, [a-z ]+$/, /^Wind \d+ km\/h (N|NE|E|SE|S|SW|W|NW)$/, /^Rain chance \d+%$/, /^Rain in the last 72 hours: \d+(\.\d)? mm$/, /^Sunrise \d+:\d\d am, sunset \d+:\d\d pm$/]) {
     await expect(w.getByText(text)).toBeVisible();
   }

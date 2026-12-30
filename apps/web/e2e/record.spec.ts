@@ -85,18 +85,20 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
   // The 100 m between the two stretches is walked while no page is open: a gap, never distance.
   const second = stretch(line, 300, 400);
   expect(second.length).toBeGreaterThan(1);
+  // Counts the positions the page is given, not the ones sent: the browser can give two that are alike as one.
+  await page.addInitScript(() => {
+    const watch = Geolocation.prototype.watchPosition;
+    Geolocation.prototype.watchPosition = function (given, ...rest) {
+      return watch.call(this, (p) => {
+        sessionStorage.setItem("given", String(Number(sessionStorage.getItem("given")) + 1)); // it outlives the page
+        given(p);
+      }, ...rest);
+    };
+  });
   await startGps(context, page, first[0] as Position);
   await page.goto("/record");
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(distanceStat(page)).toHaveText("0 m");
-
-  // Count every fix walk() hands the browser (the default activity, hiking, keeps every fix).
-  let sent = 0;
-  const setGeolocation = context.setGeolocation.bind(context);
-  context.setGeolocation = (g) => {
-    sent++;
-    return setGeolocation(g);
-  };
 
   // A brisk 3 m/s keeps the fix count (and CI time) down; hiking still keeps every fix at that speed.
   await walk(context, page, first, { speedMps: 3 });
@@ -107,7 +109,7 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
   const before = (await phoneDb(page)).points;
 
   await page.goto("about:blank");
-  await setGeolocation({ longitude: (second[0] as Position)[0], latitude: (second[0] as Position)[1], accuracy: 5 });
+  await context.setGeolocation({ longitude: (second[0] as Position)[0], latitude: (second[0] as Position)[1], accuracy: 5 });
   await page.goto("/record");
   // The recorder carries on by itself.
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -141,10 +143,8 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
   // No point twice, no hole: seq runs 0..n-1.
   const seqs = db.points.map((p) => p.seq).sort((x, y) => x - y);
   expect(seqs).toEqual(seqs.map((_, i) => i));
-  // Every fix sent was kept, exactly. Two more are stored than walk() sent, both a position the browser reports when a
-  // watch starts (it reads the device position straight away): the one set by startGps before the count began, when the
-  // first watch started, and the one standing at the start of the second stretch, when the watch started again on coming back.
-  expect(db.points.length).toBe(sent + 2);
+  // Every position the page was given is stored, exactly (the default activity, hiking, keeps them all).
+  expect(db.points.length).toBe(await page.evaluate(() => Number(sessionStorage.getItem("given"))));
   // The recorder resumed with new fixes after the old ones.
   const lastBefore = before.reduce((m, p) => Math.max(m, p.t), 0);
   const firstAfter = db.points.filter((p) => p.seq >= before.length).reduce((m, p) => Math.min(m, p.t), Number.POSITIVE_INFINITY);
