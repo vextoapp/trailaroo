@@ -133,8 +133,9 @@ export function canDownload(): boolean {
 
 /** Data Saver, which TypeScript doesn't know: only some browsers have it. */
 type WithConnection = Navigator & { connection?: { saveData?: boolean } };
+export const savesData = (): boolean => (navigator as WithConnection).connection?.saveData === true;
 
 /** Whether saving or starting a trail may download it without being asked. In an iPhone browser saving doesn't: the copy would be missing from the installed app. */
 export function mayAutoDownload(why: "save" | "start"): boolean {
-  return canDownload() && autoOn() && !(navigator as WithConnection).connection?.saveData && !(why === "save" && isIosBrowser());
+  return canDownload() && autoOn() && !savesData() && !(why === "save" && isIosBrowser());
 }

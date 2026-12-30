@@ -122,7 +122,7 @@ Progress is announced to screen readers at the start and the end only, not at ea
 
 ### Checking it's really there
 
-When the app opens, when Saved opens, and when a downloaded trail or its record screen opens, the app compares what's stored with the download's own list of pieces. If anything is missing, the mark goes and "Needs downloading again" shows. With signal, and if automatic downloads are on, it repairs itself.
+When the app opens, when Saved opens, and when a downloaded trail or its record screen opens, the app compares what's stored with the download's own list of pieces. If anything is missing, the mark goes and "Needs downloading again" shows. With signal, and if automatic downloads are on and the browser doesn't report Data Saver, it repairs itself.
 
 If a phone clears everything, the list goes too. A signed-in person then sees their saved trails under "Saved, not on this phone". For someone signed out we can't tell, and Downloads is simply empty.
 
