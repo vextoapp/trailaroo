@@ -99,7 +99,7 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 - [ ] Unified search: trails, places, parks, peaks and points of interest, with typo tolerance and results ranked by distance and rating (M2, 29 Nov 2026: done except ranking by rating, which needs M3 ratings)
 - [ ] Filters: difficulty, length, elevation gain, estimated time, route type (loop, out-and-back, point-to-point), activity, features (views, waterfall, lake, river, beach, forest, wildflowers, wildlife, historic, cave), dog policy, kid-friendly, wheelchair-friendly, surface, shade, distance from me, rating, open or closed (M2, 29 Nov 2026: done except rating (M3) and shade (M7); open or closed done in M2 plan 5, 30 Nov 2026)
 - [ ] Sort: most relevant, closest, highest rated, most reviewed, newest, shortest, longest (M2, 29 Nov 2026: done except highest rated and most reviewed, which are M3)
-- [ ] Result cards: photo carousel, mini route map, rating, difficulty, length, estimated time, save and download (M2, 30 Nov 2026: the photo carousel is done, built but untested on real photos because none have been picked yet; rating and save are M3, download M5)
+- [ ] Result cards: photo carousel, mini route map, rating, difficulty, length, estimated time, save and download (M2, 30 Nov 2026: the photo carousel is done, built but untested on real photos because none have been picked yet; rating and save are M3. There's no download button on cards: the heart is the download, and a downloaded trail's card says "Works offline" (M5 part 1, 31 Dec 2026))
 - [x] Map view: clustered trail pins, route lines on zoom, "search this area", synced with the list (side by side on desktop) (done 29 Nov 2026)
 - [x] Last viewed and recent searches (done 29 Nov 2026, kept on the device only)
 - [x] Location: device GPS, a chosen home area or a typed place, editable at any time (done 29 Nov 2026, kept on the device only, never in a link)
@@ -119,7 +119,7 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 - [x] Weather: 7-day and hourly forecast, sunrise and sunset, UV, wind, rain in the last 72 hours, fire danger, official warnings (M2: forecast done in plan 4; fire danger and official warnings done in plan 5, 30 Nov 2026)
 - [ ] Conditions: computed (wet terrain, heat, wind) plus community reports that expire and official park alerts and closures (M2: computed done in plan 4; official alerts and closures done in plan 5, 30 Nov 2026; community reports M3)
 - [ ] Reviews: AI summary that cites its sources, search, filters, likes, the reviewer's linked recording
-- [ ] Actions: download offline, save to a list, share, start navigation, customise route, directions (drive, public transport, walk), report a problem, suggest an edit, export GPX, KML or FIT (M2: share, directions, suggest an edit, GPX and KML done; start navigation done in M4 part 1, 23 Dec 2026; FIT of a trail M4 (FIT of your own recordings is done), download M5, save M3, customise M6, report M3)
+- [ ] Actions: download offline, save to a list, share, start navigation, customise route, directions (drive, public transport, walk), report a problem, suggest an edit, export GPX, KML or FIT (M2: share, directions, suggest an edit, GPX and KML done; start navigation done in M4 part 1, 23 Dec 2026; FIT of a trail M4 (FIT of your own recordings is done), download done in M5 part 1, 31 Dec 2026, save M3, customise M6, report M3)
 - [x] Nearby and similar trails
 - [x] Data sources and attribution, and the date data was last updated
 
@@ -148,9 +148,9 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 
 ### 5. Offline
 
-- [ ] Download a trail: map tiles along a buffer around the route, terrain, trail data, photos and the latest weather
+- [ ] Download a trail: map tiles along a buffer around the route, terrain, trail data, photos and the latest weather (M5 part 1, 31 Dec 2026: built, with browser tests; not ticked until it has been checked on a real iPhone and an Android phone)
 - [ ] Download a map area of any shape
-- [ ] Storage manager: size of each download, update and delete, total quota
+- [ ] Storage manager: size of each download, update and delete, total quota (M5 part 1, 31 Dec 2026: built, under Downloads in Saved; the phone checks are still open)
 - [ ] Offline search over downloaded areas
 - [ ] Reviews, condition reports and recordings made offline sync when back online
 
@@ -337,8 +337,8 @@ Sources: [progressivewebapps.com iOS guide (Sept 2026)](https://progressivewebap
 ### Offline maps
 
 - Public OpenStreetMap tile servers forbid bulk downloading for offline use, so we host our own tiles (see Data sources).
-- A trail download pulls vector tiles for a corridor around the route (zooms 10 to 16), terrain tiles, the trail data and weather. A typical 10 km trail should be a few megabytes; the app shows the exact size before downloading.
-- Tiles are stored in IndexedDB and served by the service worker, so MapLibre reads them as if online.
+- A trail download pulls every map tile within 5 km of the route (zooms 0 to 14) and terrain tile (zooms 0 to 11), the trail data, its page and the weather. Our map files stop at those zooms, and the map enlarges the last one beyond them, as it does online. The ones measured came to about 1.4 to 6 MB of map and terrain. The exact size is shown once it's downloaded, because working it out first would cost extra requests on every trail page.
+- Tiles are stored in IndexedDB. Every map in the app looks there first, then on the network.
 
 ### iPhone-specific handling
 
@@ -431,7 +431,6 @@ Postgres with PostGIS holds everything. Geometry is stored in WGS84 (`geometry(M
 | `edit_suggestions` | trail\_id, user\_id, diff (jsonb), state, reviewer\_id, osm\_changeset\_id | Feeds moderation and OSM upload |
 | `reports` | target\_type, target\_id, reporter\_id, reason, state, resolution | Content moderation queue |
 | `reputation_events` | user\_id, kind, points | Drives contributor trust levels |
-| `downloads` | user\_id, trail\_id or bbox, size\_bytes, version | So the server can tell the app when an offline map is out of date |
 | `push_subscriptions` | user\_id, endpoint, keys, platform, last\_seen | Re-checked on every launch |
 | `popular_times` | trail\_id, dow, hour, score, sample\_n | Aggregated nightly from consenting users' activities; hidden when the sample is too small |
 | `heatmap_tiles` | z, x, y, data | Built nightly from public activities, with privacy zones removed |
@@ -615,10 +614,10 @@ Each gate is a hands-on test on a real phone. The next phase starts only once th
 
 **M5 Offline and install**
 
-- [ ] A trail downloaded at home opens, navigates and records in flight mode on iPhone and Android
+- [ ] A trail downloaded at home opens, navigates and records in flight mode on iPhone and Android (part 1 of M5, downloading a trail, built 31 Dec 2026 and tested in a browser with no signal; the checks on a real iPhone and an Android phone are still open. Part 2 is map areas, part 3 notifications)
 - [ ] Reviews and reports made offline sync once, without duplicates, when back online
 - [ ] Push works on an installed iPhone app and on Android
-- [ ] Explore and trail page items moved from M2: download for offline, on result cards and on the trail page
+- [ ] Explore and trail page items moved from M2: download for offline, on result cards and on the trail page (built 31 Dec 2026; on cards the heart is the download. Ticked with the phone checks)
 
 **M6 Plan and social**
 
@@ -776,6 +775,7 @@ Your Raspberry Pi 3 B+ (1 GB RAM) runs one job: the conditions worker. The rest 
 | Direction on a followed trail (23 Dec 2026) | Progress counts in the direction you walk, because people start at the far end, go round loops the other way and turn back early. It's hidden until the direction is clear, rather than guessed. |
 | Filling a gap along the trail (23 Dec 2026) | It takes the shortest route along the trail and isn't offered across a break of more than 100 m, so it can count too little (a lap or a longer way round) but shouldn't invent distance. The server works out the figure itself and never takes the phone's, and the summary then shows the server's figure. For a hike that's only in the account, each choice is sent on its own (`gapRepairs`) and applied to the gaps as they are when it arrives, so choices made on two phones, or while offline, don't undo each other. |
 | Gaps in GPX and FIT files (23 Dec 2026) | GPX starts a new piece at pauses and open gaps, and at gaps filled along the trail, because the fill has no recorded points and joining the ends would draw a line across country. FIT files still draw straight across gaps and pauses. |
+| Downloading a trail (31 Dec 2026) | Saving a trail or starting it downloads it, which can be turned off; on result cards the heart is the download, so there's no second button. There's no `downloads` table on the server: the map file's version tag tells the phone when its map is out of date, so we never learn which trails someone carries. The design is docs/superpowers/specs/2026-12-29-m5-trail-downloads-design.md. |
 
 **Still open (sensible defaults so building isn't blocked)**
 

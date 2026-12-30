@@ -116,7 +116,7 @@ One set of words everywhere (trail page, Save sheet, Saved, record screen):
 | Updating to a newer map | "Works offline" with "Updating, 40%" under it; the old map works until the new one is complete |
 | Pieces missing | Needs downloading again |
 
-Update and Update all are hidden with no signal: the words are then just "Works offline".
+Update and Update all are hidden when the browser says there's no signal: the words are then just "Works offline".
 
 Progress is announced to screen readers at the start and the end only, not at each step. No state relies on colour alone.
 
