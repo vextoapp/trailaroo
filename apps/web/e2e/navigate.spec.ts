@@ -813,7 +813,9 @@ test("the trail is on the phone however the link is opened, and picking another 
   const kept = async (p: Page) => z.array(z.object({ slug: z.string() })).parse(JSON.parse((await p.evaluate(() => localStorage.getItem("record-follow-trail"))) ?? "[]")).map((t) => t.slug);
   expect(await kept(page)).toEqual([]);
   if (isMobile) {
-    // A finger that starts on the link and scrolls keeps nothing; a long press does.
+    // A finger that starts on the link and scrolls keeps nothing; a long press does. The page's clock is stopped: it also
+    // runs by itself, and on a busy machine the time between two steps here can pass for a long press.
+    await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 10_000);
     const press = (type: string) => link.dispatchEvent(type, { pointerType: "touch", bubbles: true });
     await press("pointerdown");
     await page.clock.runFor(100);
@@ -823,6 +825,7 @@ test("the trail is on the phone however the link is opened, and picking another 
     await press("pointerdown");
     await page.clock.runFor(450);
     await press("pointercancel");
+    await page.clock.resume();
   } else {
     await link.click({ button: "right" });
   }
