@@ -46,7 +46,9 @@
   .demo .group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .demo .segmented button { min-height: 36px; padding: 0 var(--space-3); font-size: var(--step--1); }
 
-  .ready { display: grid; gap: var(--space-5); max-width: 640px; }
+  .ready { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); max-width: 640px; }
+  .ready > .rows .row { flex-wrap: wrap; } .ready > .rows .grow { min-width: min-content; } /* with large text "Change" goes under the trail's name, not over it */
+  @media (max-width: 340px) { .ready .dl .btn { padding: 0 var(--space-3); } } /* fits with text twice the size */
   .follow { display: flex; align-items: center; gap: var(--space-3); }
   .settings-rows .row label { flex: 1; display: grid; gap: 2px; cursor: pointer; }
   .start:disabled { background: var(--surface-2); border-color: var(--border); color: var(--text-muted); cursor: not-allowed; }
@@ -167,6 +169,7 @@
       <button type="button" data-set="dl=stale" aria-pressed="false">Newer map</button>
       <button type="button" data-set="dl=updating" aria-pressed="false">Updating</button>
       <button type="button" data-set="dl=missing" aria-pressed="false">Pieces missing</button>
+      <button type="button" data-set="dl=cannot" aria-pressed="false">Browser can't keep it</button>
     </div>
     <div class="segmented" role="group" aria-label="Loading the trail">
       <button type="button" data-set="load=ok" aria-pressed="true">Trail loaded</button>
@@ -246,7 +249,8 @@
       <li class="when-trail"><div class="row"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-map"/></svg></span><div class="grow"><span class="meta">Map</span>
         <div class="dl">
           <button type="button" class="btn" data-dl-in="none" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
-          <p class="meta" data-dl-in="none">Without it, the map needs signal.</p>
+          <!-- A private window can't keep a download, so none is offered. -->
+          <p class="meta" data-dl-in="cannot">The map needs a connection.</p>
           <p class="status-line" data-dl-in="waiting"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Waiting to download</p>
           <p class="status-line" data-dl-in="downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Downloading, 40%</p>
           <p class="status-line" data-state="pending" data-dl-in="paused"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Carries on when you have signal</p>
@@ -262,6 +266,8 @@
           <div class="bar" aria-hidden="true" data-dl-in="downloading updating"><span style="width: 40%"></span></div>
           <p class="status-line" data-state="pending" data-dl-in="missing"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Needs downloading again</p>
           <button type="button" class="btn" data-dl-in="noroom missing" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
+          <!-- With no signal it shows in every state that doesn't work offline. -->
+          <p class="meta" data-dl-in="none paused">Without it, the map needs signal.</p>
           <!-- Read out when a download starts and when it stops, never at each step. -->
           <p class="visually-hidden" role="status"><span data-dl-in="downloading">Downloading for offline</span><span data-dl-in="updating">Updating the map. It still works offline</span><span data-dl-in="ready">Works offline</span><span data-dl-in="paused">Paused. Carries on when you have signal</span><span data-dl-in="failed">Download didn't finish</span><span data-dl-in="noroom">Not enough room on this phone</span></p>
         </div></div></div></li>

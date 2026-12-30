@@ -29,6 +29,7 @@ import { PocketScreen, pocketAlert } from "./pocket-screen";
 import { ElsewherePanel, ReadyPanel, type StartOptions } from "./ready-panel";
 import { RouteBack, useWays, type Way, wayText } from "./route-back";
 import { LocalSummary } from "./summary";
+import { useTrailDownload } from "./use-trail-download";
 
 const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
 
@@ -127,6 +128,7 @@ export default function RecordScreen() {
     };
   }, [finishedId]);
   const active = open !== undefined && !snap?.elsewhere;
+  const download = useTrailDownload(following.trail?.slug, open?.trail?.slug);
   const now = useNow(active);
   // The waypoint message goes after a few seconds; each new one is announced again.
   useEffect(() => {
@@ -352,7 +354,7 @@ export default function RecordScreen() {
     return (
       <>
         {startFailed && <p className="notice" data-severity="danger" role="alert">{rt("record.error.start")}</p>}
-        <ReadyPanel trail={following.trail} loading={following.loading} failed={following.failed} onRetry={following.retry} starting={starting} keepOpenSeen={keepOpenSeen} onStart={(o) => void start(o)} />
+        <ReadyPanel trail={following.trail} download={download} loading={following.loading} failed={following.failed} onRetry={following.retry} starting={starting} keepOpenSeen={keepOpenSeen} onStart={(o) => void start(o)} />
       </>
     );
   }

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { newEmail, signInByEmail } from "./auth";
 import { FIXTURE_SLUG } from "./fixtures";
 import { startGps, walk as walkPlayed } from "./gps";
+import { serveMap } from "./map-fixture";
 
 const positionSchema = z.tuple([z.number(), z.number()]);
 type Position = z.infer<typeof positionSchema>;
@@ -91,6 +92,8 @@ const STRAIGHT_M = 140;
 const offlineReady = (page: Page) => page.waitForFunction(() => navigator.serviceWorker.ready.then(() => !!navigator.serviceWorker.controller));
 
 test.setTimeout(120_000);
+// Following a trail downloads it: never from the real tile server.
+test.beforeEach(async ({ context }) => { await serveMap(context); });
 
 test("Start this trail opens the recorder following it", async ({ page, context }) => {
   const line = await trailLine(page);
@@ -133,8 +136,10 @@ test("says when the trail can't be loaded, and still records without it", async 
   await startGps(context, page, [151.265, -33.85]);
   await page.goto("/record?trail=no-such-trail");
   await expect(page.getByText("Couldn't load the trail.")).toBeVisible();
+  const again = page.waitForResponse("**/v1/trails/no-such-trail");
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("heading", { name: "Record", exact: true })).toBeFocused();
+  await again; // or the first try's words would pass for the answer, with Start still off
   await expect(page.getByText("Couldn't load the trail.")).toBeVisible();
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
@@ -632,6 +637,8 @@ async function accountHike(context: BrowserContext, page: Page, tag: string): Pr
 const fill = (page: Page, gap: number, name: RegExp) => page.getByRole("group", { name: `How to fill gap ${gap}` }).getByRole("button", { name });
 
 test("a hike that's only in the account can have its gap filled, and the account works out the distance", async ({ page, context }) => {
+  // A downloaded trail would be there at once, however slow the network.
+  await page.addInitScript(() => localStorage.setItem("ta-downloads-auto", "off"));
   const id = await accountHike(context, page, "gap");
   const chip = page.getByRole("group", { name: "How to fill gap 1" }).getByRole("button", { name: /^Follow the trail, / });
   await chip.click();

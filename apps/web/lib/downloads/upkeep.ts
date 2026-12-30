@@ -2,8 +2,8 @@
 // offers and fetches a newer map, and follows trails that are renamed or removed. Never deletes a download. Load only
 // from lazy chunks, like the downloader it works through.
 import * as z from "zod/mini";
-import type { Download } from "./db";
-import { type createDownloads, FILES, osmIdOf, downloads as phoneDownloads, webLocks } from "./downloader";
+import { type Download, osmIdOf } from "./db";
+import { type createDownloads, FILES, downloads as phoneDownloads, webLocks } from "./downloader";
 import { autoOn } from "./index-store";
 import { hostedMap, type MapSource } from "./map-source";
 import { DIRECT } from "./page-pack";

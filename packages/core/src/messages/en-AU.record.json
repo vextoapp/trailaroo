@@ -44,6 +44,8 @@
   "record.follow.none": "No trail chosen",
   "record.follow.noneHelp": "Pick a trail in Explore to follow it, or just record",
   "record.follow.find": "Find a trail",
+  "record.follow.map": "Map",
+  "record.follow.needsSignal": "Without it, the map needs signal.",
   "record.keepOpen.title": "Keep the app open while you record.",
   "record.keepOpen.body": "Phones stop web apps from using GPS when the screen locks.",
   "record.keepOpen.wake": "We keep the screen on and you can switch to a dark pocket screen to save battery.",

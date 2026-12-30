@@ -3,7 +3,8 @@ import { type ApiList, apiListsSchema } from "@trailaroo/core/api";
 import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { heldFor, useStart } from "@/components/downloads/use-held";
+import { isWanted } from "@/components/downloads/look-after";
+import { useStart } from "@/components/downloads/use-held";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
 import { canDownload, mayAutoDownload } from "@/lib/downloads/index-store";
@@ -26,11 +27,9 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
   const { start } = starter;
   const Download = useLazy(loadDownload, canDownload);
 
-  /** Whatever comes of it, the trail is saved. Not for one that's here, on its way or no longer listed. */
+  /** Whatever comes of it, the trail is saved. */
   const download = useCallback(() => {
-    const held = heldFor(slug);
-    const wanted = !held || (!held.unlisted && (held.state === "failed" || held.state === "no-room"));
-    if (wanted && mayAutoDownload("save")) void start("waiting", async () => (await import("@/lib/downloads/downloader")).downloads.add(slug));
+    if (isWanted(slug) && mayAutoDownload("save")) void start("waiting", async () => (await import("@/lib/downloads/downloader")).downloads.add(slug));
   }, [slug, start]);
 
   /** Favourites by trail alone, for when the lists aren't known. Queued until there's signal. */

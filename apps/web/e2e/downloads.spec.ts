@@ -401,6 +401,7 @@ for (const [what, url, wording] of [
 ] as const) {
   test(`the record map with no signal, ${what}`, async ({ page, context }) => {
     await startGps(context, page, [151.2652, -33.8517]);
+    await autoOff(page); // or the trail would be on its way
     await page.addInitScript(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
     await expectRecordMapSays(page, url, wording);
   });
@@ -1279,5 +1280,309 @@ test.describe("in a browser on an iPhone", () => {
     await expect(guide).toBeVisible();
     await expect(favourites(page)).toBeChecked();
     expect(await listed(page)).toHaveLength(1);
+  });
+});
+
+// ---------- The record screen ----------
+
+const recordUrl = `/record?trail=${FIXTURE_SLUG}`;
+const recordBox = (page: Page) => page.locator(".ready .dl");
+const recordWords = (page: Page) => recordBox(page).locator(".status-line");
+const needsSignal = (page: Page) => recordBox(page).getByText("Without it, the map needs signal.", { exact: true });
+const startRecording = (page: Page) => page.getByRole("button", { name: "Start recording" });
+const isRecording = (page: Page) => expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+const recordViolations = async (page: Page) => (await new AxeBuilder({ page }).include(".ready").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations;
+const autoOff = (page: Page) => page.addInitScript(() => localStorage.setItem("ta-downloads-auto", "off"));
+
+/** Allows location, at the fixture trail's start. */
+async function atTheTrail(page: Page, context: BrowserContext): Promise<void> {
+  const { start } = (await (await page.request.get(`/v1/trails/${FIXTURE_SLUG}`)).json()) as { start: [number, number] };
+  await startGps(context, page, start);
+}
+
+/** Counts the downloads begun: each asks for the trail's page once, unless it's tried again. */
+async function countBegun(context: BrowserContext, answer?: number): Promise<() => number> {
+  let begun = 0;
+  await context.route(`**${trailUrl}`, (route) => {
+    if (!route.request().headers()["x-offline-download"]) return route.fallback();
+    begun++;
+    return answer ? route.fulfill({ status: answer }) : route.fallback();
+  });
+  return () => begun;
+}
+
+test("starting a trail downloads it without holding up the hike", async ({ page, context }) => {
+  await serveMap(context);
+  const slow = new Promise((done) => setTimeout(done, 5000));
+  await context.route("https://tiles.trailaroo.com/**", async (route) => { await slow; await route.fallback(); });
+  const begun = await countBegun(context);
+  await atTheTrail(page, context);
+  await page.goto("/privacy");
+  const said = await readOut(page);
+  await page.getByRole("link", { name: "Record" }).first().click(); // within the app, so the notes above go on
+  await expect(startRecording(page)).toBeVisible();
+  await expect(recordBox(page)).toHaveCount(0); // no trail to follow, so nothing about its map
+  await page.evaluate((url) => { history.pushState(null, "", url); }, recordUrl);
+  await expect(page.getByText("Hermitage Foreshore Walk")).toBeVisible();
+  await expect(startRecording(page)).toBeEnabled({ timeout: 1000 });
+  const running = page.getByRole("radio", { name: "Running", exact: true });
+  await running.focus();
+  await expect(recordWords(page)).toHaveText([/^Downloading, \d+%$/]);
+  await expect(recordBox(page)).not.toContainText("Works offline");
+  await expect(recordBox(page).getByRole("button")).toHaveCount(0);
+  await expect(needsSignal(page)).toHaveCount(0);
+  expect(await recordViolations(page)).toEqual([]);
+
+  await expect(recordWords(page)).toHaveText(["Works offline"], { timeout: 30_000 });
+  await expect(needsSignal(page)).toHaveCount(0);
+  await expect(running).toBeFocused();
+  expect(await said()).toEqual(["page: Waiting to download", "page: Downloading", "page: Works offline"]);
+  expect(begun()).toBe(1);
+  expect(await recordViolations(page)).toEqual([]);
+});
+
+test("recording starts while the trail is still downloading, and the download carries on", async ({ page, context }) => {
+  await serveMap(context);
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await context.route("https://tiles.trailaroo.com/**", async (route) => { await held; await route.fallback(); });
+  const begun = await countBegun(context);
+  await atTheTrail(page, context);
+  await page.goto(recordUrl);
+  await expect(recordWords(page)).toHaveText([/^Downloading, \d+%$/]);
+  await startRecording(page).click();
+  await isRecording(page);
+  go();
+  await expect.poll(async () => (await listed(page))[0]?.state, { timeout: 30_000 }).toBe("ready");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  expect(begun()).toBe(1);
+});
+
+test("no signal and no download", async ({ page, context }) => {
+  await serveMap(context);
+  await atTheTrail(page, context);
+  await openSettled(page);
+  await page.waitForFunction(() => navigator.serviceWorker.ready.then(() => !!navigator.serviceWorker.controller));
+  await context.setOffline(true);
+  await page.getByRole("link", { name: "Start this trail" }).click();
+  await expect(recordWords(page)).toHaveText(["Paused. Carries on when you have signal"], { timeout: 15_000 });
+  await expect(needsSignal(page)).toBeVisible();
+  await expect(recordBox(page)).not.toContainText("Works offline");
+  expect(await recordViolations(page)).toEqual([]);
+  await startRecording(page).click();
+  await isRecording(page);
+  // Signal on the way: the download carries on by itself.
+  await context.setOffline(false);
+  await expect.poll(async () => (await listed(page))[0]?.state, { timeout: 30_000 }).toBe("ready");
+});
+
+test("a downloaded trail opens on the record screen from its download, and nothing is fetched again", async ({ page, context }) => {
+  const map = await serveMap(context);
+  await downloadHere(page);
+  const asked = map.requests.length;
+  const begun = await countBegun(context);
+  await page.goto(recordUrl);
+  await expect(recordWords(page)).toHaveText(["Works offline"]);
+  await expect(recordBox(page).getByRole("status")).toHaveText("");
+  // The trail was never kept by "Start this trail", so with no signal only the download has it.
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText("Hermitage Foreshore Walk")).toBeVisible();
+  await expect(recordWords(page)).toHaveText(["Works offline"]);
+  await expect(needsSignal(page)).toHaveCount(0);
+  await expect(startRecording(page)).toBeEnabled();
+  expect(begun()).toBe(0);
+  expect(map.requests.length).toBe(asked);
+});
+
+test("the record screen notices a missing piece, and says the map needs signal once there's none", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await autoOff(page); // so it isn't repaired
+  await page.goto("/record");
+  await expect(startRecording(page)).toBeVisible();
+  await page.waitForLoadState();
+  await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
+  await expect.poll(async () => (await listed(page))[0]?.state).toBe("ready");
+  await change(page, "lose a tile"); // after the app's own look on opening
+  await page.evaluate((url) => { history.pushState(null, "", url); }, recordUrl);
+  await expect(recordWords(page)).toHaveText(["Needs downloading again"]);
+  await expect(needsSignal(page)).toHaveCount(0);
+  await context.setOffline(true);
+  await expect(needsSignal(page)).toBeVisible();
+});
+
+test("with automatic downloads off, the record screen offers the download", async ({ page, context }) => {
+  const map = await serveMap(context);
+  await autoOff(page);
+  await page.goto(recordUrl);
+  const get = recordBox(page).getByRole("button", { name: "Download", exact: true });
+  await expect(get).toBeVisible();
+  await expect(recordWords(page)).toHaveCount(0);
+  await expect(needsSignal(page)).toBeVisible();
+  await expect(startRecording(page)).toBeEnabled();
+  expect(await recordViolations(page)).toEqual([]);
+  expect(await listed(page)).toEqual([]);
+  expect(map.requests).toEqual([]);
+
+  await get.focus();
+  await page.keyboard.press("Enter");
+  await expect(recordBox(page).getByRole("status")).toBeFocused();
+  await expect(needsSignal(page)).toHaveCount(0);
+  await expect(recordWords(page)).toHaveText(["Works offline"], { timeout: 20_000 });
+  await expect(recordBox(page).getByRole("status")).toBeFocused();
+});
+
+test("a private window's record screen has no Download button, and still records", async ({ page, context }) => {
+  await serveMap(context);
+  await page.addInitScript(() => { delete (Navigator.prototype as { serviceWorker?: unknown }).serviceWorker; });
+  await atTheTrail(page, context);
+  await page.goto(recordUrl);
+  await expect(page.locator(".ready .row", { hasText: "Map" })).toHaveText("MapThe map needs a connection.");
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toHaveCount(0);
+  expect(await listed(page)).toEqual([]);
+  await startRecording(page).click();
+  await isRecording(page);
+});
+
+test("a trail's download starts once per opening, whatever else happens on the screen", async ({ page, context }) => {
+  await serveMap(context);
+  const begun = await countBegun(context, 404); // the download fails at once
+  let down = true;
+  await context.route(`**/v1/trails/${FIXTURE_SLUG}`, (route) => (down ? route.fulfill({ status: 503 }) : route.fallback()));
+  await atTheTrail(page, context);
+  await page.goto(recordUrl);
+  await expect(page.getByText("Couldn't load the trail.")).toBeVisible();
+  await expect(recordBox(page)).toHaveCount(0);
+  expect(await listed(page)).toEqual([]); // nothing begun for a trail that may not exist
+  down = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(recordWords(page)).toHaveText(["Download didn't finish."], { timeout: 15_000 });
+  expect(begun()).toBe(1);
+
+  await startRecording(page).click();
+  await isRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Finish", exact: true }).click();
+  await page.getByRole("button", { name: "Record another" }).click();
+  await expect(recordWords(page)).toHaveText(["Download didn't finish."]);
+  expect(begun()).toBe(1);
+
+  await recordBox(page).getByRole("button", { name: "Try again" }).click();
+  await expect.poll(begun).toBe(2);
+});
+
+test("opening onto a recording under way downloads the trail it follows, and one picked meanwhile", async ({ page, context }) => {
+  await serveMap(context);
+  await atTheTrail(page, context);
+  await page.goto("/privacy");
+  await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+  await page.goto(recordUrl);
+  await startRecording(page).click();
+  await isRecording(page);
+  expect(await listed(page)).toEqual([]);
+
+  await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "on"));
+  await page.goto("/record"); // as from the Recording link in the header
+  await isRecording(page);
+  await expect.poll(() => listed(page), { timeout: 30_000 }).toMatchObject([{ osmId: OSM_ID, state: "ready" }]);
+  await page.goto(`/record?trail=${ACT_SLUG}`);
+  await isRecording(page);
+  await expect.poll(async () => (await listed(page)).map((d) => d.state), { timeout: 30_000 }).toEqual(["ready", "ready"]);
+
+  // Another tab, where only one recording can run at a time.
+  await page.evaluate(async (osmId) => {
+    await new Promise<void>((done) => {
+      const open = indexedDB.open("trailaroo-offline");
+      open.onsuccess = () => { const tx = open.result.transaction("downloads", "readwrite"); tx.objectStore("downloads").delete(osmId); tx.oncomplete = () => { open.result.close(); done(); }; };
+    });
+    localStorage.removeItem("ta-downloads");
+  }, OSM_ID);
+  const tab = await context.newPage();
+  await tab.goto(recordUrl);
+  await expect(tab.getByRole("heading", { name: "Recording in another tab" })).toBeVisible();
+  await expect.poll(async () => (await listed(tab)).map((d) => d.state), { timeout: 30_000 }).toEqual(["ready", "ready"]);
+  await isRecording(page);
+});
+
+test("a download whose code can't load doesn't stop the record screen", async ({ page, context }) => {
+  await serveMap(context);
+  await failCode(context, 'trailaroo-downloads"', () => true);
+  await atTheTrail(page, context);
+  await page.goto(recordUrl);
+  await expect(recordWords(page)).toHaveText(["Download didn't finish."], { timeout: 15_000 });
+  await expect(recordBox(page).getByRole("button", { name: "Try again" })).toBeVisible();
+  await startRecording(page).click();
+  await isRecording(page);
+  await context.unrouteAll({ behavior: "ignoreErrors" }); // the recording's own code may still be on its way
+});
+
+/** What the row says in each state, with signal and without: `needs` is whether it says the map needs signal. */
+const RECORD_STATES: { name: string; entry?: object; percent?: number; online: [lines: string[], needs: boolean]; offline: [lines: string[], needs: boolean] }[] = [
+  { name: "not downloaded", online: [[], true], offline: [[], true] },
+  { name: "waiting", entry: { state: "waiting" }, online: [["Waiting to download"], false], offline: [["Waiting to download"], true] },
+  { name: "downloading", entry: { state: "downloading" }, percent: 40, online: [["Downloading, 40%"], false], offline: [["Downloading, 40%"], true] },
+  { name: "failed", entry: { state: "failed" }, online: [["Download didn't finish."], false], offline: [["Download didn't finish."], true] },
+  { name: "no room", entry: { state: "no-room" }, online: [["Not enough room on this phone"], false], offline: [["Not enough room on this phone"], true] },
+  { name: "ready", entry: { state: "ready", bytes: 6_400_000 }, online: [["Works offline"], false], offline: [["Works offline"], false] },
+  { name: "newer map", entry: { state: "newer-map", bytes: 6_400_000 }, online: [["Works offline. Newer map available:"], false], offline: [["Works offline"], false] },
+  { name: "updating", entry: { state: "updating", bytes: 6_400_000 }, percent: 40, online: [["Works offline", "Updating, 40%"], false], offline: [["Works offline", "Updating, 40%"], false] },
+  { name: "pieces missing", entry: { state: "broken" }, online: [["Needs downloading again"], false], offline: [["Needs downloading again"], true] },
+];
+
+test("the record screen's words in every state, with signal and without, at 320 px with text twice the size", async ({ page, context }) => {
+  await serveMap(context);
+  await autoOff(page);
+  await page.setViewportSize({ width: 320, height: 720 });
+  for (const { name, entry, percent, online, offline } of RECORD_STATES) {
+    await test.step(name, async () => {
+      await page.goto(recordUrl);
+      await page.addStyleTag({ content: "html { font-size: 200% }" });
+      await expect(startRecording(page)).toBeEnabled();
+      await page.waitForLoadState();
+      await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
+      if (entry) await setList(page, entry, percent);
+      const check = async ([lines, needs]: [string[], boolean]) => {
+        await expect(recordWords(page)).toHaveText(lines);
+        await expect(needsSignal(page)).toHaveCount(needs ? 1 : 0);
+        // 320, not innerWidth: on a phone that grows with what overflows.
+        const cut = await page.locator(".ready > .rows").first().evaluate((rows) => [rows, ...rows.querySelectorAll("*:not(.visually-hidden)")].filter((e) => e.getBoundingClientRect().right > 320 || (e.scrollWidth > e.clientWidth && e.clientWidth > 0)).map((e) => e.outerHTML));
+        expect(cut).toEqual([]);
+        // "Change" isn't over the name.
+        const over = await page.locator(".ready > .rows .row").first().evaluate((row) => {
+          const end = row.querySelector(".end")?.getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(row.querySelector("strong") as Element);
+          return [...text.getClientRects()].some((r) => end && r.right > end.left && r.bottom > end.top && r.top < end.bottom);
+        });
+        expect(over).toBe(false);
+      };
+      await check(online);
+      await context.setOffline(true);
+      await check(offline);
+      await page.evaluate(() => localStorage.removeItem("ta-downloads"));
+      await context.setOffline(false);
+    });
+  }
+});
+
+test.describe("on the record screen of a browser on an iPhone", () => {
+  test.use({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1" });
+
+  test("starting in Safari on an iPhone downloads with no guide", async ({ page, context }) => {
+    await serveMap(context);
+    await page.goto(recordUrl);
+    await expect(recordWords(page)).toHaveText(["Works offline"], { timeout: 20_000 });
+    await expect(page.getByText("Add to Home Screen first")).toHaveCount(0);
+  });
+
+  test("nor does its Download button show one", async ({ page, context }) => {
+    await serveMap(context);
+    await autoOff(page);
+    await page.goto(recordUrl);
+    await recordBox(page).getByRole("button", { name: "Download", exact: true }).click();
+    await expect(recordWords(page)).toHaveText(["Works offline"], { timeout: 20_000 });
+    await expect(page.getByText("Add to Home Screen first")).toHaveCount(0);
   });
 });

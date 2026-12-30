@@ -6,7 +6,8 @@ import { Icon } from "@/components/icon";
 import type { DownloadState, Entry } from "@/lib/downloads/index-store";
 import { isIosBrowser } from "@/lib/install";
 import { IosGuide, IosGuideNote } from "./ios-guide";
-import { heldFor, useHeld, useOnline, useStart } from "./use-held";
+import { lookAfter } from "./look-after";
+import { useHeld, useOnline, useStart } from "./use-held";
 
 const megabytes = new Intl.NumberFormat(DEFAULT_LOCALE, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
 export const sizeOf = (bytes: number) => megabytes.format(Math.max(bytes / 1_000_000, 0.1));
@@ -51,8 +52,11 @@ function offerFor(state: DownloadState | undefined, unlisted: boolean | undefine
   return state === "newer-map" && online ? "update" : undefined;
 }
 
-/** `starter`: in the Save sheet, which starts the download itself. `children`: what the sheet adds under the state. */
-export default function DownloadStateBox({ slug, starter, children }: { slug: string; starter?: ReturnType<typeof useStart>; children?: ReactNode }) {
+/**
+ * `starter`: in the Save sheet and on the record screen, which start the download themselves. `children`: what they add
+ * under the state. `onRecord`: the record screen also looks after the download itself, and has no size and no iPhone guide.
+ */
+export default function DownloadStateBox({ slug, starter, onRecord = false, children }: { slug: string; starter?: ReturnType<typeof useStart>; onRecord?: boolean; children?: ReactNode }) {
   const own = useStart(slug);
   const { asked, lost, begun, start } = starter ?? own;
   const entry = useHeld(slug);
@@ -65,8 +69,8 @@ export default function DownloadStateBox({ slug, starter, children }: { slug: st
   // One that only waits for signal says so without any; the rest is about trying again.
   const stopped = online || stop === "paused" || lost ? stop : undefined;
   const offer = offerFor(state, entry?.unlisted, online);
-  const needsGuide = offer === "download" && state === undefined && isIosBrowser();
-  const lines = state ? linesFor(state, entry ?? {}, online) : [];
+  const needsGuide = !onRecord && offer === "download" && state === undefined && isIosBrowser();
+  const lines = state ? linesFor(state, { ...entry, bytes: onRecord ? undefined : entry?.bytes }, online) : [];
 
   const word = stop ?? state;
   const saying = sayingFor(word, entry?.unlisted);
@@ -86,16 +90,8 @@ export default function DownloadStateBox({ slug, starter, children }: { slug: st
 
   // Opening a downloaded trail looks whether it's all still there, then carries on with what isn't finished.
   useEffect(() => {
-    const held = heldFor(slug);
-    if (!held) return;
-    const look = async () => {
-      const { check, settleMissing } = await import("@/lib/downloads/upkeep");
-      const { downloads } = await import("@/lib/downloads/downloader");
-      await check(held.osmId);
-      for (const missing of await downloads.resume()) await settleMissing(missing);
-    };
-    look().catch((error) => console.error("downloads", error));
-  }, [slug]);
+    if (!onRecord) void lookAfter(slug);
+  }, [slug, onRecord]);
 
   // A save may have started the download before this was here to read that out.
   useEffect(() => {

@@ -8,7 +8,7 @@ import { CORRIDOR_M, type Tile, tilesAround } from "@trailaroo/core/tile-cover";
 import * as z from "zod/mini";
 import { trailSchema } from "../recorder/kept-trails";
 import { TILES_URL } from "../tiles";
-import { type Download, type DownloadsDb, headerKey, isNewer, MAX_ZOOM, type MapFile, openDownloads, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
+import { type Download, type DownloadsDb, headerKey, isNewer, MAX_ZOOM, type MapFile, openDownloads, osmIdOf, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
 import { type DownloadState, type Entry, entries, isRunning, publish, setLeftovers } from "./index-store";
 import { hostedMap, MapChanged, type MapSource } from "./map-source";
 import * as pagePack from "./page-pack";
@@ -59,9 +59,6 @@ const isQuota = (e: unknown) => {
   const err = e as { name?: string; inner?: { name?: string } } | null;
   return err?.name === "QuotaExceededError" || err?.inner?.name === "QuotaExceededError";
 };
-
-/** The trail's OSM number, which ends its address. */
-export const osmIdOf = (slug: string) => Number(/(?:^|-)(\d+)$/.exec(slug)?.[1]);
 
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((done) => {

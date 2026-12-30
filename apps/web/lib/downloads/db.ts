@@ -5,6 +5,9 @@ import Dexie, { type EntityTable } from "dexie";
 import * as z from "zod/mini";
 import { type KeptTrail, trailSchema } from "../recorder/kept-trails";
 
+/** The trail's OSM number, which ends its address. */
+export const osmIdOf = (slug: string) => Number(/(?:^|-)(\d+)$/.exec(slug)?.[1]);
+
 export type MapFile = "basemap" | "terrain";
 /** The last zoom level each map file holds. */
 export const MAX_ZOOM: Record<MapFile, number> = { basemap: 14, terrain: 11 };

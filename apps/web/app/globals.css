@@ -102,6 +102,8 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .sheet .dl-guide > .btn { margin-top: var(--space-4); }
 .sheet-body > .dl { min-height: var(--tap); } /* its place, until its words load */
 .sheet-body > .dl > .btn { white-space: normal; } /* wraps at 320 px */
+/* The download on the record screen: so Start doesn't move as it goes on. */
+.ready .dl { min-height: var(--tap); }
 /* The download: its place is kept from the start, so nothing moves when the button or its state arrives. */
 .fact-actions > .dl { flex: 1 0 100%; min-height: var(--tap); }
 @media (min-width: 640px) { .trail .fact-actions { align-items: flex-start; } .fact-actions > .dl { flex: 0 0 16rem; } } /* a tall state stretches no button beside it */
@@ -201,7 +203,7 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .trail .wx-conditions h3 { font-size: var(--step-0); }
 
 /* ---------- Record screen (mirrors docs/mockups/record.html) ---------- */
-.ready { display: grid; gap: var(--space-5); max-width: 640px; }
+.ready { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); max-width: 640px; } /* long words wrap at 320 px instead of widening the page */
 .settings-rows .row label { flex: 1; display: grid; gap: 2px; cursor: pointer; }
 .start { min-height: 72px; font-size: var(--step-2); border-radius: var(--radius-l); }
 .start:disabled { background: var(--surface-2); border-color: var(--border); color: var(--text-muted); cursor: not-allowed; }
@@ -240,6 +242,8 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .ways:not(:has(*)) { display: none; }
 .ways .row { min-height: var(--tap-trail); }
 .live .notice .btn { min-height: var(--tap-trail); white-space: normal; padding-block: var(--space-2); } /* long choices wrap, so nothing overflows at 320 px */
+@media (max-width: 340px) { .ready .dl .btn { padding: 0 var(--space-3); } } /* fits with text twice the size */
+.ready > .rows .row { flex-wrap: wrap; } .ready > .rows .grow { min-width: min-content; } /* with large text "Change" goes under the trail's name, not over it */
 /* Picking a point: a cross marks the centre, which Enter picks. */
 .map-canvas[data-picking]::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); pointer-events: none; background: linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat, linear-gradient(var(--text), var(--text)) center / 100% 2px no-repeat; }
 .map-canvas[data-picking] canvas { cursor: crosshair; }
