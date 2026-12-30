@@ -131,6 +131,13 @@ describe("trailPage", () => {
     await expect(trailPage({ request: page, network: noSignal, kept: nothing })).rejects.toThrow("Failed to fetch");
   });
 
+  it("gives the live page, or the network's error, when what's kept can't be read", async () => {
+    const unreadable = async (): Promise<undefined> => { throw new Error("storage failed"); };
+    const live = new Response("live");
+    expect(await trailPage({ request: page, network: async () => live, kept: unreadable })).toBe(live);
+    await expect(trailPage({ request: page, network: noSignal, kept: unreadable })).rejects.toThrow("Failed to fetch");
+  });
+
   it("a link followed inside the app fails instead, so Next.js loads the page itself", async () => {
     for (const network of [noSignal, answers(404), answers(500)]) expect((await trailPage({ request: rsc, network, kept })).type).toBe("error");
     expect((await trailPage({ request: rsc, network: answers(404), kept: nothing })).status).toBe(404);

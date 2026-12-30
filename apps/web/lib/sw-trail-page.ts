@@ -19,7 +19,7 @@ export async function trailPage({ request, network, kept, timeoutMs }: Options):
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<undefined>((done) => { timer = setTimeout(() => done(undefined), timeoutMs ?? (link ? LINK_WAIT_MS : PAGE_WAIT_MS)); });
   const answer = await Promise.race([fetched, late]).catch(() => undefined);
-  const copy = await kept();
+  const copy = await kept().catch(() => undefined); // one that can't be read never costs the live page
   if (answer && answer.status !== 404 && answer.status < 500) {
     // With a kept page to fall back on, a page counts only once all of it is here: weak signal can stop it partway.
     const whole = link || !copy || !answer.ok || (await Promise.race([answer.clone().arrayBuffer(), late]).catch(() => undefined));
