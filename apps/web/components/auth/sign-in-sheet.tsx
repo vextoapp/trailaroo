@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
 import { authClient } from "@/lib/auth-client";
-import { markSignedIn } from "@/lib/signed-in";
+import { markSignedIn, nameAccount, sessionEpoch } from "@/lib/signed-in";
 
 export type SignInReason = "default" | "review" | "save" | "report";
 type Props = { open: boolean; onClose: () => void; reason?: SignInReason; onSignedIn?: () => void };
@@ -45,8 +45,8 @@ export default function SignInSheet({ open, onClose, reason = "default", onSigne
     setError(undefined);
     onClose();
   };
+  /** Signed in already (markSignedIn was called). */
   const finish = () => {
-    markSignedIn(true);
     onSignedIn?.();
     close();
   };
@@ -77,9 +77,9 @@ export default function SignInSheet({ open, onClose, reason = "default", onSigne
     e.preventDefault();
     if (!/^\d{6}$/.test(code.trim())) return setError("auth.error.code");
     return run(async () => {
-      const { error: failed } = await authClient.signIn.emailOtp({ email: email.trim(), otp: code.trim() });
+      const { data, error: failed } = await authClient.signIn.emailOtp({ email: email.trim(), otp: code.trim() });
       if (failed) return setError("auth.error.code");
-      markSignedIn(true);
+      markSignedIn(true, data?.user.id);
       let offered = false;
       try {
         offered = localStorage.getItem(PASSKEY_OFFERED) === "1";
@@ -96,6 +96,11 @@ export default function SignInSheet({ open, onClose, reason = "default", onSigne
     run(async () => {
       const res = await authClient.signIn.passkey();
       if (res?.error) return setError("auth.error.passkey");
+      markSignedIn(true);
+      // Its answer doesn't name the account, so ask: what's written next, maybe with no signal, then has an owner.
+      const asOf = sessionEpoch();
+      const me = await fetch("/v1/me", { cache: "no-store" }).then((r) => (r.ok ? (r.json() as Promise<{ id?: string }>) : undefined)).catch(() => undefined);
+      if (me?.id) nameAccount(asOf, me.id);
       finish();
     });
 

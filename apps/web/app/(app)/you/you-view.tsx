@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { Contributions } from "@/components/you/contributions";
 import { authClient } from "@/lib/auth-client";
-import { markSignedIn } from "@/lib/signed-in";
+import { markSignedIn, nameAccount, sessionEpoch } from "@/lib/signed-in";
 
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
 const EditProfileSheet = dynamic(() => import("@/components/you/edit-profile-sheet"), { ssr: false });
@@ -14,6 +14,7 @@ const DeleteAccountSheet = dynamic(() => import("@/components/you/delete-account
 // The logbook reads the phone's recordings: the recorder, Dexie and the record strings load only with it.
 // Its space is kept while it loads, so the sections below don't jump.
 const Logbook = dynamic(() => import("@/components/you/logbook").then((m) => m.Logbook), { ssr: false, loading: () => <div className="logbook-slot" /> });
+const WaitingWrites = dynamic(() => import("@/components/you/waiting-writes").then((m) => m.WaitingWrites), { ssr: false });
 
 type Me = { id: string; name: string; handle: string; image: string | null; trustLevel: number; role: "member" | "steward" | "staff" };
 type State = { kind: "loading" } | { kind: "signed-out" } | { kind: "signed-in"; me: Me } | { kind: "offline" };
@@ -36,10 +37,17 @@ export function YouView() {
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/v1/me", { cache: "no-store" });
-      if (res.ok) {
-        markSignedIn(true);
-        setState({ kind: "signed-in", me: (await res.json()) as Me });
+      let asOf: string;
+      let res: Response;
+      let me: Me | undefined;
+      do {
+        asOf = sessionEpoch();
+        res = await fetch("/v1/me", { cache: "no-store" });
+        me = res.ok ? ((await res.json()) as Me) : undefined;
+      } while (sessionEpoch() !== asOf); // someone signed in or out in another tab meanwhile: ask who it is now
+      if (me) {
+        nameAccount(asOf, me.id);
+        setState({ kind: "signed-in", me });
       } else {
         markSignedIn(false);
         setState({ kind: "signed-out" });
@@ -51,7 +59,10 @@ export function YouView() {
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (params.has("signed-in")) setNote("you.signedInLink");
+    if (params.has("signed-in")) {
+      markSignedIn(true); // back from Google or an emailed link: a new session, maybe someone else's
+      setNote("you.signedInLink");
+    }
     if (params.has("sign-in-error") || params.has("error")) setNote("you.linkError");
     if (params.size) history.replaceState(null, "", "/you");
     void load();
@@ -88,7 +99,7 @@ export function YouView() {
 
   return (
     <>
-      <h1 className="visually-hidden">{ct("you.title")}</h1>
+      <h1 id="you-h" className="visually-hidden" tabIndex={-1}>{ct("you.title")}</h1>
       {note && (
         <p className="status-line" data-state={note === "you.linkError" || note === "auth.error.passkey" || note === "data.exportFailed" ? "removed" : "live"} role="status" style={{ marginBottom: "var(--space-4)" }}>
           {ct(note)}
@@ -108,6 +119,7 @@ export function YouView() {
       {(state.kind === "offline" || state.kind === "signed-out") && (
         <div className="section">
           <Logbook />
+          <WaitingWrites />
         </div>
       )}
       {state.kind === "signed-in" && (
@@ -127,6 +139,7 @@ export function YouView() {
           </div>
           <div className="settings section">
             <Logbook />
+            <WaitingWrites />
             <section aria-labelledby="contrib-h">
               <h2 id="contrib-h">{ct("you.contributions")}</h2>
               <Contributions />
@@ -190,11 +203,13 @@ export function YouView() {
           }}
         />
       )}
-      {sheet === "delete" && (
+      {sheet === "delete" && state.kind === "signed-in" && (
         <DeleteAccountSheet
+          account={state.me.id}
           onClose={() => setSheet(undefined)}
           onDeleted={() => {
             setSheet(undefined);
+            void import("@/lib/outbox").then((m) => m.dropWritesOf(state.me.id)).catch(() => {});
             markSignedIn(false);
             setState({ kind: "signed-out" });
             setNote("delete.done");

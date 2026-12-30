@@ -2,7 +2,7 @@ import { aiUsage, eq, idempotencyKeys, reputationEvents, sql, user } from "@trai
 import { Hono } from "hono";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { type AppEnv, sessionMiddleware } from "../src/auth/session";
+import { type AppEnv, requireUser, sessionMiddleware } from "../src/auth/session";
 import type { Screener } from "../src/moderation/ai";
 import { ruleReasons } from "../src/moderation/rules";
 import { screenPost } from "../src/moderation/screen";
@@ -21,6 +21,10 @@ beforeAll(async () => {
   app.post("/t", idempotent(api.database.db), rateLimit(api.database.db, "review"), (c) => {
     created++;
     return c.json({ n: created }, 201);
+  });
+  app.delete("/mine", requireUser, idempotent(api.database.db), (c) => {
+    created++;
+    return c.json({ ok: true }, 200);
   });
   let flaky = 0;
   app.post("/later", idempotent(api.database.db), (c) => (++flaky === 1 ? c.json({ error: "too_many_requests" }, 429) : c.json({ ok: true }, 201)));
@@ -53,6 +57,19 @@ describe("idempotent writes", () => {
     const [a, b] = await Promise.all([post(cookie, key), post(cookie, key)]);
     expect(created - before).toBe(1);
     expect([a.status, b.status].sort()).toEqual(expect.arrayContaining([201]));
+  });
+
+  it("refuses a write meant for another account, and doesn't run it", async () => {
+    const cookie = await signIn(api, "meant@example.com", "198.51.100.13");
+    const id = await userId("meant@example.com");
+    const before = created;
+    const del = (account?: string) => app.request("/mine", { method: "DELETE", headers: { cookie, "Idempotency-Key": uuidv7(), ...(account ? { "X-Account-Id": account } : {}) } });
+    const wrong = await del("someone-else");
+    expect(wrong.status).toBe(409);
+    expect(await wrong.json()).toEqual({ error: "wrong_account" });
+    expect(created).toBe(before);
+    expect((await del(id)).status).toBe(200);
+    expect((await del()).status).toBe(200); // a request that names no account: as before
   });
 
   it("needs a UUID key and a session", async () => {

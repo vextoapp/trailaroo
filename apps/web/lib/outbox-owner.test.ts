@@ -1,0 +1,220 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("./lighthouse", () => ({ identifyMember: async () => {} }));
+
+/** The app's own outbox in a stand-in browser that two people share, one after the other. */
+describe("a write is only ever sent under the account it was written in", () => {
+  /** The account the session cookie is for, or "no signal". */
+  let session: string;
+  let sent: { path: string; as: string }[];
+  /** Runs just before the API reads the cookie of a write. */
+  let beforeWrite: () => void;
+  let kept: Map<string, string>;
+  const idle = async () => {
+    for (let i = 0; i < 100; i++) await new Promise((r) => setImmediate(r));
+  };
+  /** Someone signs in in another tab: the cookie and the shared session marker change, this tab only sees storage. */
+  const signInElsewhere = (id: string) => {
+    session = id;
+    kept.set("ta-session", `session-of-${id}`);
+    kept.delete("ta-logbook-account");
+  };
+
+  beforeEach(async () => {
+    vi.resetModules();
+    sent = [];
+    beforeWrite = () => {};
+    kept = new Map();
+    vi.stubGlobal("window", new EventTarget());
+    vi.stubGlobal("document", Object.assign(new EventTarget(), { cookie: "ta_signed_in=1" }));
+    vi.stubGlobal("location", { protocol: "http:" });
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) });
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      if (session === "no signal") throw new TypeError("Failed to fetch");
+      if (path === "/v1/me" && !init?.method) return Response.json({ id: session });
+      beforeWrite();
+      // As the API does (apps/api/src/auth/session.ts > requireUser).
+      const meant = new Headers(init?.headers).get("X-Account-Id");
+      if (meant !== null && meant !== session) return Response.json({ error: "wrong_account" }, { status: 409 });
+      sent.push({ path, as: session });
+      return Response.json({});
+    });
+    signInElsewhere("account-a");
+    const { outbox } = await import("./outbox");
+    for (const e of await outbox().entries()) await outbox().discard(e.key); // the last test's
+    await (await import("./account")).signedInAccount(); // A has been online in this session, so the phone knows who A is
+    await idle();
+    sent = []; // the last test's may have gone out as the outbox started
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["a review", "POST", "/v1/trails/x/reviews"],
+    ["photo details", "PATCH", "/v1/photos/p"],
+    ["a photo delete", "DELETE", "/v1/photos/p"],
+    ["a favourite", "PUT", "/v1/me/favourites/x"],
+    ["a list item", "PUT", "/v1/lists/l/items/x"],
+    ["deleting the account", "DELETE", "/v1/me"],
+  ] as const)("%s", async (_what, method, path) => {
+    const { outbox } = await import("./outbox");
+    session = "no signal";
+    await outbox().enqueue({ method, path });
+    await idle();
+
+    signInElsewhere("account-b");
+    window.dispatchEvent(new Event("online"));
+    await idle();
+    expect(sent).toEqual([]);
+    expect(await outbox().entries()).toHaveLength(1); // kept, not lost
+
+    signInElsewhere("account-a");
+    window.dispatchEvent(new Event("online"));
+    await idle();
+    expect(sent).toEqual([{ path, as: "account-a" }]);
+  });
+
+  const online = async () => {
+    window.dispatchEvent(new Event("online"));
+    await idle();
+  };
+  const write = async (req: { method?: "POST" | "DELETE"; path?: string; session?: string } = {}) => {
+    const { outbox } = await import("./outbox");
+    return outbox().enqueue({ method: "POST", path: "/v1/trails/x/reviews", ...req });
+  };
+  const waiting = async () => (await (await import("./outbox")).outbox().entries()).map((e) => ({ owner: e.owner, state: e.state }));
+
+  it("sends in the same session once the API says who it is, when that wasn't known at the time", async () => {
+    signInElsewhere("no signal"); // a new session nobody has been named for
+    await write();
+    await idle();
+    expect(await waiting()).toEqual([{ owner: undefined, state: "queued" }]);
+    session = "account-a";
+    vi.setSystemTime(Date.now() + 61_000); // the "who is it?" that failed isn't asked again for a minute
+    await online();
+    vi.useRealTimers();
+    expect(sent).toEqual([{ path: "/v1/trails/x/reviews", as: "account-a" }]);
+  });
+
+  it("never guesses: written before anyone was named, it's held when the session changes", async () => {
+    signInElsewhere("no signal");
+    await write();
+    await idle();
+    signInElsewhere("account-b");
+    await online();
+    expect(sent).toEqual([]);
+    expect(await waiting()).toEqual([{ owner: undefined, state: "queued" }]);
+  });
+
+  it("goes by the account last named for this session when the API can't say", async () => {
+    vi.stubGlobal("navigator", { onLine: true });
+    const { forgetAccount } = await import("./account");
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => (path === "/v1/me" && !init?.method ? new Response(null, { status: 503 }) : real(path, init)));
+    forgetAccount();
+    await write();
+    await idle();
+    expect(sent).toEqual([{ path: "/v1/trails/x/reviews", as: "account-a" }]);
+  });
+
+  it("keeps a write the API refuses as someone else's, and sends it when its owner is back", async () => {
+    // B follows an emailed link in another tab: the cookie changes a moment before any page can say so.
+    beforeWrite = () => {
+      session = "account-b";
+    };
+    await write();
+    await idle();
+    expect(sent).toEqual([]);
+    expect(await waiting()).toEqual([{ owner: "account-a", state: "queued" }]);
+    beforeWrite = () => {};
+    signInElsewhere("account-a");
+    await online();
+    expect(sent).toEqual([{ path: "/v1/trails/x/reviews", as: "account-a" }]);
+  });
+
+  it("doesn't sign anyone back in when a refusal arrives after a sign-out the marker couldn't follow", async () => {
+    const { outbox } = await import("./outbox");
+    const { isSignedIn } = await import("./signed-in");
+    beforeWrite = () => {
+      session = "account-b";
+      document.cookie = ""; // signed out here, and the marker couldn't be written
+    };
+    await outbox().enqueue({ method: "POST", path: "/v1/trails/x/reviews" });
+    await idle();
+    expect(sent).toEqual([]);
+    expect(isSignedIn()).toBe(false);
+  });
+
+  it("deletes the account the page showed, not whoever has signed in since", async () => {
+    const { sendAndWait } = await import("./send");
+    signInElsewhere("account-b");
+    const answer = sendAndWait({ method: "DELETE", path: "/v1/me", owner: "account-a" }, 50);
+    expect(await answer).toBe("queued");
+    expect(sent).toEqual([]);
+  });
+
+  it("names the account a photo is for, so it can't be stored under another", async () => {
+    const { uploadPhoto } = await import("./photo-upload");
+    beforeWrite = () => {
+      session = "account-b";
+    };
+    expect(await uploadPhoto(new File(["x"], "a.jpg", { type: "image/jpeg" }), "x", 1)).toEqual({ error: "failed" });
+    expect(sent).toEqual([]);
+  });
+
+  describe("already waiting on the phone from before writes had an owner", () => {
+    const old = async (createdAt: number, write: { method: string; path: string } = { method: "POST", path: "/v1/trails/x/reviews" }) => {
+      const { default: Dexie } = await import("dexie");
+      const db = new Dexie("trailaroo");
+      db.version(1).stores({ outbox: "key, createdAt" });
+      await db.table("outbox").add({ key: "old", ...write, createdAt, attempts: 0, state: "queued" });
+      db.close();
+    };
+
+    it("sends one written since this sign-in", async () => {
+      kept.set("ta-session", `${Date.now() - 1000}-x`);
+      await old(Date.now());
+      await online();
+      expect(sent).toEqual([{ path: "/v1/trails/x/reviews", as: "account-a" }]);
+    });
+
+    it("never sends a request to delete an account by itself", async () => {
+      kept.set("ta-session", `${Date.now() - 1000}-x`);
+      await old(Date.now(), { method: "DELETE", path: "/v1/me" });
+      await online();
+      expect(sent).toEqual([]);
+    });
+    it("holds one written before it, until someone says it's theirs", async () => {
+      kept.set("ta-session", `${Date.now()}-x`);
+      await old(Date.now() - 1000);
+      await online();
+      expect(sent).toEqual([]);
+      const { outbox } = await import("./outbox");
+      await outbox().claim("old", "account-a");
+      await idle();
+      expect(sent).toEqual([{ path: "/v1/trails/x/reviews", as: "account-a" }]);
+    });
+
+    it("isn't discarded by a page that hasn't seen whose it is now", async () => {
+      const { outbox } = await import("./outbox");
+      session = "no signal";
+      const key = await outbox().enqueue({ method: "POST", path: "/v1/trails/x/reviews", session: "an-earlier-session" });
+      const [drawn] = await outbox().entries();
+      await outbox().claim(key, "account-b");
+      if (drawn) await outbox().discard(key, drawn);
+      expect(await outbox().entries()).toMatchObject([{ key, owner: "account-b" }]);
+      await outbox().discard(key, { owner: "account-b" });
+      expect(await outbox().entries()).toEqual([]);
+    });
+
+    it("can't be claimed once it has an owner, even from a page that hasn't caught up", async () => {
+      kept.set("ta-session", `${Date.now()}-x`);
+      await old(Date.now() - 1000);
+      const { outbox } = await import("./outbox");
+      session = "no signal";
+      await outbox().claim("old", "account-b");
+      await outbox().claim("old", "account-a");
+      expect((await outbox().entries()).map((e) => e.owner)).toEqual(["account-b"]);
+    });
+  });
+});

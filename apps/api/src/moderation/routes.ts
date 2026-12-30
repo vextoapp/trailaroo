@@ -430,12 +430,12 @@ export function moderationRoutes(deps: ModerationDeps) {
       if (!result.success) return c.json({ error: "invalid_request" }, 400);
     },
   });
-  app.use("/v1/moderation/*", requireModerator);
+  app.use("/v1/moderation/*", requireUser, requireModerator);
   app.on("POST", "/v1/moderation/*", idempotent(db));
   // Named paths, not /v1/users/:id/*: that would also catch public profiles at /v1/users/{handle}.
   for (const path of ["/v1/users/:id/role", "/v1/users/:id/ban"]) app.use(path, requireUser, requireStaff, idempotent(db));
   app.use("/v1/appeals", requireUser, idempotent(db));
-  app.use("/v1/appeals/:id/decide", requireModerator, idempotent(db));
+  app.use("/v1/appeals/:id/decide", requireUser, requireModerator, idempotent(db));
   app.use("/v1/me/contributions", requireUser);
 
   app.openapi(routes.queue, async (c) => {

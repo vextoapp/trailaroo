@@ -683,7 +683,7 @@ export function recorder(source: LocationSource = browserLocation): Recorder {
       if (tries === 0) resume();
       // "online" can fire just before requests get through. With no answer to who is signed in, nothing goes up, so it's
       // asked again after a while (longer each time), and uploads carry on once there's an answer. Not while offline (the
-      // next "online" does it), nor for another session: writes with no owner would go out under it unasked.
+      // next "online" does it), nor for another session, which asks for itself.
       void me.then((id) => {
         if (attempt !== latest || sessionEpoch() !== epoch || !sessionShared()) return;
         if (id !== undefined) {
