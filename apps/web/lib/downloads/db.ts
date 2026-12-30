@@ -61,10 +61,10 @@ const downloadSchema = z.object({
   addedAt: z.number(),
 });
 
-/** Every download that can be read. `damaged`: there's another that can't, so nobody knows which pieces it uses. */
-export async function readDownloads(db: DownloadsDb): Promise<{ rows: Download[]; damaged: boolean }> {
+/** Every download that can be read. `damaged`: how many others can't, so nobody knows which pieces they use. */
+export async function readDownloads(db: DownloadsDb): Promise<{ rows: Download[]; damaged: number }> {
   const read = (await db.downloads.toArray()).map((row) => downloadSchema.safeParse(row));
-  return { rows: read.flatMap((r) => (r.success ? [r.data] : [])), damaged: read.some((r) => !r.success) };
+  return { rows: read.flatMap((r) => (r.success ? [r.data] : [])), damaged: read.filter((r) => !r.success).length };
 }
 export async function readDownload(db: DownloadsDb, osmId: number): Promise<Download | undefined> {
   return downloadSchema.safeParse(await db.downloads.get(osmId)).data;

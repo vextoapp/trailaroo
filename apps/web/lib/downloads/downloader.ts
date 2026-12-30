@@ -148,7 +148,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     const row = await readDownload(db, osmId);
     return row && asIs(row);
   }
-  async function readAll(): Promise<{ rows: Download[]; damaged: boolean }> {
+  async function readAll(): Promise<{ rows: Download[]; damaged: number }> {
     const { rows, damaged } = await readDownloads(db);
     return { rows: rows.map(asIs), damaged };
   }
@@ -564,6 +564,9 @@ export function createDownloads(deps: Partial<Deps> = {}) {
      * version. `when`: only if that's so once it's this one's turn, because another tab may have done it already.
      */
     run: (d: Download, { map, when = () => true }: { map: boolean; when?: (row: Download) => boolean }): Promise<Ended> => take(d.osmId, (row) => (when(row) ? { map } : undefined), d.slug),
+
+    /** For the screens: every download, and how many are damaged. */
+    readAll,
 
     // For upkeep.ts:
     read: async (): Promise<Download[]> => (await readAll()).rows,

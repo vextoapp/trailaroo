@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto"; // before Dexie, which looks for IndexedDB as it loads
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type Download, openDownloads, type Pack } from "./db";
+import { type Download, openDownloads, type Pack, readDownloads } from "./db";
 import type { Entry } from "./index-store";
 import { itemsOf, nameFromSlug, storedBytes } from "./on-phone";
 
@@ -57,4 +57,11 @@ describe("storedBytes", () => {
     expect(await storedBytes(db)).toBe(100 + 20 + 5 + 4 + 4);
     db.close();
   });
+});
+
+it("counts the downloads that can't be read, beside the ones that can", async () => {
+  const db = openDownloads("damaged-count-test");
+  await db.downloads.bulkPut([row(), { osmId: 2 } as Download, { osmId: 3, slug: 7 } as unknown as Download]);
+  expect(await readDownloads(db)).toEqual({ rows: [row()], damaged: 2 });
+  db.close();
 });
