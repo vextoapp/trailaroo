@@ -100,6 +100,7 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .trail .gh-body > div { min-width: 0; } /* lets the sights row scroll inside the column instead of widening the page */
 .trail .fact-actions { margin-bottom: var(--space-2); }
 .ready .btn { max-width: 100%; white-space: normal; padding-block: var(--space-2); } /* large text wraps, so no label is cut off */
+.sheet-head .btn-icon { flex: none; } /* 44 px, also beside a long title */
 .sheet .dl-guide > .btn { margin-top: var(--space-4); }
 .sheet-body > .dl { min-height: var(--tap); } /* its place, until its words load */
 .sheet-body > .dl > .btn { white-space: normal; } /* wraps at 320 px */
