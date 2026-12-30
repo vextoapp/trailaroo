@@ -143,6 +143,7 @@
       <div class="card card-pad storage" data-dls-in="ready updating busy stopped">
         <p><strong><span data-dls-in="ready">27.1 MB</span><span data-dls-in="updating">24 MB</span><span data-dls-in="busy">8.8 MB</span><span data-dls-in="stopped">21.2 MB</span></strong> of 2 GB this browser lets us use</p>
         <div class="bar" aria-hidden="true"><span style="width: 1.2%; background: var(--accent)"></span></div>
+        <!-- Only with two or more downloads. -->
         <p class="meta">Trails share some map files. The total counts shared files once, so it can be less than the sizes added up.</p>
         <p class="meta is-protected">Storage is protected, so your phone won't clear it to free space.</p>
       </div>
@@ -163,7 +164,7 @@
           <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline, 3.1 MB</p>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Smokers Trail download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
       </ul>
-      <!-- An update keeps the old map until the new one is complete. -->
+      <!-- An update keeps the old map until the new one is complete. With no signal it's paused, and the old map still works. -->
       <ul class="rows" data-dls-in="updating">
         <li class="row"><div class="grow dl"><strong><a href="trail.html">Gibraltar Peak</a></strong>
           <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline, 6.4 MB</p>
@@ -172,6 +173,7 @@
           <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline</p>
           <p class="status-line needs-signal"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Updating, 40%</p>
           <div class="bar needs-signal" aria-hidden="true"><span style="width: 40%"></span></div>
+          <p class="status-line who-offline" data-state="pending"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Carries on when you have signal</p>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Mt Tennent download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
         <li class="row"><div class="grow dl"><span><strong><a href="trail.html">Booroomba Rocks</a></strong> <span class="meta num">8.4 MB</span></span>
           <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg><span>Works offline<span class="needs-signal">. Newer map available:</span></span></p>
@@ -219,7 +221,10 @@
           <p class="status-line needs-signal" data-state="removed"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Not enough room on this phone</p>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Mt Tennent download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
       </ul>
-      <div data-dls-in="ready updating busy stopped"><button type="button" class="btn" data-open-sheet="delete-all">Delete all</button></div>
+      <div data-dls-in="ready updating busy stopped"><button type="button" class="btn" data-open-sheet="delete-all">Delete all</button>
+        <p class="status-line" data-state="removed" data-dls-in="stopped" style="margin-top: var(--space-2)"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Couldn't delete the downloads. Try again.</p></div>
+      <!-- Read out once Delete all is done. -->
+      <p class="visually-hidden" role="status" data-dls-in="empty">Downloads deleted</p>
 
       <!-- Needs signal and an account, so it isn't there without either. -->
       <section class="group who-in" aria-labelledby="nh-h">
