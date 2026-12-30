@@ -104,6 +104,7 @@ test("Start this trail opens the recorder following it", async ({ page, context 
   await expect(page.getByText("Hermitage Foreshore")).toBeVisible();
   await expect(page.getByRole("switch", { name: "Wrong-turn alerts" })).toBeChecked();
   await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(progress(page)).toBeVisible(); // recording has begun: a step before that is never seen
   await walk(context, page, stretch(line, 0, 300), { speedMps: 3 });
   await page.clock.runFor(6000);
   // Along the trail's published length, about 2% more than its simplified line on the map.
@@ -125,6 +126,7 @@ test("Start this trail works without signal from a page already open", async ({ 
   await expect(page.getByRole("heading", { name: "Record", exact: true })).toBeVisible(); // the trail's page has its name too
   await expect(page.getByText("Hermitage Foreshore")).toBeVisible();
   await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(progress(page)).toBeVisible(); // recording has begun: a step before that is never seen
   await walk(context, page, stretch(line, 0, 60), { speedMps: 3 });
   // Still following after a reload in flight mode.
   await page.reload();
