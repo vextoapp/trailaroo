@@ -101,6 +101,8 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .trail .fact-actions { margin-bottom: var(--space-2); }
 .ready .btn { max-width: 100%; white-space: normal; padding-block: var(--space-2); } /* large text wraps, so no label is cut off */
 .sheet-head .btn-icon { flex: none; } /* 44 px, also beside a long title */
+.sheet-head h2 { min-width: 0; overflow-wrap: anywhere; font-size: min(var(--step-2), 13vw); } /* 320 px with text twice the size: our words stay whole beside it, and only a longer name breaks */
+.sheet-body > .actions > .btn { max-width: 100%; white-space: normal; padding-block: var(--space-2); } /* wraps at 320 px with large text */
 .sheet .dl-guide > .btn { margin-top: var(--space-4); }
 .sheet-body > .dl { min-height: var(--tap); } /* its place, until its words load */
 .sheet-body > .dl > .btn { white-space: normal; } /* wraps at 320 px */
