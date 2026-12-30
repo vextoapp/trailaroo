@@ -77,7 +77,7 @@ export function SavedView() {
 
   return (
     <>
-      <div className="page-head">
+      <div className="page-head" style={{ flexWrap: "wrap" }}>
         <h1 id="saved-h" tabIndex={-1}>{ct("saved.title")}</h1>
         {Array.isArray(lists) && (
           <button type="button" className="btn" onClick={() => setSheet("new")}>

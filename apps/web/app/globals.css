@@ -116,10 +116,13 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 /* ---------- Downloads in Saved and on You (mirrors docs/mockups/saved.html) ---------- */
 .two-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-5); }
 @media (min-width: 1024px) { .two-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+@media (max-width: 759.98px) { .quick { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8rem, 40%)), 1fr)); } } /* two, or one with large text */
 .downloads { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .downloads .section-head { flex-wrap: wrap; align-items: center; margin-bottom: 0; min-height: var(--tap); }
 .downloads .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .downloads .group .section-head h3 { font-size: var(--step-0); }
+.downloads .group .row { flex-wrap: wrap; }
+.downloads .group .row > .dl { flex: 1 1 5rem; } /* large text: the button goes under the name, not through it */
 .downloads .storage { display: grid; gap: var(--space-2); }
 .downloads .storage .bar { height: 12px; background: var(--surface-2); }
 .downloads .storage .bar > span { background: var(--accent); }

@@ -2116,6 +2116,9 @@ test("Saved and its downloads fit 320 px with text twice the size, with targets 
     await page.setViewportSize({ width: 320, height: 720 });
     await page.evaluate((p) => { document.documentElement.style.fontSize = `${p}%`; }, percent);
     expect.soft(await pastEdge(page, 320), `${percent}%`).toEqual([]);
+    // Nor is a name squeezed until its words break into letters.
+    const squeezed = await downloadsHere(page).locator("li strong").evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().width < 5 * Number.parseFloat(getComputedStyle(e).fontSize) && e.getBoundingClientRect().height > 60).map((e) => e.textContent));
+    expect.soft(squeezed, `${percent}%`).toEqual([]);
   }
 });
 
