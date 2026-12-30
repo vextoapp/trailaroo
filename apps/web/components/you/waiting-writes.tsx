@@ -1,12 +1,15 @@
 "use client";
 import { ct } from "@trailaroo/core/community-i18n";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Sheet } from "@/components/explore/sheet";
 import { type OutboxEntry, outbox } from "@/lib/outbox";
 import { dayText } from "@/lib/recorder/format";
 import { logbookAccount } from "@/lib/recorder/hike";
 import { isSignedIn, onSessionChange, sessionEpoch, sessionShared } from "@/lib/signed-in";
 import { waitingWrites, writeKind } from "@/lib/waiting-writes";
+
+/** The page's own heading takes the focus when this section goes, so keyboard users aren't dropped. */
+const focusPage = () => document.getElementById("you-h")?.focus();
 
 type Shown = ReturnType<typeof waitingWrites> & { me: string | undefined };
 
@@ -15,6 +18,9 @@ export function WaitingWrites() {
   const [shown, setShown] = useState<Shown>();
   const [discarding, setDiscarding] = useState<OutboxEntry>();
   const heading = useRef<HTMLHeadingElement>(null);
+  const section = useCallback((el: HTMLElement | null) => () => {
+    if (el?.contains(document.activeElement)) focusPage();
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -76,11 +82,11 @@ export function WaitingWrites() {
   const keep = () => setDiscarding(undefined);
   const discard = (e: OutboxEntry) => {
     keep(); // closing gives the focus back to the row's button, so the heading takes it once the write is gone
-    void outbox().discard(e.key, e).then(() => heading.current?.focus()).catch((err) => console.error("waiting writes:", err));
+    void outbox().discard(e.key, e).then(() => (heading.current ? heading.current.focus() : focusPage())).catch((err) => console.error("waiting writes:", err));
   };
 
   return (
-    <section aria-labelledby="wait-h">
+    <section ref={section} aria-labelledby="wait-h">
       <h2 id="wait-h" ref={heading} tabIndex={-1}>{ct("waiting.title")}</h2>
       {me !== undefined && unclaimed.length + expired.length > 0 && (
         <ul className="rows">

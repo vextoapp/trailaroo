@@ -99,7 +99,7 @@ export function YouView() {
 
   return (
     <>
-      <h1 className="visually-hidden">{ct("you.title")}</h1>
+      <h1 id="you-h" className="visually-hidden" tabIndex={-1}>{ct("you.title")}</h1>
       {note && (
         <p className="status-line" data-state={note === "you.linkError" || note === "auth.error.passkey" || note === "data.exportFailed" ? "removed" : "live"} role="status" style={{ marginBottom: "var(--space-4)" }}>
           {ct(note)}
