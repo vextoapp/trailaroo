@@ -105,8 +105,9 @@ export default function RecordMap(props: Props) {
   const pushedAt = useRef(0);
   const { points, pauses, gaps, trail, here, followMe, back, point, heading, frame, onPick } = props;
   const download = useHeld(trail?.slug ?? "");
+  const [canKeep] = useState(canDownload); // once: it writes to the phone, and this is drawn at every fix
   /** The trail being followed isn't on the phone and could be. Not said about a hike that's finished (`fit`). */
-  const couldDownload = trail && !props.fit && !download && canDownload();
+  const couldDownload = trail && !props.fit && !download && canKeep;
 
   // The map is created once per mount; later props go in through setData.
   useEffect(() => {
