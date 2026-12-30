@@ -2390,6 +2390,7 @@ test("You works when the code for its storage row can't load, and the row comes 
   await context.setOffline(true);
   await context.setOffline(false);
   await expect(row).toContainText("None yet");
+  await context.unrouteAll({ behavior: "ignoreErrors" }); // other code may still be on its way
 });
 
 /** What reaches past the screen's right edge, or past its own button. 320, not innerWidth: on a phone that grows with what overflows. */
