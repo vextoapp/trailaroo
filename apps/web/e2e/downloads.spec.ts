@@ -1867,6 +1867,41 @@ test("the total is added up once the list has settled, not at each change", asyn
   await expect.poll(async () => `Works offline, ${await total(page).locator("strong").textContent()}`).toBe(await rowWords(page, NAME).textContent());
 });
 
+test("while the first total is still being added up, changes to the list don't start more, and it still shows", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  // Each adding up asks this once, and nothing else does. None gets its answer until `go`.
+  await page.addInitScript(() => {
+    const real = StorageManager.prototype.persisted;
+    const w = window as unknown as { sums: number; go: () => void };
+    w.sums = 0;
+    const held = new Promise<void>((go) => { w.go = go; });
+    StorageManager.prototype.persisted = function () {
+      w.sums++;
+      return held.then(() => real.call(this));
+    };
+  });
+  await page.goto("/saved");
+  await expect(rowWords(page, NAME)).toHaveText([READY]);
+  await page.waitForTimeout(1500); // the look that opening Saved takes is over
+  const { more, shown } = await page.evaluate(async () => {
+    const w = window as unknown as { sums: number; go: () => void };
+    const change = async () => {
+      window.dispatchEvent(new Event("trailaroo:downloads"));
+      await new Promise((next) => setTimeout(next, 100));
+    };
+    const before = w.sums;
+    for (let i = 0; i < 10; i++) await change();
+    const more = w.sums - before;
+    w.go();
+    const has = () => /\d MB of/.test(document.querySelector("#downloads .storage")?.textContent ?? "");
+    for (let i = 0; i < 30 && !has(); i++) await change(); // the list never settles
+    return { more, shown: has() };
+  });
+  expect(more).toBe(0);
+  expect(shown).toBe(true);
+});
+
 test("deleting a download keeps the trail in the person's lists", async ({ page, context }) => {
   await serveMap(context);
   await signInByEmail(page, newEmail("dl-keep"));

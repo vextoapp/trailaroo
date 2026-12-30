@@ -44,7 +44,8 @@ export function useOnPhone(): OnPhone & { caughtUp: () => Promise<void> } {
   const readRows = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     let turn = 0; // only the latest reading counts
-    let added = false; // the first total doesn't wait
+    let first = true; // the first adding up doesn't wait, and only that one
+    let totalled = false;
     let had: { list: string; percent?: number } | undefined;
     const add = (more: OnPhone) => setFound((all) => ({ ...all, ...more }));
     const slow = setTimeout(() => add({ trouble: "slow" }), SLOW_MS);
@@ -62,11 +63,14 @@ export function useOnPhone(): OnPhone & { caughtUp: () => Promise<void> } {
         if (mine !== turn) return;
         add({ items: itemsOf(rows, listNow()), damaged, trouble: undefined });
         shown();
-        if (added) await new Promise((done) => setTimeout(done, SETTLED_MS));
-        if (added && mine !== turn) return;
+        const isFirst = first;
+        first = false;
+        if (!isFirst) await new Promise((done) => setTimeout(done, SETTLED_MS));
+        if (mine !== turn) return;
         const room = await measure();
-        if (added && mine !== turn) return;
-        added = true;
+        // The list may have changed since. The first total still shows, until a later one does.
+        if (mine !== turn && (!isFirst || totalled)) return;
+        totalled = true;
         add({ room });
       } catch (error) {
         console.error("downloads", error);
