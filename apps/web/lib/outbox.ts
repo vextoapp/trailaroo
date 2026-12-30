@@ -99,9 +99,9 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     } catch {
       return "offline"; // offline or the server can't be reached: keep the order; the "online" event or the next start resends
     }
+    if (res.ok && isAccountDelete(entry)) onAccountDeleted?.(); // before the body, which may never come
     const body: unknown = await res.json().catch(() => null);
     if (res.ok) {
-      if (isAccountDelete(entry)) onAccountDeleted?.();
       await db.outbox.delete(entry.key);
       emit({ type: "sent", key: entry.key, status: res.status, body });
       return "next";

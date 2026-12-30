@@ -261,3 +261,12 @@ describe("outbox", () => {
     expect((await box.entries()).map((e) => e.key)).toEqual([old]);
   });
 });
+
+it("says the account was deleted as soon as the API does, even if the rest of the answer never comes", async () => {
+  const deleted = vi.fn<() => void>();
+  const fetch = async () => new Response(new ReadableStream(), { status: 200 });
+  const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch, name: `t${n++}`, autoFlush: false, onAccountDeleted: deleted });
+  await box.enqueue({ method: "DELETE", path: "/v1/me" });
+  void box.flush();
+  await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+});
