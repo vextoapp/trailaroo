@@ -22,6 +22,55 @@ describe("trailPage", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  /** A live page whose first bytes come at once; the test decides what happens to the rest. */
+  function partly() {
+    let rest!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => { rest = c; c.enqueue(new TextEncoder().encode("li")); } });
+    return { live: new Response(body, { headers: { "X-Live": "1" } }), rest };
+  }
+
+  it("gives the kept page when the live one starts but stalls, 5 seconds after it was asked for", async () => {
+    const { live } = partly();
+    let got: Response | undefined;
+    const network = () => new Promise<Response>((done) => setTimeout(() => done(live), 3000));
+    void trailPage({ request: page, network, kept }).then((r) => { got = r; });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(got).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    const html = await got?.text();
+    expect(html).toContain("data-saved-at");
+    expect(html).not.toContain("data-unlisted");
+  });
+
+  it("gives the kept page when the live one breaks off partway", async () => {
+    const { live, rest } = partly();
+    const got = trailPage({ request: page, network: async () => live, kept });
+    await vi.advanceTimersByTimeAsync(100);
+    rest.error(new TypeError("network error"));
+    expect(await (await got).text()).toContain("data-saved-at");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("gives the live page once all of it has come, with its status and headers", async () => {
+    const { live, rest } = partly();
+    let got: Response | undefined;
+    void trailPage({ request: page, network: async () => live, kept }).then((r) => { got = r; });
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(got).toBeUndefined();
+    rest.enqueue(new TextEncoder().encode("ve"));
+    rest.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([got?.status, got?.headers.get("X-Live"), await got?.text()]).toEqual([200, "1", "live"]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("with nothing kept, or for a followed link, passes the live page on as it comes", async () => {
+    for (const options of [{ request: page, kept: nothing }, { request: rsc, kept }]) {
+      const { live } = partly();
+      expect(await trailPage({ network: async () => live, ...options })).toBe(live);
+    }
+  });
+
   it("passes on a redirect, which a page load sees as status 0", async () => {
     const redirect = Object.defineProperty(new Response(), "status", { value: 0 });
     expect(await trailPage({ request: page, network: async () => redirect, kept })).toBe(redirect);

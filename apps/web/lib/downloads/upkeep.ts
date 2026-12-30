@@ -133,6 +133,7 @@ export function createUpkeep({ downloads = phoneDownloads, map = hostedMap, lock
       }),
     /** What the app does for its downloads when it opens, comes back to the front or has signal again (keep-downloads.ts). */
     async keepUp(): Promise<void> {
+      await quietly(() => downloads.clearMarked());
       await upkeep.check();
       await quietly(async () => {
         for (const slug of await downloads.resume()) await settle(slug);

@@ -15,6 +15,8 @@ type Progress = { osmId: number; percent: number };
 const KEY = "ta-downloads";
 const AUTO_KEY = "ta-downloads-auto";
 const LEFT_KEY = "ta-downloads-left";
+/** clear-mark.ts */
+export const CLEAR_KEY = "ta-downloads-clear";
 const EVENT = "trailaroo:downloads";
 
 const raw = (): string | null => {
@@ -57,10 +59,10 @@ export function setLeftovers(some: boolean): void {
   }
 }
 
-/** Whether there's anything to look after: a download, or what a removal left. */
+/** Whether there's anything to look after: a download, what a removal left, or everything to clear. */
 export function hasDownloads(): boolean {
   try {
-    return entries().length > 0 || localStorage.getItem(LEFT_KEY) !== null;
+    return entries().length > 0 || (localStorage.getItem(LEFT_KEY) ?? localStorage.getItem(CLEAR_KEY)) !== null;
   } catch {
     return false;
   }

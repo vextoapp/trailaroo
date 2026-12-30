@@ -2,6 +2,14 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lighthouse", () => ({ identifyMember: async () => {} }));
+/** What clears the phone's downloads: `load` runs as its code is taken from the module, which happens only after an account is deleted. */
+const clearing = vi.hoisted(() => ({ load: () => {}, clearMarked: vi.fn(async (_at?: number) => {}) }));
+vi.mock("./downloads/downloader", () => ({
+  get downloads() {
+    clearing.load();
+    return { clearMarked: clearing.clearMarked };
+  },
+}));
 
 /** The app's own outbox in a stand-in browser that two people share, one after the other. */
 describe("a write is only ever sent under the account it was written in", () => {
@@ -151,6 +159,70 @@ describe("a write is only ever sent under the account it was written in", () => 
     const answer = sendAndWait({ method: "DELETE", path: "/v1/me", owner: "account-a" }, 50);
     expect(await answer).toBe("queued");
     expect(sent).toEqual([]);
+  });
+
+  describe("deleting the account marks the phone's downloads to be cleared", () => {
+    const MARK = "ta-downloads-clear";
+    const account = { method: "DELETE", path: "/v1/me", owner: "account-a" } as const;
+    let markAtLoad: string | undefined;
+    beforeEach(() => {
+      clearing.clearMarked.mockReset().mockResolvedValue(undefined);
+      markAtLoad = undefined;
+      clearing.load = () => { markAtLoad = kept.get(MARK); };
+    });
+
+    it("when it's answered at once: marked before anything is loaded, then cleared", async () => {
+      const { sendAndWait } = await import("./send");
+      expect(await sendAndWait(account)).toMatchObject({ ok: true });
+      await idle();
+      expect(Number(kept.get(MARK))).toBeGreaterThan(Date.now() - 10_000);
+      expect(markAtLoad).toBe(kept.get(MARK));
+      expect(clearing.clearMarked).toHaveBeenCalledExactlyOnceWith(Number(kept.get(MARK)));
+    });
+
+    it("when it's answered after the screen stopped waiting", async () => {
+      const { sendAndWait } = await import("./send");
+      session = "no signal";
+      expect(await sendAndWait(account, 20)).toBe("queued");
+      expect(kept.has(MARK)).toBe(false);
+      session = "account-a";
+      await online();
+      expect(kept.has(MARK)).toBe(true);
+      expect(clearing.clearMarked).toHaveBeenCalledOnce();
+    });
+
+    it("the mark stays when the code can't be loaded or the clearing fails", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      clearing.clearMarked.mockRejectedValue(new Error("storage failed"));
+      const { sendAndWait } = await import("./send");
+      expect(await sendAndWait(account)).toMatchObject({ ok: true });
+      await idle();
+      expect(kept.has(MARK)).toBe(true);
+    });
+
+    it("never when it's refused, fails or still waits, nor for any other write", async () => {
+      const { sendAndWait } = await import("./send");
+      const real = fetch;
+      for (const status of [403, 409, 503]) {
+        vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => (init?.method === "DELETE" ? Response.json({ error: "no" }, { status }) : real(path, init)));
+        await sendAndWait(account, 20);
+      }
+      vi.stubGlobal("fetch", real);
+      const { outbox } = await import("./outbox");
+      for (const e of await outbox().entries()) await outbox().discard(e.key);
+      expect(await sendAndWait({ method: "DELETE", path: "/v1/photos/p" })).toMatchObject({ ok: true });
+      await idle();
+      expect(kept.has(MARK)).toBe(false);
+      expect(clearing.clearMarked).not.toHaveBeenCalled();
+    });
+
+    it("with storage blocked nothing is thrown, and the phone is still cleared", async () => {
+      const { sendAndWait } = await import("./send");
+      vi.stubGlobal("localStorage", { ...localStorage, setItem: () => { throw new DOMException("blocked", "SecurityError"); } });
+      expect(await sendAndWait(account)).toMatchObject({ ok: true });
+      await idle();
+      expect(clearing.clearMarked).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
+    });
   });
 
   it("names the account a photo is for, so it can't be stored under another", async () => {

@@ -4,8 +4,9 @@ import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, type Route, test } from "@playwright/test";
 import { build } from "esbuild";
+import { z } from "zod";
 import type * as Downloader from "../lib/downloads/downloader";
 import { newEmail, signInByEmail } from "./auth";
 import { ACT_SLUG, FIXTURE_SLUG } from "./fixtures";
@@ -15,6 +16,8 @@ import { serveMap } from "./map-fixture";
 import { release } from "./release";
 
 const OSM_ID = Number(FIXTURE_SLUG.split("-").at(-1));
+/** The trail list as far as a test changes it; everything else in it is passed on. */
+const listSchema = z.looseObject({ features: z.array(z.looseObject({ properties: z.looseObject({ slug: z.string() }) })) });
 type WithDownloader = { downloader: typeof Downloader };
 let code: string;
 
@@ -127,9 +130,8 @@ test("a trail that's no longer in the live list keeps its download, marked as un
   // The service worker still has its own copy of the list, with the trail in it.
   await context.route(`**/v1/trails/${FIXTURE_SLUG}`, (route) => route.fulfill({ status: 404 }));
   await context.route("**/trails.geojson?*", async (route) => {
-    const list = await (await route.fetch()).json();
-    list.features = list.features.filter((f: { properties: { slug: string } }) => f.properties.slug !== FIXTURE_SLUG);
-    await route.fulfill({ json: list });
+    const list = listSchema.parse(await (await route.fetch()).json());
+    await route.fulfill({ json: { ...list, features: list.features.filter((f) => f.properties.slug !== FIXTURE_SLUG) } });
   });
   await page.reload();
   await expect.poll(() => listed(page)).toMatchObject([{ state: "ready", unlisted: true }]);
@@ -146,6 +148,27 @@ test("deleting the account clears the downloads on this phone", async ({ page, c
   await expect(page.getByRole("status").filter({ hasText: "account is deleted" })).toBeVisible();
   await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
   expect(await listed(page)).toEqual([]);
+});
+
+test("deleting the account clears them too when it's answered only after the app was opened again", async ({ page, context }) => {
+  await serveMap(context);
+  await signInByEmail(page, newEmail("downloads-late"));
+  await download(page);
+  await page.clock.install();
+  const noAnswer = (route: Route) => (route.request().method() === "DELETE" ? route.abort() : route.fallback());
+  await context.route("**/v1/me", noAnswer);
+  const asked = page.waitForEvent("requestfailed", (r) => r.method() === "DELETE");
+  await page.getByRole("button", { name: /Delete account/ }).click();
+  await page.getByRole("dialog", { name: "Delete your account?" }).getByRole("button", { name: "Delete my account" }).click();
+  await asked;
+  await page.clock.fastForward(8000);
+  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible(); // no answer yet
+  expect((await stored(page)).downloads).toBe(1);
+  await context.unroute("**/v1/me", noAnswer);
+  await page.reload();
+  await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+  expect(await listed(page)).toEqual([]);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("ta-downloads-clear"))).toBeNull();
 });
 
 test("nothing for downloads is loaded or made when there are none", async ({ page }) => {

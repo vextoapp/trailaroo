@@ -770,7 +770,94 @@ describe("removing", () => {
   });
 });
 
+describe("clearing everything once the account is deleted", () => {
+  const MARK = "ta-downloads-clear";
+  /** One tab whose clock says `at`. */
+  const tabAt = (at: number) => createDownloads({ db, map, locks, now: () => at, storage: { estimate: async () => ({ quota: 1000 * MB, usage: 0 }), persist: async () => true } });
+
+  it("clears what was downloaded by then, and only then drops the mark", async () => {
+    await tabAt(1000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    const marks: (string | null)[] = [];
+    const drop = db.tiles.bulkDelete.bind(db.tiles);
+    vi.spyOn(db.tiles, "bulkDelete").mockImplementation(((keys: string[]) => { marks.push(localStorage.getItem(MARK)); return drop(keys); }) as never);
+    await tabAt(3000).clearMarked();
+    expect(await db.downloads.count()).toBe(0);
+    await expectNothingKept();
+    expect(marks).toEqual(["2000"]);
+    expect(localStorage.getItem(MARK)).toBeNull();
+    expect(hasDownloads()).toBe(false);
+  });
+
+  it("keeps the mark when the phone can't be cleared, so the next look does it", async () => {
+    await tabAt(1000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    const fault = vi.spyOn(db.downloads, "filter").mockImplementation(() => { throw new Error("storage failed"); });
+    await expect(tabAt(3000).clearMarked()).rejects.toThrow("storage failed");
+    expect(localStorage.getItem(MARK)).toBe("2000");
+    fault.mockRestore();
+    await tabAt(3000).clearMarked();
+    await expectNothingKept();
+    expect(localStorage.getItem(MARK)).toBeNull();
+  });
+
+  it("never clears a trail downloaded since", async () => {
+    await tabAt(1000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("far-3");
+    await tabAt(4000).clearMarked();
+    expect(entries().map((e) => e.slug)).toEqual(["far-3"]);
+    await expectWhole("far-3");
+    expect(await storedTiles()).toEqual(keysOf("far-3", "v1"));
+  });
+
+  it("nor the same trail asked for again before it was cleared, even by a phone whose clock went back", async () => {
+    await tabAt(1000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    await tabAt(500).add("near-1");
+    await tabAt(600).clearMarked();
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1");
+  });
+
+  it("stops one that's downloading", async () => {
+    const downloads = tabAt(1000);
+    let cleared: Promise<void> | undefined;
+    before = () => { if (!cleared && askedTiles().length > 5) cleared = downloads.clearMarked(2000); };
+    await downloads.add("near-1");
+    await cleared;
+    expect(entries()).toEqual([]);
+    await expectNothingKept();
+  });
+
+  it("without a mark it does nothing", async () => {
+    await tabAt(1000).add("near-1");
+    await tabAt(3000).clearMarked();
+    await expectWhole("near-1");
+  });
+});
+
 describe("two tabs at once", () => {
+  it("a sweep that began before another tab's removal leaves that removal's mark", async () => {
+    await tab().add("near-1");
+    await tab().add("far-3");
+    // The other tab deletes one while this one is sweeping, and is closed before its own turn to clear.
+    const drop = db.headers.bulkDelete.bind(db.headers);
+    vi.spyOn(db.headers, "bulkDelete").mockImplementationOnce((async (keys: string[]) => {
+      await db.downloads.delete(1);
+      localStorage.setItem("ta-downloads-left", "1");
+      return drop(keys);
+    }) as never);
+    await tab().resume();
+    expect(localStorage.getItem("ta-downloads-left")).toBe("1");
+    // The next sweep clears its pieces, and the mark goes with the last download.
+    await tab().resume();
+    expect(await storedTiles()).toEqual(keysOf("far-3", "v1"));
+    await tab().remove(3);
+    expect(localStorage.getItem("ta-downloads-left")).toBeNull();
+    expect(hasDownloads()).toBe(false);
+  });
+
   it("download one after the other, and both finish", async () => {
     let most = 0;
     before = () => { most = Math.max(most, entries().filter((e) => e.state === "downloading").length); };

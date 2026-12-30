@@ -8,6 +8,7 @@ import { CORRIDOR_M, type Tile, tilesAround } from "@trailaroo/core/tile-cover";
 import * as z from "zod/mini";
 import { trailSchema } from "../recorder/kept-trails";
 import { TILES_URL } from "../tiles";
+import { clearMark, dropClearMark } from "./clear-mark";
 import { type Download, type DownloadsDb, headerKey, isNewer, MAX_ZOOM, type MapFile, openDownloads, osmIdOf, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
 import { type DownloadState, type Entry, entries, isRunning, publish, setLeftovers } from "./index-store";
 import { hostedMap, MapChanged, type MapSource } from "./map-source";
@@ -222,7 +223,8 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     const slugs = new Set(rows.filter(({ active }) => active).map(({ slug }) => slug));
     const kept = await pages.keptNow();
     await pages.dropFiles({ slugs: kept.slugs.filter((slug) => !slugs.has(slug)), urls: kept.urls.filter((url) => !files.has(url)) });
-    setLeftovers(false);
+    // With rows left it stays: another tab may have removed one since they were read. The last removal takes it away.
+    if (rows.length === 0) setLeftovers(false);
   }
 
   /** Clears unused pieces, then writes down how downloads ended: in that order, to make room for it. Only with the lock. */
@@ -501,12 +503,15 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     async add(slug: string): Promise<void> {
       const osmId = osmIdOf(slug);
       if (Number.isNaN(osmId)) return;
-      const fresh: Download = { osmId, slug, name: slug, addedAt: now() };
+      // Asked for after the account was deleted: later than that mark, whatever the clock says, so it isn't cleared.
+      const cleared = clearMark() ?? 0;
+      const fresh: Download = { osmId, slug, name: slug, addedAt: Math.max(now(), cleared + 1) };
       let had = false;
       let wrote = false;
       try {
         await db.transaction("rw", db.downloads, async () => {
-          const row = await readOne(osmId);
+          const old = await readOne(osmId);
+          const row = old && old.addedAt > cleared ? old : undefined;
           had = row !== undefined;
           if (row && !unfinished(row)) return;
           await db.downloads.put(row ? { ...row, stop: undefined } : fresh);
@@ -538,6 +543,22 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     },
     remove: (osmId: number): Promise<void> => remove(() => db.downloads.delete(osmId), (its) => its === osmId),
     removeAll: (): Promise<void> => remove(() => db.downloads.clear(), () => true),
+    /**
+     * Removes everything downloaded up to `at`, when the account was deleted, then drops the mark for it. If this
+     * fails or is cut off the mark stays, and upkeep.ts does it again. Pieces that couldn't be cleared have their own.
+     */
+    async clearMarked(at = clearMark()): Promise<void> {
+      if (at === undefined) return;
+      let gone: number[] = [];
+      const clear = () =>
+        db.transaction("rw", db.downloads, async () => {
+          const old = db.downloads.filter((d) => !(d.addedAt > at)); // a damaged row too
+          gone = await old.primaryKeys();
+          await db.downloads.bulkDelete(gone);
+        });
+      await remove(clear, (osmId) => gone.includes(osmId) || unbegun.has(osmId));
+      dropClearMark(at);
+    },
     /**
      * Fetches a new copy of `d` (at `d.slug`, if the trail has moved) and swaps it in. `map` false keeps the map's
      * version. `when`: only if that's so once it's this one's turn, because another tab may have done it already.
