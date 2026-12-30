@@ -402,6 +402,7 @@ async function recordFar(page: Page, context: BrowserContext): Promise<{ up: () 
   await startGps(context, page, FAR);
   await page.goto("/record");
   await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.locator(".stat", { hasText: "distance" }).locator(".value")).toHaveText("0 m"); // recording has begun: a step before that is never seen
   return server;
 }
 
