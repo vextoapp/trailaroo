@@ -79,14 +79,17 @@ const cancelled = ({ signal }: AbortController) =>
 export function withStored(db: DownloadsDb, network: AddProtocolAction, waitMs = WAIT_MS): AddProtocolAction {
   const versions = watchVersions(db, waitMs);
   return async (request, abort) => {
-    const phone = () => fromPhone(db, versions.now() ?? NONE, request.url).catch(() => undefined);
-    if (!versions.now()) await Promise.race([versions.soon, cancelled(abort)]);
-    if (versions.now()) return (await phone()) ?? network(request, abort);
+    const stop = cancelled(abort);
+    const phone = versions.answered.then(() => fromPhone(db, versions.now() ?? NONE, request.url)).catch(() => undefined);
+    // The list of downloads gets `waitMs`, and once that's known so does the piece itself.
+    const late = versions.soon.then(() => versions.now() && new Promise<void>((done) => setTimeout(done, waitMs))).then(() => "late" as const);
+    const stored = await Promise.race([phone, late, stop]);
+    if (stored !== "late") return stored ?? network(request, abort);
     // The database is slow: ask the network too and take whichever has it first. If the network fails (no signal),
     // the phone may still answer. A cancelled request waits for neither: MapLibre allows only a few at once.
     const fetched = network(request, abort);
-    const either = Promise.any([fetched, versions.answered.then(phone).then((stored) => stored ?? fetched)]).catch(() => fetched);
-    return Promise.race([either, cancelled(abort)]);
+    const either = Promise.any([fetched, phone.then((found) => found ?? fetched)]).catch(() => fetched);
+    return Promise.race([either, stop]);
   };
 }
 

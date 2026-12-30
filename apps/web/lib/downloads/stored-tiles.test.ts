@@ -119,28 +119,29 @@ describe("a database that is slow to open", () => {
 
   /** A network that fails at once: no signal. */
   const noSignal: AddProtocolAction = async () => { throw new TypeError("Failed to fetch"); };
-  /** The request's answer, once it has had time to start on the network. */
-  async function slowly(tiles: AddProtocolAction, u: string, answer: () => void) {
-    const got = ask(tiles, u);
+  /** The request's answer, when the database answers only once the network has been asked. */
+  async function slowly(db: DownloadsDb, network: AddProtocolAction, u: string, answer: () => void) {
+    const asked = vi.fn(network);
+    const got = ask(withStored(db, asked, 20), u);
     got.catch(() => {}); // the test looks at it below
-    await new Promise((done) => setTimeout(done, 60));
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce());
     answer();
     return got;
   }
 
   it("with no signal, still gives the stored tile when the database answers late", async () => {
     const { db, answer } = await held();
-    expect((await slowly(withStored(db, noSignal, 20), tileUrl("basemap"), answer)).data).toEqual(new Uint8Array([5]));
+    expect((await slowly(db, noSignal, tileUrl("basemap"), answer)).data).toEqual(new Uint8Array([5]));
   });
 
   it("gives the stored tile when the database is slow and the network never answers", async () => {
     const { db, answer } = await held();
-    expect((await slowly(withStored(db, silent, 20), tileUrl("basemap"), answer)).data).toEqual(new Uint8Array([5]));
+    expect((await slowly(db, silent, tileUrl("basemap"), answer)).data).toEqual(new Uint8Array([5]));
   });
 
   it("fails as the network did when the late answer is that nothing is stored", async () => {
     const { db, answer } = await held();
-    await expect(slowly(withStored(db, noSignal, 20), `${url("basemap")}/14/0/0`, answer)).rejects.toThrow("Failed to fetch");
+    await expect(slowly(db, noSignal, `${url("basemap")}/14/0/0`, answer)).rejects.toThrow("Failed to fetch");
   });
 
   it("goes to the network after a short wait when the database never answers", async () => {
@@ -185,6 +186,66 @@ describe("a database that is slow to open", () => {
     answer();
     await asked;
     expect(covered).toBe(true);
+  });
+});
+
+describe("a tile that is slow to read once the downloads are known", () => {
+  /** The downloads have been read; the tile's own read waits until `answer` is called. */
+  async function slowTile(network: AddProtocolAction, what: "tile" | "header" = "tile") {
+    const db = open();
+    await download(db, 1, { active: pack("v1", 1) });
+    await store(db, "v1-map", bytes(5));
+    await db.headers.put({ key: headerKey("v1-map", "basemap"), minzoom: 0, maxzoom: 14, bounds });
+    const tiles = withStored(db, network, 20);
+    await ask(tiles, tileUrl("basemap")); // the downloads are known from here on
+    let answer = () => {};
+    const answered = new Promise<void>((done) => { answer = done; });
+    const table = what === "tile" ? db.tiles : db.headers;
+    const get = table.get.bind(table) as (key: string) => Promise<unknown>;
+    const reads = vi.spyOn(table, "get").mockImplementation(((key: string) => answered.then(() => get(key))) as never);
+    return { tiles, answer, reads };
+  }
+
+  it.each([["tile", tileUrl("basemap")], ["header", url("basemap")]] as const)("the network is asked too after a short wait for a %s", async (what, u) => {
+    const { tiles } = await slowTile(fakeNetwork(), what);
+    expect((await ask(tiles, u)).data).toBe("net");
+  });
+
+  it("a stored tile that comes late still counts when the network fails, or never answers", async () => {
+    for (const network of [async () => { throw new TypeError("Failed to fetch"); }, silent]) {
+      const asked = vi.fn<AddProtocolAction>(network);
+      const { tiles, answer } = await slowTile(asked);
+      const got = ask(tiles, tileUrl("basemap"));
+      await vi.waitFor(() => expect(asked).toHaveBeenCalledOnce());
+      answer();
+      expect((await got).data).toEqual(new Uint8Array([5]));
+    }
+  });
+
+  it("one that comes within the wait makes no request", async () => {
+    const network = fakeNetwork();
+    const db = open();
+    await download(db, 1, { active: pack("v1", 1) });
+    await store(db, "v1-map", bytes(5));
+    const tiles = withStored(db, network, 10_000);
+    await ask(tiles, tileUrl("basemap"));
+    const get = db.tiles.get.bind(db.tiles) as (key: string) => Promise<unknown>;
+    vi.spyOn(db.tiles, "get").mockImplementation(((key: string) => new Promise((done) => setTimeout(done, 50)).then(() => get(key))) as never);
+    expect((await ask(tiles, tileUrl("basemap"))).data).toEqual(new Uint8Array([5]));
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it("a cancelled request stops waiting for it, before the network is asked and after", async () => {
+    const network = vi.fn(silent);
+    const { tiles, reads } = await slowTile(network);
+    for (const until of [() => expect(reads).toHaveBeenCalled(), () => expect(network).toHaveBeenCalled()]) {
+      const abort = new AbortController();
+      const got = tiles({ url: tileUrl("basemap"), type: "arrayBuffer" }, abort);
+      got.catch(() => {});
+      await vi.waitFor(until, { interval: 1 });
+      abort.abort();
+      await expect(got).rejects.toMatchObject({ name: "AbortError" });
+    }
   });
 });
 

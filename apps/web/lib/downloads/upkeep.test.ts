@@ -1016,6 +1016,18 @@ describe("keeping up when the app opens", () => {
     expect(await db.downloads.count()).toBe(1);
   });
 
+  it("clears everything first if the account was deleted, and asks for nothing", async () => {
+    const { keepUp } = await withDownloads("near-1");
+    await db.tiles.delete(lostTile()); // it would be repaired
+    localStorage.setItem("ta-downloads-clear", String(clock));
+    localStorage.removeItem("ta-downloads"); // the mark alone is enough to be looked after
+    expect(hasDownloads()).toBe(true);
+    await keepUp();
+    expect(await everything()).toEqual({ rows: [], tiles: [], headers: [], caches: [[], [], []] });
+    expect(asked).toEqual([]);
+    expect(hasDownloads()).toBe(false);
+  });
+
   it("a removal of the last download that was cut off is finished the next time", async () => {
     const { downloads } = await withDownloads("near-1");
     expect(hasDownloads()).toBe(true);

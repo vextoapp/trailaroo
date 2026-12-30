@@ -1,5 +1,5 @@
-// The service worker's rule for a trail page that's kept on the phone (app/sw.ts): the live page when it comes, the
-// kept one when it doesn't.
+// The service worker's rule for a trail page that's kept on the phone (app/sw.ts): the live page when all of it
+// comes, the kept one when it doesn't.
 
 /** The kept page with when it was saved on its html tag, and `data-unlisted` if the trail is no longer on the server. */
 export async function markKept(kept: Response, unlisted: boolean): Promise<Response> {
@@ -19,9 +19,16 @@ export async function trailPage({ request, network, kept, timeoutMs }: Options):
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<undefined>((done) => { timer = setTimeout(() => done(undefined), timeoutMs ?? (link ? LINK_WAIT_MS : PAGE_WAIT_MS)); });
   const answer = await Promise.race([fetched, late]).catch(() => undefined);
-  clearTimeout(timer);
-  if (answer && answer.status !== 404 && answer.status < 500) return answer;
   const copy = await kept();
+  if (answer && answer.status !== 404 && answer.status < 500) {
+    // With a kept page to fall back on, a page counts only once all of it is here: weak signal can stop it partway.
+    const whole = link || !copy || !answer.ok || (await Promise.race([answer.clone().arrayBuffer(), late]).catch(() => undefined));
+    if (whole) {
+      clearTimeout(timer);
+      return answer;
+    }
+  }
+  clearTimeout(timer);
   if (!copy) return fetched; // whatever the network says, however late: an answer, or an error to throw
   // A link followed inside the app asks for data, not a page. When that fails, Next.js loads the page itself, and that
   // request gets the kept page.

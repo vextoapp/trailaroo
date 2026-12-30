@@ -5,6 +5,7 @@
 import Dexie, { type DexieOptions, type EntityTable } from "dexie";
 import { v7 as uuidv7 } from "uuid";
 import { lastAccount, signedInAccount, type Writer, writer } from "./account";
+import { setClearMark } from "./downloads/clear-mark";
 import { isSignedIn, markSignedIn, onSessionChange, sessionEpoch } from "./signed-in";
 
 export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
@@ -54,11 +55,11 @@ export const isAccountDelete = (e: OutboxEntry): boolean => e.method === "DELETE
 
 /**
  * `autoFlush: false` lets tests decide when sending happens. `account` is who is signed in now: only their writes are
- * sent. `by` says who a new write is by; `epoch` changes whenever the session does (signed-in.ts), so an answer that crossed a change isn't trusted.
+ * sent. `onAccountDeleted` runs as soon as the API says so, however late. `by` says who a new write is by; `epoch` changes whenever the session does (signed-in.ts), so an answer that crossed a change isn't trusted.
  */
-type Deps = { dexie?: DexieOptions; fetch?: typeof fetch; now?: () => number; name?: string; autoFlush?: boolean; account?: () => Promise<string | undefined>; by?: () => Writer; epoch?: () => string };
+type Deps = { dexie?: DexieOptions; fetch?: typeof fetch; now?: () => number; name?: string; autoFlush?: boolean; account?: () => Promise<string | undefined>; by?: () => Writer; epoch?: () => string; onAccountDeleted?: () => void };
 
-export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), now = Date.now, name = "trailaroo", autoFlush = true, account, by = () => ({}), epoch = () => "" }: Deps = {}) {
+export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), now = Date.now, name = "trailaroo", autoFlush = true, account, by = () => ({}), epoch = () => "", onAccountDeleted }: Deps = {}) {
   const db = new Dexie(name, dexie) as Dexie & { outbox: EntityTable<OutboxEntry, "key"> };
   db.version(1).stores({ outbox: "key, createdAt" });
   const listeners = new Set<(e: OutboxEvent) => void>();
@@ -100,6 +101,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     }
     const body: unknown = await res.json().catch(() => null);
     if (res.ok) {
+      if (isAccountDelete(entry)) onAccountDeleted?.();
       await db.outbox.delete(entry.key);
       emit({ type: "sent", key: entry.key, status: res.status, body });
       return "next";
@@ -259,11 +261,18 @@ export async function dropWritesOf(owner: string): Promise<void> {
   for (const e of await box.entries()) if (e.owner === owner) await box.discard(e.key);
 }
 
+/** The account is gone, so its downloads leave this phone: marked first, then tried at once. Nothing waits for it, and upkeep.ts does it later if this fails. */
+function clearDownloads(): void {
+  const at = Date.now();
+  setClearMark(at);
+  import("./downloads/downloader").then(({ downloads }) => downloads.clearMarked(at)).catch((error) => console.error("downloads", error));
+}
+
 let shared: Outbox | undefined;
 /** The app's one outbox. Sends again when the browser comes back online, when the session changes and when the app starts. */
 export function outbox(): Outbox {
   if (!shared) {
-    const box = createOutbox({ account: async () => (await signedInAccount()) ?? lastAccount(), by: writer, epoch: sessionEpoch });
+    const box = createOutbox({ account: async () => (await signedInAccount()) ?? lastAccount(), by: writer, epoch: sessionEpoch, onAccountDeleted: clearDownloads });
     shared = box;
     // The cookie changed before any page could say so (an emailed link in another tab): a new session, asked about afresh.
     // Not after a sign-out the marker couldn't follow: a late refusal doesn't sign anyone back in.
