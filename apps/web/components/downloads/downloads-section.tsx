@@ -137,7 +137,7 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
       </div>
       {!items && <NoAnswer trouble={able ? trouble : "cannot"} />}
       {count === 0 && <p className="card card-pad">{ot(able ? "dl.none" : "dl.cannot")}</p>}
-      {items && items.length + damaged > 0 && (
+      {items && count !== 0 && (
         <>
           <Storage room={room} shared={items.length > 1} />
           {damaged > 0 && <p className="notice">{damaged === 1 ? ot("dl.damagedOne") : ot("dl.damagedMany", { count: damaged })}</p>}

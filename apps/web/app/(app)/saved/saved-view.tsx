@@ -86,9 +86,10 @@ export function SavedView() {
     };
   }, [load]);
 
-  const fav = Array.isArray(lists) ? lists.find((l) => l.system === "favourites") : undefined;
-  const own = Array.isArray(lists) ? lists.filter((l) => !l.system) : [];
-  const needsSignal = offline && lists !== undefined && !Array.isArray(lists);
+  const loaded = Array.isArray(lists) ? lists : undefined;
+  const fav = loaded?.find((l) => l.system === "favourites");
+  const own = loaded?.filter((l) => !l.system) ?? [];
+  const needsSignal = offline && lists !== undefined && !loaded;
 
   const retry = async () => {
     setAsking(true);
@@ -100,7 +101,7 @@ export function SavedView() {
     <>
       <div className="page-head" style={{ flexWrap: "wrap" }}>
         <h1 id="saved-h" tabIndex={-1}>{ct("saved.title")}</h1>
-        {Array.isArray(lists) && (
+        {loaded && (
           <button type="button" className="btn" onClick={() => setSheet("new")}>
             <Icon id="i-plus" small />
             {ct("list.new")}
@@ -194,7 +195,7 @@ export function SavedView() {
         </div>
 
         {Downloads && Downloads !== "none" ? (
-          <Downloads account={Array.isArray(lists) ? lists : undefined} onTally={setTally} />
+          <Downloads account={loaded} onTally={setTally} />
         ) : (
           <section className="section downloads" id="downloads" aria-labelledby="dl-h">
             <div className="section-head"><h2 id="dl-h">{ct("saved.downloads")}</h2></div>

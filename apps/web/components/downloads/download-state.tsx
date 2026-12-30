@@ -53,13 +53,14 @@ function offerFor(state: DownloadState | undefined, unlisted: boolean | undefine
   return state === "newer-map" && online ? "update" : undefined;
 }
 
+type InList = Shown & { name: string; entry: ReturnType<typeof useHeld> };
+
 /**
  * `starter`: in the Save sheet and on the record screen, which start the download themselves. `children`: what they add
  * under the state. `onRecord`: the record screen also looks after the download itself, and has no size and no iPhone guide.
  * `inList`: one of the downloads in Saved, which looks after them all and knows them from the phone's database. It has the
  * trail's name, also on its button and in what's read out, because there are others beside it.
  */
-type InList = Shown & { name: string; entry: ReturnType<typeof useHeld> };
 export default function DownloadStateBox({ slug, starter, onRecord = false, inList, children }: { slug: string; starter?: ReturnType<typeof useStart>; onRecord?: boolean; inList?: InList; children?: ReactNode }) {
   const own = useStart(slug, inList);
   const { asked, lost, begun, start } = starter ?? own;

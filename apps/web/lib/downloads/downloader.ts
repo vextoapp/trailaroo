@@ -10,7 +10,7 @@ import { trailSchema } from "../recorder/kept-trails";
 import { TILES_URL } from "../tiles";
 import { clearMark, dropClearMark } from "./clear-mark";
 import { type Download, type DownloadsDb, headerKey, isNewer, MAX_ZOOM, type MapFile, openDownloads, osmIdOf, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
-import { type DownloadState, type Entry, entries, isRunning, publish, setLeftovers } from "./index-store";
+import { type DownloadState, type Entry, entries, isRunning, publish, setLeftovers, worksOffline } from "./index-store";
 import { hostedMap, MapChanged, type MapSource } from "./map-source";
 import * as pagePack from "./page-pack";
 import { limited, sixAtOnce } from "./requests";
@@ -162,7 +162,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
 
   /** The last look at the phone failed, so no copy can be said to work until one succeeds. */
   let unsure = false;
-  const inDoubt = (all: Entry[]): Entry[] => all.map((e) => (e.state === "ready" || e.state === "newer-map" || e.state === "updating" ? { ...e, state: "broken" } : e));
+  const inDoubt = (all: Entry[]): Entry[] => all.map((e) => (worksOffline(e) ? { ...e, state: "broken" } : e));
 
   let told = Promise.resolve(true);
   /** Rewrites the quick index from the database. In order, so an older reading can't replace a newer one. False if it can't be read. */
