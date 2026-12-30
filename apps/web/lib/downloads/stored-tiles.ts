@@ -107,9 +107,12 @@ export function renewedOnFailure(create: () => AddProtocolAction): AddProtocolAc
   };
 }
 
+/** The tile `coversPoint` looks for: anywhere in it, the answer is the same. */
+export const coverTile = (at: Position) => tilesAround([[at]], 0, COVER_ZOOM).at(-1);
+
 /** Whether a map centred on `at` has something stored to draw. Answers only when the database does: a slow yes counts. */
 export async function coversPoint(db: DownloadsDb, at: Position): Promise<boolean> {
-  const tile = tilesAround([[at]], 0, COVER_ZOOM).at(-1);
+  const tile = coverTile(at);
   if (!tile) return false;
   for (const version of (await readVersions(db)).basemap) {
     const stored = tileSchema.safeParse(await db.tiles.get(tileKey(version, "basemap", tile)).catch(() => undefined));

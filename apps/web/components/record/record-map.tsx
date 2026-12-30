@@ -9,6 +9,7 @@ import maplibregl, { type FilterSpecification, type StyleSpecification } from "m
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
 import { canDownload } from "@/lib/downloads/index-store";
+import { watchForMap } from "@/lib/downloads/watch-for-map";
 import { gapLines, trackLines } from "@/lib/recorder/track-lines";
 import { useHeld } from "../downloads/use-held";
 import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "../map/basemap";
@@ -135,23 +136,7 @@ export default function RecordMap(props: Props) {
     resize.observe(node);
     // Ready as soon as the sources exist: where you are and the track never wait for tiles, which may not arrive.
     map.on("style.load", () => setReady(true));
-    // Whether any of the basemap is on show, in part or from a wider zoom. Failed tiles have nothing in them.
-    const drawn = () => ["earth", "water"].some((sourceLayer) => map.querySourceFeatures("basemap", { sourceLayer }).length > 0);
-    let asking = false;
-    // After each frame, not on "load" or "idle": those also come when every tile has failed, and never when one has no terrain.
-    map.on("render", () => {
-      if (navigator.onLine || drawn()) return setOffline(false);
-      if (asking) return;
-      asking = true;
-      const c = map.getCenter();
-      void storedAt([c.lng, c.lat]).then((yes) => {
-        asking = false;
-        if (mapRef.current === map) setOffline(!yes && !navigator.onLine && !drawn()); // a stored one is on its way
-      });
-    });
-    const onSignal = () => map.triggerRepaint();
-    window.addEventListener("online", onSignal);
-    window.addEventListener("offline", onSignal);
+    const stopWatching = watchForMap(map, storedAt, setOffline);
     const stopRetrying = retryWhenBack(map);
     map.on("click", (ev) => latest.current.onPick?.([ev.lngLat.lng, ev.lngLat.lat]));
     const onKey = (ev: KeyboardEvent) => {
@@ -166,7 +151,9 @@ export default function RecordMap(props: Props) {
     map.on("zoomstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("error", (ev) => {
       console.error("map", ev.error);
-      map.triggerRepaint();
+      // Only an update of the sources asks for the next wider tile, which may be stored; a repaint doesn't. This is one that
+      // changes nothing else, and it can't loop: a tile that failed isn't asked for again, and the widest is zoom 0.
+      map.setMaxZoom(map.getMaxZoom());
     });
     const onTheme = () => map.setStyle(buildStyle(latest.current));
     window.addEventListener("themechange", onTheme);
@@ -174,8 +161,7 @@ export default function RecordMap(props: Props) {
       window.removeEventListener("themechange", onTheme);
       node.removeEventListener("keydown", onKey);
       resize.disconnect();
-      window.removeEventListener("online", onSignal);
-      window.removeEventListener("offline", onSignal);
+      stopWatching();
       stopRetrying();
       map.remove();
       mapRef.current = null;

@@ -397,7 +397,8 @@ export default function TrailMap(props: Props) {
       console.error("map", e.error);
       // MapLibre counts a failed source as done but draws no new frame, and "load" is only checked while drawing:
       // a failure that lands after the map went idle (tile server down, slow device) would leave it loading forever.
-      map.triggerRepaint();
+      // An update of the sources, not just a repaint, also asks for the next wider tile, which may be stored (see record-map).
+      map.setMaxZoom(map.getMaxZoom());
     });
 
     if (!all) {
