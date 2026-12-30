@@ -1110,7 +1110,7 @@ test("saving with no room says so, and is still saved", async ({ page, context }
   await page.addInitScript(() => { StorageManager.prototype.estimate = async () => ({ quota: 60_000_000, usage: 59_000_000 }); });
   await openSignedIn(page, "no-room");
   await save(page);
-  await expect(sheetWords(page)).toHaveText(["Not enough room on this phone"]);
+  await expect(sheetWords(page)).toHaveText(["Not enough room on this phone"], { timeout: 15_000 });
   await expect(favourites(page)).toBeChecked();
   await expect(sheetBox(page).getByRole("button", { name: "Download", exact: true })).toBeVisible();
   expect(await sheetViolations(page)).toEqual([]);

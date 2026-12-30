@@ -423,7 +423,7 @@ test("a finished hike far from the only stored map still draws", async ({ page, 
   await page.getByRole("dialog").getByRole("button", { name: "Finish" }).click();
   await expect(page.getByRole("heading", { name: "Hike summary" })).toBeVisible();
   await page.clock.resume();
-  await expect.poll(() => pixelIs(page, recordMap(page), 0.3, 0.3, "--map-water")).toBe(true);
+  await expect.poll(() => pixelIs(page, recordMap(page), 0.3, 0.3, "--map-water"), { timeout: 15_000 }).toBe(true); // each look is a screenshot, up to 3 s on a busy machine
 });
 
 test("the record map's words stay on the map and clear of its buttons on a narrow phone with large text", async ({ page, context }) => {
