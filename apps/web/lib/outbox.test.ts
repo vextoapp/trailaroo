@@ -1,5 +1,5 @@
-import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
-import { describe, expect, it } from "vitest";
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from "fake-indexeddb";
+import { describe, expect, it, vi } from "vitest";
 import { backoffMs, createOutbox, dropRecordingWrites, MAX_AGE_MS, MAX_SERVER_ERRORS, type OutboxEvent } from "./outbox";
 
 type Call = { path: string; key: string | null };
@@ -176,7 +176,7 @@ describe("outbox", () => {
     const api = fakeApi([200, 200]);
     const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch: api.fetch, name: `t${n++}`, autoFlush: false, account: async () => who.id });
     const edit = await box.enqueue({ method: "PATCH", path: "/v1/activities/a", body: { name: "Mine" }, owner: "account-a" });
-    const other = await box.enqueue({ method: "POST", path: "/v1/x" });
+    const other = await box.enqueue({ method: "POST", path: "/v1/x", owner: "account-b" });
     await box.flush(); // B is signed in: A's edit waits, and isn't refused for being sent under B
     expect(api.calls.map((c) => c.key)).toEqual([other]);
     who.id = undefined; // signed out (or offline): it still waits
@@ -235,5 +235,29 @@ describe("outbox", () => {
     await settle(box);
     expect(fresh).not.toBe(old);
     expect(api.calls.at(-1)?.key).toBe(fresh);
+  });
+
+  it("doesn't send a write discarded while the one before it was on its way", async () => {
+    const { box, api, started, release } = makeHeld([200, 200]);
+    await box.enqueue({ method: "POST", path: "/v1/first" });
+    const second = await box.enqueue({ method: "POST", path: "/v1/second" });
+    const done = box.flush();
+    await started;
+    await box.discard(second);
+    release();
+    await done;
+    expect(api.calls.map((c) => c.path)).toEqual(["/v1/first"]);
+  });
+
+  it("keeps the old write when its replacement can't be saved", async () => {
+    const { box } = make([400]);
+    const old = await box.enqueue({ method: "POST", path: "/v1/x" });
+    await settle(box);
+    const add = vi.spyOn(IDBObjectStore.prototype, "add").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    await expect(box.retry(old)).rejects.toThrow();
+    add.mockRestore();
+    expect((await box.entries()).map((e) => e.key)).toEqual([old]);
   });
 });
