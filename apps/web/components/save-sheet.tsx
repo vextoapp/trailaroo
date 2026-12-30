@@ -2,14 +2,15 @@
 import { type ApiList, apiListsSchema } from "@trailaroo/core/api";
 import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { heldFor, useStart } from "@/components/downloads/use-held";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
 import { canDownload, mayAutoDownload } from "@/lib/downloads/index-store";
 import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { outbox } from "@/lib/outbox";
-import { setSaved } from "@/lib/saved";
+import { setSaved, useSaved } from "@/lib/saved";
+import { sessionEpoch } from "@/lib/signed-in";
 import { useLazy } from "@/lib/use-lazy";
 
 const ListFormSheet = dynamic(() => import("./list-form-sheet"), { ssr: false });
@@ -32,6 +33,13 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
     if (wanted && mayAutoDownload("save")) void start("waiting", async () => (await import("@/lib/downloads/downloader")).downloads.add(slug));
   }, [slug, start]);
 
+  /** Favourites by trail alone, for when the lists aren't known. Queued until there's signal. */
+  const saveUnseen = useCallback(() => {
+    void outbox().enqueue({ method: "PUT", path: `/v1/me/favourites/${slug}` });
+    setSaved(slug, true);
+    download();
+  }, [slug, download]);
+
   const toggle = useCallback((list: ApiList, on: boolean) => {
     void outbox().enqueue({ method: on ? "PUT" : "DELETE", path: `/v1/lists/${list.id}/items/${slug}` });
     setLists((all) => {
@@ -39,32 +47,44 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
       setSaved(slug, next.some((l) => l.contains));
       return next;
     });
-    if (on) download();
+    if (!on) return;
+    setSaved(slug, true); // the sheet may close before the lists are drawn again
+    download();
   }, [slug, download]);
 
+  /** The lists haven't answered, and nothing has been saved in their place. */
+  const waiting = useRef(true);
   useEffect(() => {
     let alive = true;
     fetch(`/v1/me/lists?trail=${encodeURIComponent(slug)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((body: unknown) => {
-        if (!alive) return;
+        if (!alive || !waiting.current) return;
         const all = apiListsSchema.parse(body);
+        waiting.current = false;
         setLists(all);
         const fav = all.find((l) => l.system === "favourites");
         if (fav && !all.some((l) => l.contains)) toggle(fav, true); // a first tap on Save means "save it"
       })
       .catch(() => {
-        if (!alive) return;
-        // Offline: Favourites by trail alone, queued until there's signal.
-        void outbox().enqueue({ method: "PUT", path: `/v1/me/favourites/${slug}` });
-        setSaved(slug, true);
-        download();
+        if (!alive || !waiting.current) return;
+        waiting.current = false;
+        saveUnseen();
         setOffline(true);
       });
     return () => {
       alive = false;
     };
-  }, [slug, toggle, download]);
+  }, [slug, toggle, saveUnseen]);
+
+  const known = useSaved(slug);
+  const [session] = useState(sessionEpoch);
+  /** Closed before the lists answered: the sheet has said it's saved, so it is. Not for whoever has signed in since. */
+  const close = () => {
+    if (waiting.current && !lists && !known && sessionEpoch() === session) saveUnseen();
+    waiting.current = false;
+    onClose();
+  };
 
   /** In any list, once that's known. */
   const saved = lists ? lists.some((l) => l.contains) : offline || undefined;
@@ -73,7 +93,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
   const title = lists && !fav?.contains ? ct("save.titleRemoved") : ct("save.title");
 
   return (
-    <Sheet open onClose={onClose} title={title} foot={<button type="button" className="btn btn-primary" onClick={onClose}>{ct("save.done")}</button>}>
+    <Sheet open onClose={close} title={title} foot={<button type="button" className="btn btn-primary" onClick={(e) => e.currentTarget.closest("dialog")?.close()}>{ct("save.done")}</button>}>
       {offline && <p className="meta">{ct("save.offline")}</p>}
       {Download !== "none" && (Download && saved !== undefined ? <Download slug={slug} saved={saved} starter={starter} /> : <div className="dl" />)}
       {lists && (

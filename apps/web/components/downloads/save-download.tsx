@@ -1,10 +1,10 @@
 "use client";
 import { APP_NAME } from "@trailaroo/core/client";
 import { ot } from "@trailaroo/core/offline-i18n";
-import { type MouseEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { worksOffline } from "@/lib/downloads/index-store";
 import { onInstallable } from "@/lib/install";
-import DownloadStateBox, { linesFor, StatusLine, sizeOf } from "./download-state";
+import DownloadStateBox, { linesFor, StatusLine, sayingFor, sizeOf, stopOf } from "./download-state";
 import { useHeld, useOnline, type useStart } from "./use-held";
 
 /** The trail's download, inside the Save sheet (docs/mockups/list.html). `saved`: the trail is in at least one list. */
@@ -13,19 +13,25 @@ export default function SaveDownload({ slug, saved, starter }: { slug: string; s
   return <DownloadStateBox slug={slug} starter={starter}><InstallButton slug={slug} /></DownloadStateBox>;
 }
 
+/** For when the button is about to go: focus stays with the download. */
+const focusStatus = (button: HTMLElement | null) => button?.closest(".dl")?.querySelector<HTMLElement>("[role=status]")?.focus();
+
 /** Once a trail is downloaded, where the browser offers to install the app. Nothing depends on it. */
 function InstallButton({ slug }: { slug: string }) {
   const state = useHeld(slug)?.state;
   const [prompt, setPrompt] = useState<() => Promise<void>>();
-  useEffect(() => onInstallable((ask) => setPrompt(() => ask)), []);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => onInstallable((ask) => {
+    if (!ask && document.activeElement === button.current) focusStatus(button.current);
+    setPrompt(() => ask);
+  }), []);
   if (!prompt || (state !== "ready" && state !== "newer-map")) return null;
-  const install = (e: MouseEvent<HTMLButtonElement>) => {
+  const install = () => {
     prompt().catch((error) => console.error("install", error));
-    // The offer is used up, so the button goes: focus stays with the download.
-    e.currentTarget.closest(".dl")?.querySelector<HTMLElement>("[role=status]")?.focus();
-    setPrompt(undefined);
+    focusStatus(button.current);
+    setPrompt(undefined); // the offer is used up
   };
-  return <button type="button" className="btn" onClick={install}>{ot("dl.install", { app: APP_NAME })}</button>;
+  return <button ref={button} type="button" className="btn" onClick={install}>{ot("dl.install", { app: APP_NAME })}</button>;
 }
 
 /** Unsaving a trail keeps its download: losing a map by unticking a box is worse than a few MB. */
@@ -39,6 +45,15 @@ function Unsaved({ slug }: { slug: string }) {
     if (deleted && document.activeElement === document.body) status.current?.focus(); // its button has gone
   }, [deleted]);
 
+  // The page's box is quiet while this is open, so what becomes of the download is read out here.
+  const saying = entry ? sayingFor(stopOf(entry) ?? entry.state, entry.unlisted) : "";
+  const [heard, setHeard] = useState(saying);
+  const [news, setNews] = useState("");
+  if (saying !== heard) {
+    setHeard(saying);
+    setNews(saying);
+  }
+
   if (!entry && !deleted) return null;
   const remove = async (osmId: number) => {
     setDeleting("asked");
@@ -49,14 +64,14 @@ function Unsaved({ slug }: { slug: string }) {
       setDeleting("failed");
     }
   };
-  const said = deleted ? ot("dl.deleted") : deleting === "failed" ? ot("dl.deleteFailed") : "";
+  const said = deleted ? ot("dl.deleted") : deleting === "failed" ? ot("dl.deleteFailed") : undefined;
   const lines = entry && (worksOffline(entry) ? [{ icon: "i-download" as const, words: ot("dl.still"), size: entry.bytes ? sizeOf(entry.bytes) : undefined }] : linesFor(entry.state, entry, online));
   return (
-    <div className="dl">
-      {lines?.map((line) => <StatusLine key={line.icon} {...line} />)}
+    <div className="dl" data-says>
+      {lines?.map((line) => <StatusLine key={line.icon} {...line} said={!said && news === line.words} />)}
       {entry && <button type="button" className="btn" onClick={() => void remove(entry.osmId)}>{ot("dl.delete")}</button>}
       {said && <StatusLine icon={deleted ? "i-check" : "i-alert"} tone={deleted ? "plain" : undefined} words={said} said />}
-      <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said}</p>
+      <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said ?? news}</p>
     </div>
   );
 }

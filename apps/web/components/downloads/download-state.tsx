@@ -37,6 +37,12 @@ export function linesFor(state: DownloadState, { percent = 0, bytes, unlisted }:
   }
 }
 
+/** Why an update or a repair stopped. */
+export const stopOf = (entry: Entry | undefined) => ((entry?.state === "newer-map" || entry?.state === "broken") && !entry.unlisted ? entry.stopped : undefined);
+/** What's read out for a state, or for why it stopped. */
+export const sayingFor = (word: DownloadState | undefined, unlisted: boolean | undefined): string =>
+  word === "failed" && unlisted ? ot("dl.failedUnlisted") : word && SAID[word] ? ot(SAID[word]) : "";
+
 /** The button for a state. An unlisted trail has nothing to fetch, and without signal there's no newer map to get. */
 function offerFor(state: DownloadState | undefined, unlisted: boolean | undefined, online: boolean): "download" | "tryAgain" | "update" | undefined {
   if (unlisted) return undefined;
@@ -55,8 +61,7 @@ export default function DownloadStateBox({ slug, starter, children }: { slug: st
   const status = useRef<HTMLParagraphElement>(null);
 
   const state = asked ?? entry?.state ?? (lost ? "failed" : undefined);
-  /** Why an update or a repair stopped. */
-  const stop = lost && state !== "failed" ? "failed" : (state === "newer-map" || state === "broken") && !entry?.unlisted ? entry?.stopped : undefined;
+  const stop = lost && state !== "failed" ? "failed" : asked ? undefined : stopOf(entry);
   // One that only waits for signal says so without any; the rest is about trying again.
   const stopped = online || stop === "paused" || lost ? stop : undefined;
   const offer = offerFor(state, entry?.unlisted, online);
@@ -64,15 +69,15 @@ export default function DownloadStateBox({ slug, starter, children }: { slug: st
   const lines = state ? linesFor(state, entry ?? {}, online) : [];
 
   const word = stop ?? state;
-  const saying = word === "failed" && entry?.unlisted ? ot("dl.failedUnlisted") : word && SAID[word] ? ot(SAID[word]) : "";
+  const saying = sayingFor(word, entry?.unlisted);
   // Nothing is announced on opening the page, only what happens from then on. Signal coming or going isn't news, so this
   // goes by `stop`, not by whether it's shown.
   const [heard, setHeard] = useState(saying);
   const [said, setSaid] = useState("");
   if (saying !== heard) {
     setHeard(saying);
-    // Behind the Save sheet, whose own box reads this out.
-    setSaid(!starter && document.querySelector(".sheet[open] .dl") ? "" : saying);
+    // Behind the Save sheet, once its own box is there to read this out.
+    setSaid(!starter && document.querySelector(".sheet[open] .dl[data-says]") ? "" : saying);
   } else if (said !== "" && said !== saying && !lines.some(({ words }) => words === said)) {
     setSaid(""); // it was given what was on show when the button went, and that's no longer so
   }
@@ -130,7 +135,7 @@ export default function DownloadStateBox({ slug, starter, children }: { slug: st
   };
 
   return (
-    <div className="dl" data-boxed={state ? "" : undefined}>
+    <div className="dl" data-says data-boxed={state ? "" : undefined}>
       {lines.map((line) => <StatusLine key={line.icon} {...line} said={said === line.words || (covered && !stopped)} />)}
       {(state === "downloading" || state === "updating") && <div className="bar" aria-hidden="true"><span style={{ width: `${entry?.percent ?? 0}%` }} /></div>}
       {offer && !(starter && needsGuide) && (

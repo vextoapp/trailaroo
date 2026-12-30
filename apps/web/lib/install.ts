@@ -16,7 +16,7 @@ export function isIosBrowser(): boolean {
 
 /** Chrome's offer to install the app, which TypeScript doesn't know: other browsers have none. It can be used once. */
 type InstallOffer = Event & { prompt: () => Promise<unknown> };
-type OnOffer = (prompt: () => Promise<void>) => void;
+type OnOffer = (prompt?: () => Promise<void>) => void;
 
 let offer: InstallOffer | undefined;
 const waiting = new Set<OnOffer>();
@@ -37,10 +37,11 @@ if (typeof window !== "undefined") {
   });
   window.addEventListener("appinstalled", () => {
     offer = undefined;
+    for (const fn of waiting) fn();
   });
 }
 
-/** Calls `fn`, now or later, once the browser offers to install the app. Returns the function that stops listening. */
+/** Calls `fn`, now or later, once the browser offers to install the app, and with nothing once it's installed. Returns the function that stops listening. */
 export function onInstallable(fn: OnOffer): () => void {
   if (offer) fn(prompt);
   waiting.add(fn);

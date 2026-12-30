@@ -77,4 +77,13 @@ describe("onInstallable", () => {
     onInstallable(later);
     expect(later).not.toHaveBeenCalled();
   });
+  it("takes the offer back from those who have it once the app is installed", async () => {
+    const { win, onInstallable } = await load();
+    const heard = vi.fn();
+    onInstallable(heard);
+    win.dispatchEvent(offer());
+    win.dispatchEvent(new Event("appinstalled"));
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(heard.mock.calls[1]?.[0]).toBeUndefined();
+  });
 });

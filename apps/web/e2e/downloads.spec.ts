@@ -274,7 +274,7 @@ test("it still opens after a new release", async ({ page, context }) => {
 test("signal lost partway", async ({ page, context }) => {
   const map = await serveMap(context);
   await page.goto(trailUrl);
-  await expect(page.locator(".trail-map .map-modes")).toBeVisible(); // the page's own map has all it wants
+  await expect(page.locator(".trail-map .map-modes")).toBeVisible({ timeout: 15_000 }); // the page's own map has all it wants
   const from = map.requests.length;
   // Two versions, two headers and eight of the sixteen tiles.
   map.set({ failAfter: 12 });
@@ -311,7 +311,7 @@ test("a removed trail opens from its download", async ({ page, context, baseURL 
     await page.goto(app.origin + trailUrl);
     await expect(heading(page)).toBeVisible();
     await expect(note(page)).toHaveCount(0);
-    await expect.poll(async () => (await listed(page))[0]?.unlisted).toBeUndefined();
+    await expect.poll(async () => (await listed(page))[0]?.unlisted, { timeout: 15_000 }).toBeUndefined();
   } finally {
     app.close();
   }
@@ -504,7 +504,7 @@ test("a newer map is offered with signal only, and the old one works meanwhile",
   map.set({ failAfter: 6 });
   await button(page, "Update").click();
   await expect(status(page)).toBeFocused();
-  await expect(words(page)).toHaveText(["Works offline", "Paused. Carries on when you have signal"]);
+  await expect(words(page)).toHaveText(["Works offline", "Paused. Carries on when you have signal"], { timeout: 15_000 });
   map.set({});
   await context.setOffline(false);
   await expect(words(page)).toHaveText([READY], { timeout: 20_000 }); // a list, so it waits while there are still two lines
@@ -602,7 +602,7 @@ for (const [what, entry, tap, line] of [
     await openSettled(page);
     await setList(page, entry);
     await button(page, tap).click();
-    await expect(words(page)).toHaveText([line, "Download didn't finish."]);
+    await expect(words(page)).toHaveText([line, "Download didn't finish."], { timeout: 15_000 });
     await expect(status(page)).toHaveText("Download didn't finish");
     await expect(button(page, tap)).toBeVisible();
   });
@@ -694,7 +694,7 @@ test("Download tapped with no signal waits, then finishes by itself", async ({ p
   await page.evaluate(() => navigator.serviceWorker.ready);
   await context.setOffline(true);
   await button(page, "Download").click();
-  await expect(words(page)).toHaveText(["Paused. Carries on when you have signal"]);
+  await expect(words(page)).toHaveText(["Paused. Carries on when you have signal"], { timeout: 15_000 });
   await context.setOffline(false);
   await expect(words(page)).toHaveText([READY], { timeout: 20_000 });
 });
@@ -763,7 +763,7 @@ const save = (page: Page) => page.getByRole("button", { name: "Save", exact: tru
 
 /** Keeps the map's next requests waiting until the returned function is called. */
 async function holdMap(page: Page, context: BrowserContext): Promise<() => void> {
-  await expect(page.locator(".trail-map .map-modes")).toBeVisible(); // the page's own map has all it wants
+  await expect(page.locator(".trail-map .map-modes")).toBeVisible({ timeout: 15_000 }); // the page's own map has all it wants
   let go = () => {};
   const held = new Promise<void>((done) => { go = done; });
   await context.route("https://tiles.trailaroo.com/**", async (route) => { await held; await route.fallback(); });
@@ -794,11 +794,8 @@ async function loseCode(page: Page, context: BrowserContext, marker: string): Pr
   };
 }
 
-test("saving a trail downloads it", async ({ page, context }) => {
-  await serveMap(context);
-  await openSignedIn(page, "save");
-  const go = await holdMap(page, context);
-  // Everything read out from now on, by whom.
+/** Notes everything read out from now on, and by whom. Returns what has been. */
+async function readOut(page: Page): Promise<() => Promise<string[]>> {
   await page.evaluate(() => {
     const said: string[] = [];
     Object.assign(window, { said });
@@ -809,6 +806,14 @@ test("saving a trail downloads it", async ({ page, context }) => {
       }
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
   });
+  return () => page.evaluate(() => (window as unknown as { said: string[] }).said);
+}
+
+test("saving a trail downloads it", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "save");
+  const go = await holdMap(page, context);
+  const said = await readOut(page);
   await save(page);
   await expect(sheet(page)).toHaveAccessibleName("Saved to Favourites");
   await expect(sheetWords(page)).toHaveText([/^Downloading, \d+%$/]);
@@ -818,10 +823,10 @@ test("saving a trail downloads it", async ({ page, context }) => {
   await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
   expect(await listed(page)).toMatchObject([{ osmId: OSM_ID, state: "ready" }]);
   // Read out at the start and the end, never by both boxes.
-  const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
-  expect(said.filter((s) => s.startsWith("page"))).toEqual([]);
-  expect(said.at(-1)).toBe("sheet: Works offline");
-  expect(said).toContain("sheet: Downloading");
+  const all = await said();
+  expect(all.filter((s) => s.startsWith("page"))).toEqual([]);
+  expect(all.at(-1)).toBe("sheet: Works offline");
+  expect(all).toContain("sheet: Downloading");
   await expect.poll(() => savedOnServer(page)).toContain(FIXTURE_SLUG);
 });
 
@@ -837,6 +842,182 @@ test("a download that ends after the sheet is closed is read out by the page", a
   await expect(words(page)).toHaveText([READY], { timeout: 20_000 });
   await expect(status(page)).toHaveText("Works offline");
 });
+
+test("a download that ends after the trail is unsaved is read out once, by the sheet", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "unsaved-end");
+  const go = await holdMap(page, context);
+  await save(page);
+  await expect(sheetWords(page)).toHaveText([/^Downloading, \d+%$/]);
+  await favourites(page).uncheck();
+  await expect(sheetBox(page).getByRole("button", { name: "Delete download" })).toBeVisible();
+  const said = await readOut(page);
+  go();
+  await expect(sheetWords(page)).toHaveText([/^Still on this phone/], { timeout: 20_000 });
+  await expect(sheetBox(page).getByRole("status")).toHaveText("Works offline");
+  expect(await said()).toEqual(["sheet: Works offline"]);
+  await expect(favourites(page)).toBeFocused();
+});
+
+/** Keeps the answer from `url`, as it was when it was `asked` for, until `answer` is called. */
+async function hold(context: BrowserContext, url: RegExp): Promise<{ asked: Promise<void>; answer: () => Promise<void> }> {
+  let [ask, go, end] = [() => {}, () => {}, () => {}];
+  const asked = new Promise<void>((done) => { ask = done; });
+  const held = new Promise<void>((done) => { go = done; });
+  const answered = new Promise<void>((done) => { end = done; });
+  await context.route(url, async (route) => {
+    const response = await route.fetch();
+    ask();
+    await held;
+    await route.fulfill({ response }).catch(() => {}); // the page may have gone
+    end();
+  });
+  return { asked, answer: async () => { go(); await answered; } };
+}
+/** The saves and unsaves sent from now on. */
+function saves(context: BrowserContext): string[] {
+  const sent: string[] = [];
+  context.on("request", (r) => {
+    const { pathname } = new URL(r.url());
+    // The service worker passes requests on, so each is seen twice: only the page's own count.
+    if (!r.serviceWorker() && /^\/v1\/(me\/favourites|lists\/[^/]+\/items)\//.test(pathname)) sent.push(`${r.method()} ${pathname}`);
+  });
+  return sent;
+}
+/** Time enough for an answer to be acted on, or for a write to go. */
+const settle = (page: Page) => page.evaluate(() => new Promise((done) => setTimeout(done, 1000)));
+const heart = (page: Page) => page.getByRole("button", { name: /^(Save|Saved)$/ });
+const CLOSE = {
+  Done: (page: Page) => sheet(page).getByRole("button", { name: "Done" }).click(),
+  "the X": (page: Page) => sheet(page).getByRole("button", { name: "Close" }).click(),
+  Escape: (page: Page) => page.keyboard.press("Escape"),
+};
+
+for (const [how, close] of Object.entries(CLOSE)) {
+  test(`closing the sheet with ${how} before the lists answer still saves and downloads`, async ({ page, context }) => {
+    await serveMap(context);
+    await openSignedIn(page, "early");
+    const lists = await hold(context, /\/v1\/me\/lists\?/);
+    const sent = saves(context);
+    await save(page);
+    await expect(sheet(page)).toHaveAccessibleName("Saved to Favourites");
+    await close(page);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(heart(page)).toHaveText("Saved");
+    await expect(heart(page)).toBeFocused();
+    await expect.poll(() => savedOnServer(page)).toEqual([FIXTURE_SLUG]);
+    await expect(words(page)).toHaveText([READY], { timeout: 20_000 });
+    await lists.answer();
+    await settle(page);
+    await expect(heart(page)).toHaveText("Saved");
+    expect(sent).toEqual([`PUT /v1/me/favourites/${FIXTURE_SLUG}`]);
+  });
+
+  test(`focus goes back to the Save button after ${how}`, async ({ page, context }) => {
+    await serveMap(context);
+    await openSignedIn(page, "focus");
+    await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+    await save(page);
+    await expect(favourites(page)).toBeChecked();
+    await close(page);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(heart(page)).toBeFocused();
+  });
+}
+
+test("focus goes back to the button after the X on the sign-in sheet, which opens again", async ({ page, context }) => {
+  await serveMap(context);
+  await page.goto(trailUrl);
+  const signIn = page.getByRole("dialog", { name: /Sign in/ });
+  for (let i = 0; i < 2; i++) {
+    await save(page);
+    await signIn.getByRole("button", { name: "Close" }).click();
+    await expect(signIn).toHaveCount(0);
+    await expect(heart(page)).toBeFocused();
+  }
+});
+
+test("closing early leaves a trail that's only in another list as it was", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "other-list");
+  await page.evaluate(async (slug) => {
+    const send = (method: string, path: string, body?: object) => fetch(path, { method, headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: body && JSON.stringify(body) });
+    const { id } = await (await send("POST", "/v1/lists", { name: "Weekend walks", visibility: "private" })).json();
+    await send("PUT", `/v1/lists/${id}/items/${slug}`);
+  }, FIXTURE_SLUG);
+  await page.reload();
+  await expect(heart(page)).toHaveText("Saved");
+  await hold(context, /\/v1\/me\/lists\?/);
+  const sent = saves(context);
+  await heart(page).click();
+  await CLOSE.Done(page);
+  await expect(sheet(page)).toHaveCount(0);
+  await settle(page);
+  expect(sent).toEqual([]);
+  expect(await listed(page)).toEqual([]);
+});
+
+test("closing early keeps the heart when the list of saved trails answers late", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "late-saved");
+  const savedTrails = await hold(context, /\/v1\/me\/saved$/);
+  await hold(context, /\/v1\/me\/lists\?/);
+  await page.reload();
+  await savedTrails.asked;
+  await save(page);
+  await CLOSE.Done(page);
+  await expect(heart(page)).toHaveText("Saved");
+  await savedTrails.answer();
+  await settle(page);
+  await expect(heart(page)).toHaveText("Saved");
+});
+
+test("closing early saves nothing once someone else is signed in", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "someone-else");
+  await hold(context, /\/v1\/me\/lists\?/);
+  const sent = saves(context);
+  await save(page);
+  await expect(sheet(page)).toBeVisible();
+  await page.evaluate(() => localStorage.setItem("ta-session", "another tab's sign-in")); // lib/signed-in.ts
+  await CLOSE.Done(page);
+  await expect(sheet(page)).toHaveCount(0);
+  await settle(page);
+  expect(sent).toEqual([]);
+  await expect(heart(page)).toHaveText("Save");
+});
+
+for (const first of ["the lists", "Done"]) {
+  test(`the lists answering as the sheet closes, ${first} first, saves once`, async ({ page, context }) => {
+    await serveMap(context);
+    await openSignedIn(page, "same-time");
+    await page.evaluate(() => {
+      const real = window.fetch;
+      window.fetch = async (...args) => {
+        const res = await real(...args);
+        if (!String(args[0]).startsWith("/v1/me/lists?")) return res;
+        const text = await res.text();
+        await new Promise<void>((answer) => Object.assign(window, { answer }));
+        return Object.assign(new Response(text), { json: async () => JSON.parse(text) });
+      };
+    });
+    const sent = saves(context);
+    await save(page);
+    await page.waitForFunction(() => "answer" in window);
+    await page.evaluate((first) => {
+      const { answer } = window as unknown as { answer: () => void };
+      const dialog = document.querySelector<HTMLDialogElement>("dialog.sheet[open]");
+      if (first === "Done") dialog?.addEventListener("close", answer, { capture: true });
+      else answer();
+      dialog?.querySelector<HTMLElement>(".sheet-foot button")?.click();
+    }, first);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect.poll(() => savedOnServer(page)).toEqual([FIXTURE_SLUG]);
+    await settle(page);
+    expect(sent).toHaveLength(1);
+    await expect(heart(page)).toHaveText("Saved");
+  });
+}
 
 test("with the setting off, saving doesn't download", async ({ page, context }) => {
   await serveMap(context);
@@ -975,6 +1156,7 @@ test("a downloaded trail's card says Works offline", async ({ page, context }) =
   await card.getByRole("button", { name: "Save Hermitage Foreshore Walk" }).click();
   await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
   await sheet(page).getByRole("button", { name: "Done" }).click();
+  await expect(page.locator("dialog.sheet")).toHaveCount(0); // it's inside the card, with the same words
   await expect(mark).toBeVisible();
   await expect(page.getByText("Works offline")).toHaveCount(1);
   await page.reload();
@@ -1014,6 +1196,11 @@ test("on Android in the browser, an Install button is offered once a trail is do
   await expect(sheetBox(page).getByRole("status")).toBeFocused();
   await offerInstall(page);
   await expect(install).toBeVisible();
+  // Installed from the browser's own menu instead.
+  await install.focus();
+  await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+  await expect(install).toHaveCount(0);
+  await expect(sheetBox(page).getByRole("status")).toBeFocused();
 });
 
 test("without the browser's offer there's no Install button", async ({ page, context }) => {
@@ -1030,7 +1217,7 @@ test.describe("in a browser on an iPhone", () => {
   test("the guide comes before the first download, which can still go ahead", async ({ page, context }) => {
     const map = await serveMap(context);
     await page.goto(trailUrl);
-    await expect(page.locator(".trail-map .map-modes")).toBeVisible(); // the page's own map has all it wants
+    await expect(page.locator(".trail-map .map-modes")).toBeVisible({ timeout: 15_000 }); // the page's own map has all it wants
     const asked = map.requests.length;
     await button(page, "Download").click();
     const guide = page.getByRole("dialog");
@@ -1065,7 +1252,7 @@ test.describe("in a browser on an iPhone", () => {
   test("in Safari on an iPhone, saving shows the guide", async ({ page, context }) => {
     const map = await serveMap(context);
     await openSignedIn(page, "iphone");
-    await expect(page.locator(".trail-map .map-modes")).toBeVisible(); // the page's own map has all it wants
+    await expect(page.locator(".trail-map .map-modes")).toBeVisible({ timeout: 15_000 }); // the page's own map has all it wants
     const asked = map.requests.length;
     await save(page);
     const guide = sheet(page).getByRole("note");

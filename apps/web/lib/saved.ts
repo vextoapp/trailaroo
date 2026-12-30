@@ -6,12 +6,17 @@ import { isSignedIn } from "./signed-in";
 let loaded: Promise<Set<string>> | undefined;
 const listeners = new Set<() => void>();
 let saved = new Set<string>();
+/** Changed here: the list may have been asked for before that, so its answer doesn't undo it. */
+const changed = new Map<string, boolean>();
+
+const mark = (slug: string, on: boolean) => (on ? saved.add(slug) : saved.delete(slug));
 
 function load(): Promise<Set<string>> {
   loaded ??= fetch("/v1/me/saved", { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : []))
     .then((slugs: unknown) => {
       saved = new Set(Array.isArray(slugs) ? slugs.filter((s): s is string => typeof s === "string") : []);
+      for (const [slug, on] of changed) mark(slug, on);
       for (const l of listeners) l();
       return saved;
     })
@@ -23,8 +28,8 @@ function load(): Promise<Set<string>> {
 export function setSaved(slug: string, on: boolean): void {
   if (on && !saved.has(slug)) track("trail_saved"); // once per trail saved, not per extra list it's added to
   saved = new Set(saved);
-  if (on) saved.add(slug);
-  else saved.delete(slug);
+  changed.set(slug, on);
+  mark(slug, on);
   for (const l of listeners) l();
 }
 
