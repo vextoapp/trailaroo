@@ -258,5 +258,21 @@
     <div class="actions"><button type="button" class="btn" data-close>Keep them</button><button type="button" class="btn btn-danger" data-close>Delete all</button></div>
   </div>
 </dialog>
+<!-- Only with no signal, and only for a download that works offline: it can't be fetched again out there. With signal,
+     or for one that never finished, the X deletes at once. "Delete download" in the Save sheet asks the same way. -->
+<dialog class="sheet" id="delete-one" aria-labelledby="do-title">
+  <div class="sheet-head"><h2 id="do-title">Delete <span id="do-name">Gibraltar Peak</span> download?</h2></div>
+  <div class="sheet-body">
+    <p>This trail won't work offline any more, and you can't download it again until you have signal.</p>
+    <div class="actions"><button type="button" class="btn" data-close>Keep it</button><button type="button" class="btn btn-danger" data-close>Delete download</button></div>
+  </div>
+</dialog>
+<script>
+  document.querySelectorAll('.downloads [aria-label^="Delete "]').forEach((b) => b.addEventListener("click", () => {
+    if (document.body.dataset.who !== "offline" || !b.closest("li").querySelector('[data-state="live"]')) return;
+    document.getElementById("do-name").textContent = b.getAttribute("aria-label").replace(/^Delete | download$/g, "");
+    document.getElementById("delete-one").showModal();
+  }));
+</script>
 </body>
 </html>
