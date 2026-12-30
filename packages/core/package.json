@@ -31,6 +31,7 @@
     "./geo": "./src/geo.ts",
     "./elevation": "./src/elevation.ts",
     "./terrarium": "./src/terrarium.ts",
+    "./tile-cover": "./src/tile-cover.ts",
     "./data/places.json": "./data/places.json"
   },
   "scripts": {

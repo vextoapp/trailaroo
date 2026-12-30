@@ -35,7 +35,7 @@
   "og.creditElevation": "Elevation © Mapterhorn",
   "og.creditCapad": "Park name: CAPAD, CC BY 4.0",
   "map.loading": "Loading map…",
-  "map.offline": "The map needs a connection. Offline maps arrive in a later update.",
+  "map.offline": "The map needs a connection.",
   "explore.mapLabel": "Map of {count} near {area}, grouped into numbered clusters when zoomed out. The list shows the same trails as text.",
   "offline.title": "You're offline",
   "offline.body": "This page hasn't been saved on this device yet. Pages you've opened before still work. Try again when you have signal.",

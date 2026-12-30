@@ -90,7 +90,7 @@
   .coords { font-size: var(--step-2); font-weight: 750; font-variant-numeric: tabular-nums; }
 </style>
 </head>
-<body data-screen="record" data-state="ready" data-trail="gibraltar" data-wake="yes" data-sun="ok">
+<body data-screen="record" data-state="ready" data-trail="gibraltar" data-wake="yes" data-sun="ok" data-dl="ready">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
@@ -155,6 +155,18 @@
       <button type="button" data-set="pos=ok" aria-pressed="true">Position now</button>
       <button type="button" data-set="pos=old" aria-pressed="false">Old position</button>
       <button type="button" data-set="pos=none" aria-pressed="false">No position</button>
+    </div>
+    <div class="segmented" role="group" aria-label="The trail's download, before starting">
+      <button type="button" data-set="dl=none" aria-pressed="false">Map not downloaded</button>
+      <button type="button" data-set="dl=waiting" aria-pressed="false">Waiting</button>
+      <button type="button" data-set="dl=downloading" aria-pressed="false">Downloading</button>
+      <button type="button" data-set="dl=paused" aria-pressed="false">No signal</button>
+      <button type="button" data-set="dl=failed" aria-pressed="false">Failed</button>
+      <button type="button" data-set="dl=noroom" aria-pressed="false">No room</button>
+      <button type="button" data-set="dl=ready" aria-pressed="true">Map works offline</button>
+      <button type="button" data-set="dl=stale" aria-pressed="false">Newer map</button>
+      <button type="button" data-set="dl=updating" aria-pressed="false">Updating</button>
+      <button type="button" data-set="dl=missing" aria-pressed="false">Pieces missing</button>
     </div>
     <div class="segmented" role="group" aria-label="Loading the trail">
       <button type="button" data-set="load=ok" aria-pressed="true">Trail loaded</button>
@@ -229,7 +241,30 @@
       <div class="actions"><button type="button" class="btn">Try again</button></div>
     </div>
     <ul class="rows load-ok">
-      <li class="when-trail"><a class="row" href="trail.html"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg></span><span class="grow"><span class="meta">Follow a trail</span><strong>Gibraltar Peak</strong><span class="meta">8.2 km out and back, downloaded for offline use</span></span><span class="end">Change</span></a></li>
+      <li class="when-trail"><a class="row" href="trail.html"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg></span><span class="grow"><span class="meta">Follow a trail</span><strong>Gibraltar Peak</strong><span class="meta">8.2 km out and back</span></span><span class="end">Change</span></a></li>
+      <!-- Says whether the map works offline before they go. It never stops anyone recording. -->
+      <li class="when-trail"><div class="row"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-map"/></svg></span><div class="grow"><span class="meta">Map</span>
+        <div class="dl">
+          <button type="button" class="btn" data-dl-in="none" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
+          <p class="meta" data-dl-in="none">Without it, the map needs signal.</p>
+          <p class="status-line" data-dl-in="waiting"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-clock"/></svg>Waiting to download</p>
+          <p class="status-line" data-dl-in="downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Downloading, 40%</p>
+          <p class="status-line" data-state="pending" data-dl-in="paused"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-pause"/></svg>Paused. Carries on when you have signal</p>
+          <p class="status-line" data-state="removed" data-dl-in="failed"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Download didn't finish.</p>
+          <button type="button" class="btn" data-dl-in="failed" data-set="dl=downloading">Try again</button>
+          <p class="status-line" data-state="removed" data-dl-in="noroom"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Not enough room on this phone</p>
+          <p class="status-line" data-state="live" data-dl-in="ready"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline</p>
+          <p class="status-line" data-state="live" data-dl-in="stale"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg><span>Works offline<span class="needs-signal">. Newer map available:</span></span></p>
+          <button type="button" class="btn needs-signal" data-dl-in="stale" data-set="dl=updating">Update</button>
+          <!-- An update keeps the old map until the new one is complete, so both lines show. -->
+          <p class="status-line" data-state="live" data-dl-in="updating"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline</p>
+          <p class="status-line" data-dl-in="updating"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Updating, 40%</p>
+          <div class="bar" aria-hidden="true" data-dl-in="downloading updating"><span style="width: 40%"></span></div>
+          <p class="status-line" data-state="pending" data-dl-in="missing"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>Needs downloading again</p>
+          <button type="button" class="btn" data-dl-in="noroom missing" data-set="dl=downloading"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button>
+          <!-- Read out when a download starts and when it stops, never at each step. -->
+          <p class="visually-hidden" role="status"><span data-dl-in="downloading">Downloading for offline</span><span data-dl-in="updating">Updating the map. It still works offline</span><span data-dl-in="ready">Works offline</span><span data-dl-in="paused">Paused. Carries on when you have signal</span><span data-dl-in="failed">Download didn't finish</span><span data-dl-in="noroom">Not enough room on this phone</span></p>
+        </div></div></div></li>
       <li class="no-trail"><a class="row" href="explore.html"><span class="lead"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg></span><span class="grow"><span class="meta">Follow a trail</span><strong>No trail chosen</strong><span class="meta">Pick a trail in Explore to follow it, or just record</span></span><span class="end">Find a trail</span></a></li>
     </ul>
 

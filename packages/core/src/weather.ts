@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { Position } from "./geo";
 
+export { cellOf } from "./geo";
+
 /**
  * Weather from Open-Meteo (open-meteo.com, CC BY 4.0), fetched by our server for a 0.1° cell around the trail
  * start, never for the visitor. Server-only: client code may `import type` from here, or load `forecastSchema`
@@ -8,9 +10,6 @@ import type { Position } from "./geo";
  */
 
 const CELL_ID = /^(-?\d{1,4})_(-?\d{1,4})$/;
-
-/** The 0.1° cell a point is in, as "<floor(lat × 10)>_<floor(lon × 10)>", e.g. "-353_1491". */
-export const cellOf = ([lon, lat]: Position): string => `${Math.floor(lat * 10)}_${Math.floor(lon * 10)}`;
 
 /** Centre of a cell, or undefined for anything that is not a cell id. */
 export function cellCentre(id: string): Position | undefined {

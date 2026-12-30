@@ -7,8 +7,9 @@ import type { FeatureCollection } from "geojson";
 import maplibregl, { type FilterSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
+import { watchForMap } from "@/lib/downloads/watch-for-map";
 import { gapLines, trackLines } from "@/lib/recorder/track-lines";
-import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT } from "../map/basemap";
+import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "../map/basemap";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const lineFC = (lines: Position[][]): FeatureCollection =>
@@ -97,7 +98,7 @@ export default function RecordMap(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const [ready, setReady] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const [offline, setOffline] = useState(false); // no signal, and no map to show here
   const pushedAt = useRef(0);
   const { points, pauses, gaps, trail, here, followMe, back, point, heading, frame, onPick } = props;
 
@@ -127,7 +128,10 @@ export default function RecordMap(props: Props) {
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     const resize = new ResizeObserver(() => map.resize());
     resize.observe(node);
-    map.on("load", () => setReady(true));
+    // Ready as soon as the sources exist: where you are and the track never wait for tiles, which may not arrive.
+    map.on("style.load", () => setReady(true));
+    const stopWatching = watchForMap(map, storedAt, setOffline);
+    const stopRetrying = retryWhenBack(map);
     map.on("click", (ev) => latest.current.onPick?.([ev.lngLat.lng, ev.lngLat.lat]));
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== "Enter" || ev.target !== map.getCanvas()) return;
@@ -140,9 +144,10 @@ export default function RecordMap(props: Props) {
     map.on("dragstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("zoomstart", (ev) => ev.originalEvent && latest.current.onUserMove?.());
     map.on("error", (ev) => {
-      if (!navigator.onLine && !map.loaded()) setOffline(true);
       console.error("map", ev.error);
-      map.triggerRepaint();
+      // Only an update of the sources asks for the next wider tile, which may be stored; a repaint doesn't. This is one that
+      // changes nothing else, and it can't loop: a tile that failed isn't asked for again, and the widest is zoom 0.
+      map.setMaxZoom(map.getMaxZoom());
     });
     const onTheme = () => map.setStyle(buildStyle(latest.current));
     window.addEventListener("themechange", onTheme);
@@ -150,6 +155,8 @@ export default function RecordMap(props: Props) {
       window.removeEventListener("themechange", onTheme);
       node.removeEventListener("keydown", onKey);
       resize.disconnect();
+      stopWatching();
+      stopRetrying();
       map.remove();
       mapRef.current = null;
       setReady(false);
@@ -221,7 +228,7 @@ export default function RecordMap(props: Props) {
   return (
     <>
       <section ref={el} className="map-canvas" aria-label={props.label ?? rt("record.map.label")} tabIndex={-1} data-picking={onPick ? "" : undefined} />
-      {!ready && <p className="map-status" role="status">{rt(offline ? "map.offline" : "map.loading")}</p>}
+      {(offline || !ready) && <p className="map-status" role="status">{rt(offline ? "map.offline" : "map.loading")}</p>}
     </>
   );
 }

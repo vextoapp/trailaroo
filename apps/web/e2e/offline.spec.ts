@@ -32,6 +32,18 @@ test("A visited trail page reopens in flight mode; an unvisited one shows the of
   await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
 });
 
+test("Saved opens in flight mode though it was never visited", async ({ page, context }) => {
+  await page.goto("/explore");
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  // Right after going offline Chrome sometimes cancels the navigation itself, so tap again until it lands.
+  await expect(async () => {
+    await page.evaluate(() => location.assign("/saved")).catch(() => {});
+    await expect(page.getByRole("heading", { level: 1, name: "Saved" })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+});
+
 // Chrome can fire "online" while still offline (navigator.onLine stays false), and a reload then cancels
 // the link the person just tapped. A page they are reading or recording on must never reload by itself.
 test("Coming back online never reloads a page in use", async ({ page }) => {

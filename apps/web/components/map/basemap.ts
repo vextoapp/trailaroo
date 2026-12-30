@@ -1,9 +1,12 @@
 // The basemap shared by every MapLibre map: our own Protomaps and Mapterhorn extracts (never a public tile server),
 // the theme's colours, and the pmtiles protocol. Client-only; loaded with a map's lazy chunk.
 import { layers, namedFlavor } from "@protomaps/basemaps";
-import { ACTIVE_REGION, t } from "@trailaroo/core/client";
+import { ACTIVE_REGION, type Position, t } from "@trailaroo/core/client";
 import maplibregl, { type LayerSpecification, type StyleSpecification } from "maplibre-gl";
 import { Protocol } from "pmtiles";
+import { type DownloadsDb, openDownloads } from "@/lib/downloads/db";
+import { withRetries } from "@/lib/downloads/retry-tiles";
+import { coversPoint, renewedOnFailure, withStored } from "@/lib/downloads/stored-tiles";
 import { TILES_URL } from "@/lib/tiles";
 
 // Basemap (Protomaps) and terrain (Mapterhorn) extracts for the region, on R2 behind the Cloudflare CDN
@@ -14,11 +17,52 @@ const [rw, rs, re, rn] = ACTIVE_REGION.bbox;
 export const REGION_LIMIT: [number, number, number, number] = [rw - 0.5, rs - 0.5, re + 0.5, rn + 0.5];
 const absolute = (url: string) => new URL(url, location.origin).href;
 
-let protocolAdded = false;
-export function ensureProtocol() {
-  if (protocolAdded) return;
-  maplibregl.addProtocol("pmtiles", new Protocol().tile);
-  protocolAdded = true;
+let downloads: DownloadsDb | undefined;
+let tiles: ReturnType<typeof withRetries> | undefined;
+/** Registers pmtiles:// once: tiles stored on the phone first, then the network. */
+export function ensureProtocol(): DownloadsDb {
+  if (!downloads) {
+    downloads = openDownloads();
+    tiles = withRetries(withStored(downloads, renewedOnFailure(() => new Protocol().tile)));
+    maplibregl.addProtocol("pmtiles", tiles.action);
+  }
+  return downloads;
+}
+
+/** Whether the phone holds map tiles at `at`, so a map there can be drawn with no connection. */
+export const storedAt = (at: Position) => coversPoint(ensureProtocol(), at);
+
+/**
+ * When signal returns, a map that was built without it or has had an error asks again for what's missing in view, in
+ * place, and never loses what it shows. Errors count while the phone says it's online too: on weak signal it does, and a
+ * map whose file never answered asks for nothing by itself. `also` runs then too. Returns the function that stops listening.
+ */
+export function retryWhenBack(map: maplibregl.Map, also?: () => void): () => void {
+  let missed = !navigator.onLine;
+  let stopped = false;
+  map.on("error", () => { missed = true; });
+  const back = () => {
+    if (!missed) return;
+    missed = false;
+    for (const id of ["basemap", "terrain"]) {
+      const source = map.getSource<maplibregl.VectorTileSource | maplibregl.RasterDEMTileSource>(id);
+      if (!source) continue;
+      // Its file never answered, so it has no tiles to lose. Otherwise not setUrl: that drops each tile whose reload fails.
+      if (!source.tiles) source.setUrl(source.url);
+      else
+        for (const { canonical: { x, y, z } } of map.coveringTiles(source))
+          void tiles?.again(`${source.url}/${z}/${x}/${y}`).then(
+            (arrived) => { if (arrived && !stopped) map.refreshTiles(id, [{ x, y, z }]); },
+            () => { missed = true; },
+          );
+    }
+    also?.();
+  };
+  window.addEventListener("online", back);
+  return () => {
+    stopped = true;
+    window.removeEventListener("online", back);
+  };
 }
 
 export const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();

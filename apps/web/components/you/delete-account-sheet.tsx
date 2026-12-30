@@ -17,7 +17,7 @@ export default function DeleteAccountSheet({ account, onClose, onDeleted }: { /*
     const res = await sendAndWait({ method: "DELETE", path: "/v1/me", body: { confirm: "delete" }, owner: account });
     setBusy(false);
     if (res === "queued") return setError("delete.queued");
-    if (res.ok) return onDeleted();
+    if (res.ok) return onDeleted(); // the outbox has the phone's downloads cleared, however late the answer
     setError("delete.failed");
   };
 

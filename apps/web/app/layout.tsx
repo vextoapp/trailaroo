@@ -2,6 +2,7 @@ import { SerwistProvider } from "@serwist/turbopack/react";
 import { APP_NAME, DEFAULT_LOCALE, SEEN_HOME_KEY, THEME_KEY, t } from "@trailaroo/core";
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { DownloadsKeeper } from "@/components/downloads/keeper";
 import { LighthouseMember } from "@/components/lighthouse-member";
 import { RecordingKeeper } from "@/components/recording-keeper";
 import { SITE_URL } from "@/lib/site";
@@ -56,6 +57,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <a className="skip" href="#main">{t("skip")}</a>
           <LighthouseMember />
           <RecordingKeeper />
+          <DownloadsKeeper />
           {children}
         </SerwistProvider>
       </body>
