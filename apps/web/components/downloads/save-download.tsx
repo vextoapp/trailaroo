@@ -41,12 +41,17 @@ function Unsaved({ slug, name }: { slug: string; name: string }) {
   const online = useOnline();
   const [deleting, setDeleting] = useState<"asked" | "failed">();
   const [asking, setAsking] = useState(false);
-  if (asking && !entry) setAsking(false); // deleted in another tab
   const status = useRef<HTMLParagraphElement>(null);
   const deleted = deleting === "asked" && !entry;
   useEffect(() => {
     if (deleted && document.activeElement === document.body) status.current?.focus(); // its button has gone
   }, [deleted]);
+  const sheet = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!asking || entry) return;
+    setAsking(false); // deleted in another tab: the question has gone, and so has the button that opened it
+    if (document.activeElement === document.body) sheet.current?.querySelector<HTMLElement>(".sheet-head button")?.focus();
+  }, [asking, entry]);
 
   // The page's box is quiet while this is open, so what becomes of the download is read out here.
   const saying = entry ? sayingFor(stopOf(entry) ?? entry.state, entry.unlisted) : "";
@@ -73,7 +78,7 @@ function Unsaved({ slug, name }: { slug: string; name: string }) {
     <>
       <div className="dl" data-says>
         {lines?.map((line) => <StatusLine key={line.icon} {...line} said={!said && news === line.words} />)}
-        {entry && <button type="button" className="btn" onClick={() => (asksFirst(entry) ? setAsking(true) : void remove(entry.osmId))}>{ot("dl.delete")}</button>}
+        {entry && <button type="button" className="btn" onClick={(e) => { sheet.current = e.currentTarget.closest("dialog"); if (asksFirst(entry)) setAsking(true); else void remove(entry.osmId); }}>{ot("dl.delete")}</button>}
         {said && <StatusLine icon={deleted ? "i-check" : "i-alert"} tone={deleted ? "plain" : undefined} words={said} said />}
         <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said ?? news}</p>
       </div>
