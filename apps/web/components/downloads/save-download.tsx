@@ -4,9 +4,10 @@ import { ot } from "@trailaroo/core/offline-i18n";
 import { useEffect, useRef, useState } from "react";
 import { worksOffline } from "@/lib/downloads/index-store";
 import { onInstallable } from "@/lib/install";
+import { WithAppName } from "./app-name";
 import { asksFirst, DeleteQuestion } from "./delete-question";
 import DownloadStateBox, { linesFor, StatusLine, sayingFor, sizeOf, stopOf } from "./download-state";
-import { useHeld, useOnline, type useStart } from "./use-held";
+import { heldFor, useHeld, useOnline, type useStart } from "./use-held";
 
 /** The trail's download, inside the Save sheet (docs/mockups/list.html). `saved`: the trail is in at least one list. */
 export default function SaveDownload({ slug, name, saved, starter }: { slug: string; name: string; saved: boolean; starter: ReturnType<typeof useStart> }) {
@@ -14,8 +15,11 @@ export default function SaveDownload({ slug, name, saved, starter }: { slug: str
   return <DownloadStateBox slug={slug} starter={starter}><InstallButton slug={slug} /></DownloadStateBox>;
 }
 
-/** For when the button is about to go: focus stays with the download. */
-const focusStatus = (button: HTMLElement | null) => button?.closest(".dl")?.querySelector<HTMLElement>("[role=status]")?.focus();
+/** For when the button is about to go: focus stays with the download's words, or goes to the sheet's close button if there are none to read out. */
+const focusStatus = (button: HTMLElement | null) => {
+  const status = button?.closest(".dl")?.querySelector<HTMLElement>("[role=status]");
+  (status?.textContent ? status : button?.closest("dialog")?.querySelector<HTMLElement>(".sheet-head button"))?.focus();
+};
 
 /** Once a trail is downloaded, where the browser offers to install the app. Nothing depends on it. */
 function InstallButton({ slug }: { slug: string }) {
@@ -32,7 +36,7 @@ function InstallButton({ slug }: { slug: string }) {
     focusStatus(button.current);
     setPrompt(undefined); // the offer is used up
   };
-  return <button ref={button} type="button" className="btn" onClick={install}>{ot("dl.install", { app: APP_NAME })}</button>;
+  return <button ref={button} type="button" className="btn" onClick={install}><WithAppName words={ot("dl.install", { app: APP_NAME })} /></button>;
 }
 
 /** Unsaving a trail keeps its download: losing a map by unticking a box is worse than a few MB. */
@@ -62,6 +66,11 @@ function Unsaved({ slug, name }: { slug: string; name: string }) {
     setNews(saying);
   }
 
+  // This has just taken the place of the saved trail's box: its download hasn't gone with it.
+  useEffect(() => {
+    if (worksOffline(heldFor(slug))) setNews(ot("dl.still"));
+  }, [slug]);
+
   if (!entry && !deleted) return null;
   const remove = async (osmId: number) => {
     setDeleting("asked");
@@ -77,7 +86,7 @@ function Unsaved({ slug, name }: { slug: string; name: string }) {
   return (
     <>
       <div className="dl" data-says>
-        {lines?.map((line) => <StatusLine key={line.icon} {...line} said={!said && news === line.words} />)}
+        {lines?.map((line) => <StatusLine key={line.icon} {...line} said={!said && !line.size && news === line.words} />)}
         {entry && <button type="button" className="btn" onClick={(e) => { sheet.current = e.currentTarget.closest("dialog"); if (asksFirst(entry)) setAsking(true); else void remove(entry.osmId); }}>{ot("dl.delete")}</button>}
         {said && <StatusLine icon={deleted ? "i-check" : "i-alert"} tone={deleted ? "plain" : undefined} words={said} said />}
         <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said ?? news}</p>

@@ -7,7 +7,7 @@ import { isWanted } from "@/components/downloads/look-after";
 import { useStart } from "@/components/downloads/use-held";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
-import { canDownload, mayAutoDownload } from "@/lib/downloads/index-store";
+import { mayAutoDownload, useCanShow } from "@/lib/downloads/index-store";
 import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { outbox } from "@/lib/outbox";
 import { setSaved, useSaved } from "@/lib/saved";
@@ -16,6 +16,8 @@ import { useLazy } from "@/lib/use-lazy";
 
 const ListFormSheet = dynamic(() => import("./list-form-sheet"), { ssr: false });
 const loadDownload = () => import("./downloads/save-download");
+/** On weak signal a request can hang without failing. As in Saved. */
+const LISTS_LIMIT_MS = 10_000;
 
 /** Saved to Favourites, and the other lists to add the trail to (docs/mockups/list.html). Opening it saves to Favourites, and saving downloads the trail. */
 export default function SaveSheet({ slug, name, onClose }: { slug: string; name: string; onClose: () => void }) {
@@ -25,7 +27,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
 
   const starter = useStart(slug);
   const { start } = starter;
-  const Download = useLazy(loadDownload, canDownload);
+  const Download = useLazy(loadDownload, useCanShow(slug));
 
   /** Whatever comes of it, the trail is saved. */
   const download = useCallback(() => {
@@ -55,7 +57,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
   const waiting = useRef(true);
   useEffect(() => {
     let alive = true;
-    fetch(`/v1/me/lists?trail=${encodeURIComponent(slug)}`, { cache: "no-store" })
+    fetch(`/v1/me/lists?trail=${encodeURIComponent(slug)}`, { cache: "no-store", signal: AbortSignal.timeout(LISTS_LIMIT_MS) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((body: unknown) => {
         if (!alive || !waiting.current) return;

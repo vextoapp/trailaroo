@@ -1,7 +1,7 @@
 // A small list of the downloads and their states, so cards and buttons can show them without loading the phone's
 // database. The database is the truth and this is rewritten from it (downloader.ts): never decide from this list that
 // something is stored. Tiny on purpose: it's in first-load JS.
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { isIosBrowser } from "../install";
 import type { Stop } from "./db";
 
@@ -44,6 +44,8 @@ function read(text = raw()): { all: Entry[]; progress?: Progress } {
 }
 
 export const entries = (): Entry[] => read().all;
+/** This trail's download, also when it's still under the address the trail had before it was renamed. */
+export const heldFor = (slug: string): Entry | undefined => entries().find((e) => `-${slug}`.endsWith(`-${e.osmId}`));
 export const isRunning = (e: Entry): boolean => e.state === "downloading" || e.state === "updating";
 
 /** Whether a whole copy is on the phone, also while a newer one is being fetched. */
@@ -130,6 +132,9 @@ export function canDownload(): boolean {
     return false;
   }
 }
+
+/** For `useLazy`: whether there's anything to say about this trail's download. When small storage is full, only one that's here has. */
+export const useCanShow = (slug: string) => useCallback(() => canDownload() || heldFor(slug) !== undefined, [slug]);
 
 /** Data Saver, which TypeScript doesn't know: only some browsers have it. */
 type WithConnection = Navigator & { connection?: { saveData?: boolean } };

@@ -10,7 +10,7 @@ import { z } from "zod";
 import type * as Downloader from "../lib/downloads/downloader";
 import { newEmail, signInByEmail } from "./auth";
 import { ACT_SLUG, FIXTURE_SLUG } from "./fixtures";
-import { startGps } from "./gps";
+import { startGps, walk } from "./gps";
 import { pixelIs } from "./map-file";
 import { serveMap } from "./map-fixture";
 import { emptyOtherCaches, release, twoReleases } from "./release";
@@ -182,7 +182,7 @@ test("nothing for downloads is loaded or made when there are none", async ({ pag
 
 const trailUrl = `/trails/${FIXTURE_SLUG}`;
 const TODAY = new RegExp(`Saved ${new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long" }).format(new Date())}`);
-const READY = /^Works offline, \d+(\.\d)? MB$/;
+const READY = /^Works offline, \d+(\.\d)?\sMB$/;
 const box = (page: Page) => page.locator(".fact-actions > .dl");
 /** What the box says, one line each. The status line for screen readers and the hidden percentage aren't on show. */
 const words = (page: Page) => box(page).locator(".status-line");
@@ -404,6 +404,7 @@ test("a removed trail opens from its download", async ({ page, context, baseURL 
     await expect(heading(page)).toBeVisible();
     await expect(note(page)).toHaveText(/^No longer listed on Trailaroo\. Saved /);
     await expect(note(page)).toHaveText(TODAY);
+    await expect(note(page).locator('[translate="no"]')).toHaveText("Trailaroo");
     await expect(words(page)).toHaveText(READY);
     // The same with no signal.
     await openOffline(page, context, app.origin + trailUrl);
@@ -460,6 +461,26 @@ test("a renamed trail moves to its new address", async ({ page, context, baseURL
   }
 });
 
+test("a kept page's note goes with it: with signal, the live page opened later doesn't say it's saved", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await openOffline(page, context, trailUrl);
+  await expect(note(page)).toHaveText(/^You're offline\. Saved /);
+  const toSaved = () => page.getByRole("link", { name: "Saved", exact: true }).first().click();
+  const back = () => page.locator("#recent").getByRole("link", { name: NAME }).click();
+  // Still no signal: it's the kept page again, and says so.
+  await toSaved();
+  await back();
+  await expect(note(page)).toHaveText(/^You're offline\. Saved /);
+  await context.setOffline(false);
+  await expect(note(page)).toHaveText(/^Saved /);
+  await toSaved();
+  await back();
+  await expect(words(page)).toHaveText([READY]);
+  await settle(page);
+  await expect(note(page)).toHaveCount(0);
+});
+
 test("a download from before a rename is moved when the new address is opened", async ({ page, context, baseURL }) => {
   await serveMap(context);
   const app = await appBehind(baseURL);
@@ -509,6 +530,25 @@ for (const [what, url, wording] of [
     await expectRecordMapSays(page, url, wording);
   });
 }
+
+test("the record map doesn't write to the phone's storage each time it's drawn", async ({ page, context }) => {
+  await startGps(context, page, [151.2652, -33.8517]);
+  await autoOff(page);
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Object.assign(window, { tests: 0 });
+    Object.defineProperty(navigator, "onLine", { get: () => false });
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "ta-downloads-test") (window as unknown as { tests: number }).tests++;
+      set.call(this, key, value);
+    };
+  });
+  const tests = () => page.evaluate(() => (window as unknown as { tests: number }).tests);
+  await expectRecordMapSays(page, `/record?trail=${FIXTURE_SLUG}`, "The map needs a connection. Download the trail to use its map offline.");
+  const before = await tests();
+  await walk(context, page, [[151.2652, -33.8517], [151.2654, -33.8517]], { skipFrames: true });
+  expect(await tests()).toBe(before);
+});
 
 test("expired alerts stay hidden in a downloaded trail offline", async ({ page, context }) => {
   await serveMap(context);
@@ -1206,7 +1246,7 @@ test("unsaving keeps the download", async ({ page, context }) => {
   await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
   await favourites(page).uncheck();
   await expect(sheet(page)).toHaveAccessibleName("Removed from Favourites");
-  await expect(sheetWords(page)).toHaveText([/^Still on this phone\s*\d+(\.\d)? MB$/]);
+  await expect(sheetWords(page)).toHaveText([/^Still on this phone\s*\d+(\.\d)?\sMB$/]);
   await expect(favourites(page)).toBeFocused();
   expect(await listed(page)).toMatchObject([{ state: "ready" }]);
   expect(await sheetViolations(page)).toEqual([]);
@@ -1223,6 +1263,23 @@ test("unsaving keeps the download", async ({ page, context }) => {
   await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
 });
 
+test("unticking the last list reads out that the download is still on this phone, and leaves focus on the box", async ({ page, context }) => {
+  await unsaveDownloaded(page, context, "still");
+  await expect(sheetBox(page).getByRole("status")).toHaveText("Still on this phone");
+  await expect(favourites(page)).toBeFocused();
+  await expect(sheetBox(page).locator(".status-line[aria-hidden]")).toHaveCount(0); // its size is only there
+});
+
+test("the Save sheet saves on this phone when the lists don't answer within 10 seconds", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "no-lists");
+  await context.route("**/v1/me/lists?trail=*", () => {}); // never answered
+  await save(page);
+  await expect(sheet(page)).toContainText("Saved on this phone. Your lists update when you're back online.", { timeout: 14_000 });
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("a download that can't be deleted stays, and says so", async ({ page, context }) => {
   await serveMap(context);
   await openSignedIn(page, "undeleted");
@@ -1233,7 +1290,7 @@ test("a download that can't be deleted stays, and says so", async ({ page, conte
   await setList(page, { state: "ready", bytes: 6_400_000 });
   const remove = sheetBox(page).getByRole("button", { name: "Delete download" });
   await remove.click();
-  await expect(sheetWords(page)).toHaveText([/^Still on this phone\s*6\.4 MB$/, "Couldn't delete the download. Try again."]);
+  await expect(sheetWords(page)).toHaveText([/^Still on this phone\s*6\.4\sMB$/, "Couldn't delete the download. Try again."]);
   await expect(sheetBox(page).getByRole("status")).toHaveText("Couldn't delete the download. Try again.");
   await expect(remove).toBeVisible();
 });
@@ -1527,6 +1584,55 @@ test("on Android in the browser, an Install button is offered once a trail is do
   await expect(sheetBox(page).getByRole("status")).toBeFocused();
 });
 
+test("when Install goes from a sheet with nothing to read out, focus goes to its close button", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "install-later");
+  await save(page);
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await CLOSE.Done(page);
+  await heart(page).click(); // downloaded already, so nothing is announced
+  await offerInstall(page);
+  const install = sheet(page).getByRole("button", { name: "Install Trailaroo" });
+  const close = sheet(page).getByRole("button", { name: "Close" });
+  await expect(sheetBox(page).getByRole("status")).toHaveText("");
+  await install.click();
+  await expect(install).toHaveCount(0);
+  await expect(close).toBeFocused();
+  await offerInstall(page);
+  await expect(install.locator('[translate="no"]')).toHaveText("Trailaroo");
+  await install.focus();
+  await page.evaluate(() => window.dispatchEvent(new Event("appinstalled")));
+  await expect(install).toHaveCount(0);
+  await expect(close).toBeFocused();
+});
+
+/** Small storage is full: what's there stays, and nothing new can be written. */
+const fillStorage = (page: Page) =>
+  page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this.getItem(key) === null) throw new DOMException("full", "QuotaExceededError");
+      set.call(this, key, value);
+    };
+  });
+
+test("with small storage full, a downloaded trail's page and its Save sheet still say it works offline", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "full");
+  await save(page);
+  await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+  await fillStorage(page);
+  await page.goto(trailUrl);
+  await expect(words(page)).toHaveText([READY]);
+  await heart(page).click();
+  await expect(sheetWords(page)).toHaveText([READY]);
+  // One that isn't here still can't be downloaded.
+  await page.goto(`/trails/${ACT_SLUG}`);
+  await expect(page.getByRole("link", { name: "Start this trail" })).toBeVisible();
+  await settle(page);
+  await expect(button(page, "Download")).toHaveCount(0);
+});
+
 test("without the browser's offer there's no Install button", async ({ page, context }) => {
   await serveMap(context);
   await openSignedIn(page, "no-install");
@@ -1546,6 +1652,7 @@ test.describe("in a browser on an iPhone", () => {
     await button(page, "Download").click();
     const guide = page.getByRole("dialog");
     await expect(guide).toContainText("To use this offline, add Trailaroo to your Home Screen, open it there and download this trail.");
+    await expect(guide.locator('[translate="no"]')).toHaveText("Trailaroo");
     expect(await violations(page)).toEqual([]);
     // Closed without choosing: nothing is downloaded, and focus is back where it was.
     await guide.getByRole("button", { name: "Close" }).click();
@@ -1582,6 +1689,7 @@ test.describe("in a browser on an iPhone", () => {
     const guide = sheet(page).getByRole("note");
     await expect(guide).toContainText("Add to Home Screen first");
     await expect(guide).toContainText("To use this offline, add Trailaroo to your Home Screen, open it there and download this trail.");
+    await expect(guide.locator('[translate="no"]')).toHaveText("Trailaroo");
     await expect(favourites(page)).toBeChecked();
     await expect.poll(() => savedOnServer(page)).toContain(FIXTURE_SLUG);
     expect(await sheetViolations(page)).toEqual([]);
@@ -2061,8 +2169,8 @@ test("Saved opens in flight mode, signed out and never visited", async ({ page, 
   await expect(rowWords(page, NAME)).toHaveText([READY]);
   await expect(page.getByText("You're offline. Favourites and your lists show when you have signal.")).toBeVisible();
   await expect(page.getByRole("main").getByRole("button", { name: "Sign in" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /^Downloads/ })).toContainText(/1 trail, \d+(\.\d)? MB/);
-  await expect(total(page)).toContainText(/^\d+(\.\d)? MB of \d+(\.\d)? (GB|MB) this browser lets us use/);
+  await expect(page.getByRole("link", { name: /^Downloads/ })).toContainText(/1 trail, \d+(\.\d)?\sMB/);
+  await expect(total(page)).toContainText(/^\d+(\.\d)?\sMB of \d+(\.\d)?\s(GB|MB) this browser lets us use/);
   await expect(elsewhere(page)).toHaveCount(0);
   expect(await pageViolations(page)).toEqual([]);
 
@@ -2081,8 +2189,8 @@ test("delete, and delete all, which asks first", async ({ page, context }) => {
   await expect(rowWords(page, NAME)).toHaveText([READY]);
   await expect(rowWords(page, ACT_NAME)).toHaveText([READY]);
   // What the two share is counted once in the total, and said to be.
-  const mb = (text: string | null) => Number(/([\d.]+) MB/.exec(text ?? "")?.[1]);
-  await expect(total(page)).toContainText(/\d MB of/);
+  const mb = (text: string | null) => Number(/([\d.]+)\sMB/.exec(text ?? "")?.[1]);
+  await expect(total(page)).toContainText(/\d\sMB of/);
   const each = [mb(await rowWords(page, NAME).textContent()), mb(await rowWords(page, ACT_NAME).textContent())];
   const all = mb(await total(page).textContent());
   expect(all).toBeLessThan((each[0] ?? 0) + (each[1] ?? 0) - 1);
@@ -2121,7 +2229,7 @@ test("the total goes down once a deleted download's files are cleared, even if t
   await downloadHere(page);
   await downloadHere(page, `/trails/${ACT_SLUG}`);
   await page.goto("/saved");
-  await expect(total(page)).toContainText(/\d MB of/);
+  await expect(total(page)).toContainText(/\d\sMB of/);
   const size = () => total(page).locator("strong").textContent();
   const both = await size();
   await page.evaluate(() => new Promise<void>((held) => void navigator.locks.request("trailaroo-downloads", () => new Promise<void>((go) => { Object.assign(window, { go }); held(); })))); // as another tab's download does
@@ -2147,7 +2255,7 @@ test("the total is added up once the list has settled, not at each change", asyn
   const sums = () => page.evaluate(() => (window as unknown as { sums: number }).sums);
   await downloadHere(page);
   await page.goto("/saved");
-  await expect(total(page)).toContainText(/\d MB of/);
+  await expect(total(page)).toContainText(/\d\sMB of/);
   await page.waitForTimeout(1500); // the look that opening Saved takes is over
   const before = await sums();
   await page.evaluate(async () => {
@@ -2189,7 +2297,7 @@ test("while the first total is still being added up, changes to the list don't s
     for (let i = 0; i < 10; i++) await change();
     const more = w.sums - before;
     w.go();
-    const has = () => /\d MB of/.test(document.querySelector("#downloads .storage")?.textContent ?? "");
+    const has = () => /\d\sMB of/.test(document.querySelector("#downloads .storage")?.textContent ?? "");
     for (let i = 0; i < 30 && !has(); i++) await change(); // the list never settles
     return { more, shown: has() };
   });
@@ -2217,7 +2325,7 @@ test("Update brings the newer map", async ({ page, context }) => {
   map.set({ etag: '"v2"' });
   await page.goto("/saved");
   await expect(rowWords(page, NAME)).toHaveText(["Works offline. Newer map available:"], { timeout: 15_000 });
-  await expect(rowOf(page, NAME).locator(".meta.num")).toHaveText(/^\d+(\.\d)? MB$/);
+  await expect(rowOf(page, NAME).locator(".meta.num")).toHaveText(/^\d+(\.\d)?\sMB$/);
   const updateAll = downloadsHere(page).getByRole("button", { name: "Update all" });
   await expect(updateAll).toHaveCount(0); // only one waits
   const update = page.getByRole("button", { name: `Update ${NAME}` });
@@ -2425,6 +2533,81 @@ test("lists that can't be loaded say so, and load on Try again", async ({ page, 
   await expect(elsewhere(page)).toContainText(NAME);
 });
 
+/** Marks what's there to read things out. Words that come with a new element often aren't read. */
+const markStatuses = (page: Page) => page.evaluate(() => { for (const el of document.querySelectorAll("[role=status]")) el.setAttribute("data-was-here", ""); });
+const wereHere = (page: Page, words: string) => page.locator("[role=status][data-was-here]").filter({ hasText: words });
+
+test("what couldn't be loaded in Saved is said where something was already listening", async ({ page, context }) => {
+  await serveMap(context);
+  await signInByEmail(page, newEmail("dl-heard"));
+  await saveElsewhere(page, [FIXTURE_SLUG]);
+  const go: (() => void)[] = [];
+  const hold = (url: string) => context.route(url, async (route) => { await new Promise<void>((done) => go.push(done)); await route.fulfill({ status: 503 }); });
+  await hold("**/v1/me/lists");
+  await page.goto("/saved");
+  await expect(page.getByText("Loading your lists…")).toBeVisible();
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  await markStatuses(page);
+  await expect.poll(() => go.length).toBe(1);
+  go.pop()?.();
+  await expect(wereHere(page, "Couldn't load your lists.")).toBeVisible();
+
+  await context.unroute("**/v1/me/lists");
+  await hold("**/v1/me/saved");
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect.poll(() => go.length).toBe(1);
+  await markStatuses(page);
+  go.pop()?.();
+  await expect(wereHere(page, "Couldn't load your saved trails.")).toBeVisible();
+  expect(await pageViolations(page)).toEqual([]);
+});
+
+test("a slow answer about the lists never replaces a newer one", async ({ page, context }) => {
+  await signInByEmail(page, newEmail("dl-late"));
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  let asked = 0;
+  await context.route("**/v1/me/lists", async (route) => {
+    if (++asked > 1) return route.fallback();
+    const old = await route.fetch();
+    await held;
+    await route.fulfill({ response: old });
+  });
+  await page.goto("/saved");
+  await expect.poll(() => asked).toBe(1);
+  await page.waitForTimeout(500); // the first answer is from before the next save
+  await saveElsewhere(page, [FIXTURE_SLUG]);
+  await comeBack(page);
+  const favs = page.getByRole("link", { name: /^Favourites/ });
+  await expect(favs).toContainText("1 trail");
+  const late = page.waitForResponse("**/v1/me/lists");
+  go();
+  await (await late).finished();
+  await settle(page);
+  await expect(favs).toContainText("1 trail");
+});
+
+test("when the code for the downloads can't load, Saved says so after a while and offers to try again", async ({ page, context }) => {
+  let lost = true;
+  await failCode(context, "auto-dl", () => lost);
+  await page.goto("/saved");
+  await expect(downloadsHere(page)).toContainText("Loading your downloads…");
+  const again = downloadsHere(page).getByRole("button", { name: "Try again" });
+  const words = downloadsHere(page).getByRole("status");
+  await expect(again).toBeVisible({ timeout: 8000 });
+  await expect(words).toHaveText("Your downloads are taking a while to load. They'll show here.");
+  expect(await pageViolations(page)).toEqual([]);
+  await again.press("Enter");
+  await expect(words).toHaveText("Loading your downloads…");
+  await expect(again).toBeFocused();
+  await expect(words).toHaveText("Your downloads are taking a while to load. They'll show here.", { timeout: 8000 });
+  lost = false;
+  await again.press("Enter");
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  await expect(page.locator("body")).not.toBeFocused();
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 /** The app goes behind another and comes back. */
 const comeBack = (page: Page) =>
   page.evaluate(() => {
@@ -2508,11 +2691,11 @@ test("a damaged download is said to be there, and Delete all frees its space", a
   await expect(rowOf(page, NAME)).toHaveCount(0);
   await expect(downloadsHere(page)).toContainText("One download is damaged");
   await expect(downloadsHere(page)).not.toContainText(NONE_YET);
-  await expect(total(page)).toContainText(/\d MB of/);
+  await expect(total(page)).toContainText(/\d\sMB of/);
   expect((await everything()).tiles).toBe(tiles); // the damaged one may be using any of them
   expect(await pageViolations(page)).toEqual([]);
   await page.goto("/you");
-  await expect(page.getByRole("link", { name: /^Offline storage/ })).toContainText(/\d MB in 1 download/);
+  await expect(page.getByRole("link", { name: /^Offline storage/ })).toContainText(/\d\sMB in 1 download/);
 
   await downloadHere(page);
   await damage(true);
@@ -2535,7 +2718,7 @@ test("Delete all in one tab clears what another says about damaged downloads, on
   for (const tab of [page, other]) {
     await tab.goto("/saved");
     await expect(downloadsHere(tab)).toContainText("One download is damaged");
-    await expect(total(tab)).toContainText(/\d MB/);
+    await expect(total(tab)).toContainText(/\d\sMB/);
   }
   await downloadsHere(page).getByRole("button", { name: "Delete all" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Delete all" }).click();
@@ -2942,6 +3125,16 @@ test("in Saved, a download that doesn't work offline is deleted in one tap with 
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("a size stays on one line", async ({ page }) => {
+  await openSavedSettled(page);
+  await putRows(page, LIST.slice(0, 1));
+  await expect(rowOf(page, "Ready Walk")).toBeVisible();
+  const said = await downloadsHere(page).innerText();
+  expect(said).toContain("Works offline, 6.4\u00a0MB");
+  expect(said).toContain("Usually under 10\u00a0MB each");
+  expect(said).not.toMatch(/\d [MG]B/);
+});
+
 test("the setting turns automatic downloads off on this phone", async ({ page }) => {
   await page.goto("/saved");
   const auto = downloadsHere(page).getByRole("switch", { name: /^Download trails when I save or start them/ });
@@ -2981,7 +3174,7 @@ test("the You page says how much is stored, signed in or not", async ({ page, co
   await downloadHere(page);
   await page.goto("/saved");
   await expect(total(page)).toContainText("this browser lets us use");
-  const size = /^[\d.]+ MB/.exec((await total(page).textContent()) ?? "")?.[0];
+  const size = /^[\d.]+\sMB/.exec((await total(page).textContent()) ?? "")?.[0];
   await signInByEmail(page, newEmail("dl-you"));
   await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
   await expect(row).toHaveCount(1);

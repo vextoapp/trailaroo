@@ -3,6 +3,7 @@ import { APP_NAME, DEFAULT_LOCALE } from "@trailaroo/core/client";
 import { ot } from "@trailaroo/core/offline-i18n";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
+import { WithAppName } from "./app-name";
 import { heldFor, useHeld, useOnline } from "./use-held";
 
 /** What the service worker wrote on the page it kept (lib/sw-trail-page.ts), if this is that page and not one opened from it. */
@@ -41,12 +42,18 @@ export default function KeptNoteText({ slug }: { slug: string }) {
     follow().catch((error) => console.error("downloads", error));
   }, [slug, kept]);
 
+  // The marks are about the page that was opened. One opened later, without loading a new page, has its own words.
+  useEffect(() => () => {
+    delete document.documentElement.dataset.savedAt;
+    delete document.documentElement.dataset.unlisted;
+  }, []);
+
   if (!kept) return null;
   const words = unlisted ? "kept.unlisted" : online ? "kept.saved" : "kept.offline";
   return (
     <div className="notice kept-note" data-severity="unknown" role="note">
       <Icon id={words === "kept.offline" ? "i-cloud-off" : "i-info"} />
-      <div>{ot(words, { app: APP_NAME, date: dayOf(kept.at) })}</div>
+      <div><WithAppName words={ot(words, { app: APP_NAME, date: dayOf(kept.at) })} /></div>
     </div>
   );
 }

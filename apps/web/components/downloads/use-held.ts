@@ -1,8 +1,7 @@
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
-import { type DownloadState, type Entry, entries, subscribe, useDownload } from "@/lib/downloads/index-store";
+import { type DownloadState, type Entry, heldFor, subscribe, useDownload } from "@/lib/downloads/index-store";
 
-/** This trail's download, also when it's still under the address the trail had before it was renamed. */
-export const heldFor = (slug: string): Entry | undefined => entries().find((e) => `-${slug}`.endsWith(`-${e.osmId}`));
+export { heldFor };
 
 export function useHeld(slug: string): ReturnType<typeof useDownload> {
   return useDownload(useSyncExternalStore(subscribe, () => heldFor(slug)?.slug ?? slug));
