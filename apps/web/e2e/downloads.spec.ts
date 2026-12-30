@@ -4,7 +4,7 @@ import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
 import { build } from "esbuild";
 import type * as Downloader from "../lib/downloads/downloader";
 import { newEmail, signInByEmail } from "./auth";
@@ -1665,6 +1665,13 @@ const elsewhere = (page: Page) => page.getByRole("region", { name: "Saved, not o
 const NONE_YET = "No downloads yet. Save a trail at home and it works with no signal.";
 const pageViolations = async (page: Page) => (await new AxeBuilder({ page }).include("main, dialog[open]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations;
 
+/** The browser says a dialog closed a moment after it has: a press before that, faster than a person's, does nothing. */
+const openAgain = (button: Locator, dialog: Locator) =>
+  expect(async () => {
+    await button.press("Enter");
+    await expect(dialog).toBeVisible({ timeout: 500 });
+  }).toPass();
+
 /** Loads /saved with no signal, until it lands and the page knows there's none (see `openOffline`). */
 async function openSavedOffline(page: Page, context: BrowserContext): Promise<void> {
   await context.setOffline(true);
@@ -1782,17 +1789,31 @@ test("delete, and delete all, which asks first", async ({ page, context }) => {
   await expect(ask).toBeHidden();
   await expect(deleteAll).toBeFocused();
   await expect(rowOf(page, NAME)).toHaveCount(1);
-  // The browser says a dialog closed a moment after it has: a press before that, faster than a person's, does nothing.
-  await expect(async () => {
-    await deleteAll.press("Enter");
-    await expect(ask).toBeVisible({ timeout: 500 });
-  }).toPass();
+  await openAgain(deleteAll, ask);
   await ask.getByRole("button", { name: "Delete all" }).press("Enter");
   await expect(downloadsHere(page)).toContainText(NONE_YET);
   await expect(downloadsHere(page).getByRole("heading", { name: "Downloads" })).toBeFocused();
   await expect(downloadsHere(page).getByRole("status").filter({ hasText: "Downloads deleted" })).toBeAttached();
   await expect(page.getByRole("link", { name: /^Downloads/ })).toContainText("None yet");
   await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+});
+
+test("the total goes down once a deleted download's files are cleared, even if that has to wait", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await downloadHere(page, `/trails/${ACT_SLUG}`);
+  await page.goto("/saved");
+  await expect(total(page)).toContainText(/\d MB of/);
+  const size = () => total(page).locator("strong").textContent();
+  const both = await size();
+  await page.evaluate(() => new Promise<void>((held) => void navigator.locks.request("trailaroo-downloads", () => new Promise<void>((go) => { Object.assign(window, { go }); held(); })))); // as another tab's download does
+  await page.getByRole("button", { name: `Delete ${ACT_NAME} download` }).click();
+  await expect(rowOf(page, ACT_NAME)).toHaveCount(0);
+  await expect(total(page)).not.toContainText("counts them once");
+  await page.waitForTimeout(500); // it's added up again, with the files still there
+  expect(await size()).toBe(both);
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await expect.poll(async () => `Works offline, ${await size()}`).toBe(await rowWords(page, NAME).textContent());
 });
 
 test("deleting a download keeps the trail in the person's lists", async ({ page, context }) => {
@@ -2138,7 +2159,7 @@ test.describe("Saved in a browser on an iPhone", () => {
     await guide.getByRole("button", { name: "Close" }).press("Enter");
     await expect(one).toBeFocused();
     expect(await listed(page)).toEqual([]);
-    await one.press("Enter");
+    await openAgain(one, guide);
     await guide.getByRole("button", { name: "Download here anyway" }).press("Enter");
     await expect(rowWords(page, NAME)).toHaveText([READY], { timeout: 20_000 });
     await expect(page.locator("body")).not.toBeFocused();
