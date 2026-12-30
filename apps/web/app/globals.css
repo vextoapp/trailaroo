@@ -99,6 +99,7 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 /* Trail page sections (mirror trail.html's page styles) */
 .trail .gh-body > div { min-width: 0; } /* lets the sights row scroll inside the column instead of widening the page */
 .trail .fact-actions { margin-bottom: var(--space-2); }
+.ready .btn { max-width: 100%; white-space: normal; padding-block: var(--space-2); } /* large text wraps, so no label is cut off */
 .sheet .dl-guide > .btn { margin-top: var(--space-4); }
 .sheet-body > .dl { min-height: var(--tap); } /* its place, until its words load */
 .sheet-body > .dl > .btn { white-space: normal; } /* wraps at 320 px */
@@ -209,7 +210,7 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .start:disabled { background: var(--surface-2); border-color: var(--border); color: var(--text-muted); cursor: not-allowed; }
 .picker { display: grid; gap: var(--space-3); }
 .picker .fam-name { font-size: var(--step--1); color: var(--text-muted); font-weight: 650; margin-bottom: var(--space-1); }
-.picker .chip { min-height: 40px; padding: 0 var(--space-3); font-size: var(--step--1); }
+.picker .chip { max-width: 100%; min-height: 40px; padding: var(--space-1) var(--space-3); font-size: var(--step--1); white-space: normal; } /* wraps too */
 /* Rows have no gap of their own: an empty banner slot then takes no space, though the hidden statuses in it stay mounted. */
 .live { display: grid; gap: 0 var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100dvh - 130px); }
 .live .banner-slot { display: grid; }
@@ -242,7 +243,7 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .ways:not(:has(*)) { display: none; }
 .ways .row { min-height: var(--tap-trail); }
 .live .notice .btn { min-height: var(--tap-trail); white-space: normal; padding-block: var(--space-2); } /* long choices wrap, so nothing overflows at 320 px */
-@media (max-width: 340px) { .ready .dl .btn { padding: 0 var(--space-3); } } /* fits with text twice the size */
+@media (max-width: 340px) { .ready .dl .btn { padding-inline: var(--space-3); } } /* fits with text twice the size */
 .ready > .rows .row { flex-wrap: wrap; } .ready > .rows .grow { min-width: min-content; } /* with large text "Change" goes under the trail's name, not over it */
 /* Picking a point: a cross marks the centre, which Enter picks. */
 .map-canvas[data-picking]::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); pointer-events: none; background: linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat, linear-gradient(var(--text), var(--text)) center / 100% 2px no-repeat; }

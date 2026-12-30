@@ -40,7 +40,7 @@ function Switch({ label, help, checked, onChange }: { label: string; help: strin
 
 /** Whether the map works offline, before they go. It never stops anyone recording. */
 function MapRow({ slug, starter }: { slug: string; starter: ReturnType<typeof useStart> }) {
-  const [canKeep] = useState(canDownload);
+  const [canKeep] = useState(canDownload); // also false when the browser's small storage is full
   const held = useHeld(slug);
   const online = useOnline();
   const begun = held || starter.asked || starter.lost;
@@ -50,7 +50,7 @@ function MapRow({ slug, starter }: { slug: string; starter: ReturnType<typeof us
         <span className="lead"><Icon id="i-map" /></span>
         <div className="grow">
           <span className="meta">{rt("record.follow.map")}</span>
-          {canKeep ? (
+          {canKeep || held ? (
             <DownloadStateBox slug={slug} starter={starter} onRecord>
               {!worksOffline(held) && !(online && begun) && <p className="meta">{rt("record.follow.needsSignal")}</p>}
             </DownloadStateBox>

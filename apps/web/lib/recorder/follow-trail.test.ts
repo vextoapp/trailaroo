@@ -64,34 +64,72 @@ describe("loadFollowTrail", () => {
     expect(await nameOf()).toBe("network");
   });
 
-  /** The database answers `after` ms from now, or never. */
-  const slow = (after?: number) => {
+  /** The database answers `after` ms from now, or never: with the trail, or with nothing if `empty`. */
+  const slow = (after?: number, empty = false) => {
     vi.useFakeTimers();
-    const get = () => new Promise((done) => { if (after) setTimeout(() => done({ osmId: 7, slug: SLUG, name: "A", addedAt: 1, active: pack(trail("downloaded")) }), after); });
+    const found = empty ? undefined : { osmId: 7, slug: SLUG, name: "A", addedAt: 1, active: pack(trail("downloaded")) };
+    const get = () => new Promise((done) => { if (after) setTimeout(() => done(found), after); });
     vi.mocked(database.openDownloads).mockReturnValueOnce({ downloads: { get }, close: () => {} } as unknown as database.DownloadsDb);
   };
+  /** The network answers `after` ms from now, or hangs until it's given up on. */
+  const slowNetwork = (after?: number) =>
+    network.mockImplementation((_, init) => new Promise((done, fail) => {
+      if (after) setTimeout(() => done(Response.json(trail("network"))), after);
+      init?.signal?.addEventListener("abort", () => fail(init.signal?.reason));
+    }));
+  /** What came of it and after how many ms, with nothing left running. */
+  const timed = async () => {
+    const began = Date.now();
+    let took = -1;
+    const got = nameOf().finally(() => { took = Date.now() - began; });
+    for (let ms = 0; ms < 20_000 && took < 0; ms += 100) await vi.advanceTimersByTimeAsync(100);
+    const name = await got;
+    const signal = network.mock.calls[0]?.[1]?.signal;
+    return { name, took, timers: vi.getTimerCount(), request: signal ? signal.aborted : undefined };
+  };
 
-  it("goes to the network after a second when the database doesn't answer", async () => {
+  it("takes the download from a slow database while the network hangs", async () => {
+    slow(1200);
+    slowNetwork();
+    expect(await timed()).toEqual({ name: "downloaded", took: 1200, timers: 0, request: true });
+  });
+
+  it("goes to the network after a second when the database never answers", async () => {
     slow();
-    const got = nameOf();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(await got).toBe("network");
+    slowNetwork(500);
+    expect(await timed()).toMatchObject({ name: "network", took: 1500, timers: 0 });
+  });
+
+  it("gives up after 10 s when neither answers", async () => {
+    slow();
+    slowNetwork();
+    expect(await timed()).toEqual({ name: undefined, took: 10_000, timers: 0, request: true });
   });
 
   it("with no signal, still takes a slow database's answer", async () => {
     slow(3000);
     network.mockRejectedValue(new TypeError("Failed to fetch"));
-    const got = nameOf();
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(await got).toBe("downloaded");
+    expect(await timed()).toMatchObject({ name: "downloaded", took: 3000, timers: 0 });
   });
 
-  it("gives up when neither answers", async () => {
-    slow();
-    network.mockRejectedValue(new TypeError("Failed to fetch"));
-    const got = nameOf();
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(await got).toBeUndefined();
+  it("waits for a slow network when the trail isn't downloaded", async () => {
+    slow(1500, true);
+    slowNetwork(6000);
+    expect(await timed()).toMatchObject({ name: "network", took: 7000, timers: 0 });
+  });
+
+  it("asks the network at once when the database says the trail isn't there", async () => {
+    slow(100, true);
+    slowNetwork(500);
+    expect(await timed()).toMatchObject({ name: "network", took: 600, timers: 0 });
+  });
+
+  it("goes to the network when the database's code can't load", async () => {
+    vi.resetModules();
+    vi.doMock("../downloads/db", () => { throw new Error("no such file"); });
+    const { loadFollowTrail: load } = await import("./follow-trail");
+    expect((await load(SLUG))?.name).toBe("network");
+    vi.doUnmock("../downloads/db");
   });
 
   it("is undefined when the trail isn't anywhere", async () => {

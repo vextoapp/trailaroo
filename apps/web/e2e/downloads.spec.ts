@@ -1531,6 +1531,70 @@ const RECORD_STATES: { name: string; entry?: object; percent?: number; online: [
   { name: "pieces missing", entry: { state: "broken" }, online: [["Needs downloading again"], false], offline: [["Needs downloading again"], true] },
 ];
 
+/** The words and controls before recording that reach outside their button, chip or the screen's own margins. */
+const spills = (page: Page) =>
+  page.locator(".ready").evaluate((ready) => {
+    const out: string[] = [];
+    const outside = (r: DOMRect, box: DOMRect) => r.left < box.left - 1 || r.right > box.right + 1;
+    const all = document.createTreeWalker(ready, NodeFilter.SHOW_TEXT);
+    for (let node = all.nextNode(); node; node = all.nextNode()) {
+      const parent = node.parentElement;
+      if (!node.textContent?.trim() || !parent || parent.closest(".visually-hidden")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const control = parent.closest(".btn, .chip");
+      const box = (control ?? ready).getBoundingClientRect();
+      if ([...range.getClientRects()].some((r) => outside(r, box) || (control && (r.top < box.top || r.bottom > box.bottom)))) out.push(node.textContent);
+    }
+    for (const e of ready.querySelectorAll(".btn, .chip, .notice, .row, .switch")) if (outside(e.getBoundingClientRect(), ready.getBoundingClientRect())) out.push(`${e.className}: ${e.textContent}`);
+    return out;
+  });
+
+test("nothing before recording is cut off with large text: ready, starting, no trail and another tab recording", async ({ page, context }) => {
+  await serveMap(context);
+  await autoOff(page);
+  await atTheTrail(page, context);
+  const check = async (what: string) => {
+    for (const [width, percent] of [[320, 200], [320, 150], [360, 200], [375, 200], [390, 200]] as const) {
+      await page.setViewportSize({ width, height: 720 });
+      await page.evaluate((p) => { document.documentElement.style.fontSize = `${p}%`; }, percent);
+      expect.soft(await spills(page), `${what} at ${width} px, ${percent}%`).toEqual([]);
+    }
+  };
+  // Pressed before any resizing: a phone stays zoomed in after it, and taps then land elsewhere.
+  await page.goto(recordUrl);
+  await expect(startRecording(page)).toBeEnabled();
+  await page.evaluate(() => { navigator.locks.request = () => new Promise(() => {}); }); // so it stays starting
+  await startRecording(page).click();
+  await expect(page.getByRole("button", { name: "Starting…" })).toBeVisible();
+  await check("starting");
+  await page.goto(recordUrl);
+  await expect(startRecording(page)).toBeEnabled();
+  await expect(recordBox(page).getByRole("button", { name: "Download" })).toBeVisible();
+  await check("ready");
+  await page.goto("/record?trail=no-such-trail");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await check("no trail");
+  const other = await context.newPage();
+  await other.goto("/record");
+  await startRecording(other).click();
+  await isRecording(other);
+  await page.goto("/record");
+  await expect(page.getByRole("button", { name: "Check again" })).toBeVisible();
+  await check("another tab");
+});
+
+test("a trail that's downloaded says so when the browser's small storage is full", async ({ page, context }) => {
+  await serveMap(context);
+  await autoOff(page);
+  await page.goto(recordUrl);
+  await setList(page, { state: "ready", bytes: 6_400_000 });
+  await page.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; });
+  await page.reload();
+  await expect(page.locator(".ready .row", { hasText: "Map" })).toContainText("Works offline");
+  await expect(page.getByText("The map needs a connection.")).toHaveCount(0);
+});
+
 test("the record screen's words in every state, with signal and without, at 320 px with text twice the size", async ({ page, context }) => {
   await serveMap(context);
   await autoOff(page);
