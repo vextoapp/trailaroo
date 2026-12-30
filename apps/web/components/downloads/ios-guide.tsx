@@ -4,12 +4,12 @@ import { ot } from "@trailaroo/core/offline-i18n";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
 
-/** In a browser on an iPhone, before downloading any trail that isn't on this phone yet: what's kept there isn't in the installed app, and Safari can clear it. */
-export function IosGuide({ open, onClose, onAnyway }: { open: boolean; onClose: () => void; onAnyway: () => void }) {
+/** In a browser on an iPhone, before downloading any trail that isn't on this phone yet: what's kept there isn't in the installed app, and Safari can clear it. `many`: it's about several. */
+export function IosGuide({ open, many = false, onClose, onAnyway }: { open: boolean; many?: boolean; onClose: () => void; onAnyway: () => void }) {
   return (
     <Sheet open={open} onClose={onClose} title={ot("dl.guide.title")}>
       <div className="dl-guide">
-        <p>{ot("dl.guide.body", { app: APP_NAME })}</p>
+        <p>{ot(many ? "dl.guide.bodyMany" : "dl.guide.body", { app: APP_NAME })}</p>
         <button type="button" className="btn" onClick={onAnyway}>{ot("dl.guide.anyway")}</button>
       </div>
     </Sheet>

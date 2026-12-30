@@ -40,9 +40,10 @@ export function useTrailNames(wanted: boolean): Map<number, string> | undefined 
   return names;
 }
 
-/** The trails the signed-in person has saved, on any device. `account` changes when that should be asked again; without one, nothing is asked. */
-export function useSavedTrails(account: unknown): { slugs?: string[]; failed: boolean; retry: () => void } {
-  const [found, setFound] = useState<{ slugs?: string[]; failed: boolean }>({ failed: false });
+type Saved = { slugs?: string[]; failed: boolean; /** Asking again after it failed. */ asking?: boolean };
+/** The trails the signed-in person has saved, on any device. `account` changes when that should be asked again; without one, as when someone else signs in, nothing is asked or kept. */
+export function useSavedTrails(account: unknown): Saved & { retry: () => void } {
+  const [found, setFound] = useState<Saved>({ failed: false });
   const [tries, setTries] = useState(0);
   useEffect(() => {
     void tries;
@@ -58,7 +59,7 @@ export function useSavedTrails(account: unknown): { slugs?: string[]; failed: bo
       live = false;
     };
   }, [account, tries]);
-  return { ...found, retry: () => setTries((n) => n + 1) };
+  return { ...found, retry: () => { setFound((all) => ({ ...all, asking: true })); setTries((n) => n + 1); } };
 }
 
 /** For something that can go: if it has focus then, focus moves to what `next` finds, else to the Downloads heading. */
@@ -66,6 +67,9 @@ export type KeepFocus = (next?: () => HTMLElement | null | undefined) => (el: HT
 
 type Props = {
   trails: { slug: string; name: string }[];
+  /** More than the first few, once that's asked for. */
+  all: boolean;
+  onShowAll: () => void;
   /** Ones that were asked for and couldn't even be written down. */
   lost: string[];
   onDownload: (slugs: string[]) => void;
@@ -73,14 +77,8 @@ type Props = {
 };
 
 /** Saved on another device or before downloads were on, so without a copy here (docs/mockups/saved.html). */
-export function NotOnPhone({ trails, lost, onDownload, keepFocus }: Props) {
-  const [all, setAll] = useState(false);
+export function NotOnPhone({ trails, all, onShowAll, lost, onDownload, keepFocus }: Props) {
   const list = useRef<HTMLUListElement>(null);
-  const more = useRef(false);
-  useEffect(() => {
-    if (all && more.current) list.current?.querySelectorAll("li")[FIRST]?.focus();
-    more.current = false;
-  }, [all]);
   const shown = all ? trails : trails.slice(0, FIRST);
   return (
     <Group action={<button type="button" className="btn" ref={keepFocus()} onClick={() => onDownload(trails.map(({ slug }) => slug))}>{ot("dl.downloadAll")}</button>}>
@@ -96,16 +94,17 @@ export function NotOnPhone({ trails, lost, onDownload, keepFocus }: Props) {
         ))}
       </ul>
       {trails.length > FIRST && !all && (
-        <div><button type="button" className="btn btn-quiet" ref={keepFocus()} onClick={() => { more.current = true; setAll(true); }}>{ot("dl.showAll")}</button></div>
+        <div><button type="button" className="btn btn-quiet" ref={keepFocus(() => list.current?.querySelectorAll("li")[FIRST])} onClick={onShowAll}>{ot("dl.showAll")}</button></div>
       )}
     </Group>
   );
 }
 
-export function NotOnPhoneFailed({ onRetry, keepFocus }: { onRetry: () => void } & Pick<Props, "keepFocus">) {
+/** The button stays while it's asked again, and the words in the status say how that goes. */
+export function NotOnPhoneFailed({ asking, onRetry, keepFocus }: { asking: boolean; onRetry: () => void } & Pick<Props, "keepFocus">) {
   return (
     <Group>
-      <p>{ot("dl.elsewhereFailed")}</p>
+      <p role="status">{ot(asking ? "dl.elsewhereLoading" : "dl.elsewhereFailed")}</p>
       <div><button type="button" className="btn" ref={keepFocus(() => document.getElementById("nh-h"))} onClick={onRetry}>{ot("dl.tryAgain")}</button></div>
     </Group>
   );

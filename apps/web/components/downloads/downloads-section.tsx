@@ -25,11 +25,11 @@ const quotaText = (bytes: number) => (bytes < 1_000_000_000 ? sizeOf(bytes) : gi
 /**
  * The trails kept on this phone, and the ones that could be (docs/mockups/saved.html). Everything here comes from the
  * phone's database, so it works with no signal and signed out. `account`: the person's lists, once they've been loaded.
- * `online`: false once a request has shown there's no signal. `onTally`: what the link at the top of Saved says.
+ * `onTally`: what the link at the top of Saved says.
  */
-export default function DownloadsSection({ account, online: heard, onTally }: { account: unknown; online: boolean; onTally: (words: string) => void }) {
-  const { items, trouble, room } = useOnPhone();
-  const online = useOnline() && heard;
+export default function DownloadsSection({ account, onTally }: { account: unknown; onTally: (words: string) => void }) {
+  const { items, damaged = 0, trouble, room, caughtUp } = useOnPhone();
+  const online = useOnline();
   const [able] = useState(canDownload);
   const saved = useSavedTrails(able && online ? account : undefined);
   const missing = items && saved.slugs?.filter((slug) => !items.some((item) => item.osmId === osmIdOf(slug)));
@@ -37,17 +37,19 @@ export default function DownloadsSection({ account, online: heard, onTally }: { 
   const nameOf = (slug: string) => names?.get(osmIdOf(slug)) ?? nameFromSlug(slug);
 
   /** Read out, about more than one row or one that has just gone. A row says the rest about itself. */
-  const [news, setNews] = useState("");
+  const [news, setNews] = useState({ words: "", again: false });
+  const say = useCallback((words: string) => setNews((last) => ({ words, again: last.words === words && !last.again })), []);
   const [asking, setAsking] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [guideFor, setGuideFor] = useState<string[]>();
+  const [showAll, setShowAll] = useState(false);
   const [lost, setLost] = useState<string[]>([]);
   /** What couldn't be done: by OSM number, or to all of them. */
   const [failed, setFailed] = useState<number | "all">();
 
   useEffect(() => void lookAfter(), []);
 
-  const count = items?.length;
+  const count = items && items.length + damaged;
   const size = room?.bytes === undefined ? undefined : sizeOf(room.bytes);
   useEffect(() => {
     if (count !== undefined) onTally(count === 0 ? ot("dl.noneYet") : size ? ot("dl.trailsAndSize", { trails: trailCount(count), size }) : trailCount(count));
@@ -70,17 +72,17 @@ export default function DownloadsSection({ account, online: heard, onTally }: { 
   const deletingAll = useRef(false);
   useEffect(() => {
     if (!items) return;
-    if (deletingAll.current && items.length === 0) {
+    if (deletingAll.current && items.length + damaged === 0) {
       deletingAll.current = false;
       deleting.current.clear();
-      return setNews(ot("dl.deletedAll"));
+      return say(ot("dl.deletedAll"));
     }
     for (const [osmId, name] of deleting.current) {
       if (items.some((item) => item.osmId === osmId)) continue;
       deleting.current.delete(osmId);
-      setNews(ot("dl.about", { name, words: ot("dl.deleted") }));
+      say(ot("dl.about", { name, words: ot("dl.deleted") }));
     }
-  }, [items]);
+  }, [items, damaged, say]);
 
   const remove = (osmId: number, name: string) => {
     setFailed(undefined);
@@ -89,7 +91,7 @@ export default function DownloadsSection({ account, online: heard, onTally }: { 
       console.error("downloads", error);
       deleting.current.delete(osmId);
       setFailed(osmId);
-      setNews(ot("dl.about", { name, words: ot("dl.deleteFailed") }));
+      say(ot("dl.about", { name, words: ot("dl.deleteFailed") }));
     });
   };
   const removeAll = () => {
@@ -99,7 +101,7 @@ export default function DownloadsSection({ account, online: heard, onTally }: { 
       console.error("downloads", error);
       deletingAll.current = false;
       setFailed("all");
-      setNews(ot("dl.deleteAllFailed"));
+      say(ot("dl.deleteAllFailed"));
     });
   };
   const updateAll = async () => {
@@ -110,16 +112,16 @@ export default function DownloadsSection({ account, online: heard, onTally }: { 
 
   const download = useCallback((slugs: string[], about: string) => {
     setLost([]);
-    setNews(ot("dl.about", { name: about, words: ot("dl.waiting") }));
+    say(ot("dl.about", { name: about, words: ot("dl.waiting") }));
     // All are written down at once, so closing the app loses none. The downloader takes one at a time.
     for (const slug of slugs) {
       downloads.add(slug).catch((error) => {
         console.error("downloads", error);
         setLost((all) => [...all, slug]);
-        setNews(ot("dl.about", { name: about, words: ot("dl.failed") }));
+        say(ot("dl.about", { name: about, words: ot("dl.failed") }));
       });
     }
-  }, []);
+  }, [say]);
   const aboutThese = (slugs: string[]) => (slugs.length === 1 && slugs[0] ? nameOf(slugs[0]) : trailCount(slugs.length));
   const onDownload = (slugs: string[]) => (isIosBrowser() ? setGuideFor(slugs) : download(slugs, aboutThese(slugs)));
 
@@ -131,20 +133,21 @@ export default function DownloadsSection({ account, online: heard, onTally }: { 
         {online && !updating && toUpdate > 1 && <button type="button" className="btn" ref={keepFocus()} onClick={() => void updateAll()}>{ot("dl.updateAll")}</button>}
       </div>
       {!items && <NoAnswer trouble={able ? trouble : "cannot"} />}
-      {items?.length === 0 && <p className="card card-pad">{ot(able ? "dl.none" : "dl.cannot")}</p>}
-      {items && items.length > 0 && (
+      {count === 0 && <p className="card card-pad">{ot(able ? "dl.none" : "dl.cannot")}</p>}
+      {items && items.length + damaged > 0 && (
         <>
           <Storage room={room} shared={items.length > 1} />
-          <ul className="rows" ref={list}>
+          {damaged > 0 && <p className="notice">{damaged === 1 ? ot("dl.damagedOne") : ot("dl.damagedMany", { count: damaged })}</p>}
+          {items.length > 0 && <ul className="rows" ref={list}>
             {items.map(({ osmId, slug, name = nameOf(slug), entry }, i) => (
               <li key={osmId} className="row" ref={keepFocus(() => [...(list.current?.querySelectorAll<HTMLElement>("li > button") ?? [])].at(Math.min(i, items.length - 2)))}>
-                <DownloadStateBox slug={slug} inList={{ name, entry, online }}>
+                <DownloadStateBox slug={slug} inList={{ name, entry, caughtUp }}>
                   {failed === osmId && <StatusLine icon="i-alert" words={ot("dl.deleteFailed")} />}
                 </DownloadStateBox>
                 <button type="button" className="btn btn-icon btn-quiet" aria-label={ot("dl.deleteName", { name })} onClick={() => remove(osmId, name)}><Icon id="i-close" small /></button>
               </li>
             ))}
-          </ul>
+          </ul>}
           <div className="dl">
             <button type="button" className="btn" ref={keepFocus()} onClick={() => setAsking(true)}>{ot("dl.deleteAll")}</button>
             {failed === "all" && <StatusLine icon="i-alert" words={ot("dl.deleteAllFailed")} />}
@@ -152,8 +155,8 @@ export default function DownloadsSection({ account, online: heard, onTally }: { 
         </>
       )}
 
-      {missing && missing.length > 0 && names && <NotOnPhone trails={missing.map((slug) => ({ slug, name: nameOf(slug) }))} lost={lost} onDownload={onDownload} keepFocus={keepFocus} />}
-      {saved.failed && <NotOnPhoneFailed onRetry={saved.retry} keepFocus={keepFocus} />}
+      {missing && missing.length > 0 && names && <NotOnPhone trails={missing.map((slug) => ({ slug, name: nameOf(slug) }))} all={showAll} onShowAll={() => setShowAll(true)} lost={lost} onDownload={onDownload} keepFocus={keepFocus} />}
+      {saved.failed && <NotOnPhoneFailed asking={saved.asking ?? false} onRetry={saved.retry} keepFocus={keepFocus} />}
 
       {able && <AutoSetting />}
       {isIosBrowser() && room && !room.isProtected && (
@@ -163,7 +166,7 @@ export default function DownloadsSection({ account, online: heard, onTally }: { 
         </div>
       )}
 
-      <p className="visually-hidden" role="status">{news}</p>
+      <p className="visually-hidden" role="status">{news.words}{news.again && "\u00a0" /* or the same words twice aren't read out twice */}</p>
       <Sheet open={asking} onClose={() => setAsking(false)} title={ot("dl.deleteAllTitle")}>
         <p>{ot("dl.deleteAllBody")}</p>
         <div className="actions">
@@ -171,7 +174,7 @@ export default function DownloadsSection({ account, online: heard, onTally }: { 
           <button type="button" className="btn btn-danger" onClick={(e) => { e.currentTarget.closest("dialog")?.close(); removeAll(); }}>{ot("dl.deleteAll")}</button>
         </div>
       </Sheet>
-      <IosGuide open={guideFor !== undefined} onClose={() => setGuideFor(undefined)} onAnyway={() => { setGuideFor(undefined); if (guideFor) download(guideFor, aboutThese(guideFor)); }} />
+      <IosGuide open={guideFor !== undefined} many={guideFor !== undefined && guideFor.length > 1} onClose={() => setGuideFor(undefined)} onAnyway={() => { setGuideFor(undefined); if (guideFor) download(guideFor, aboutThese(guideFor)); }} />
     </section>
   );
 }

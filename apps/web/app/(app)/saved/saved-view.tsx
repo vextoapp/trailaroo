@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { daysAgo, readViewed, type Viewed } from "@/lib/recent";
-import { isSignedIn, markSignedIn } from "@/lib/signed-in";
+import { isSignedIn, markSignedIn, onSessionChange, sessionEpoch } from "@/lib/signed-in";
 import { useLazy } from "@/lib/use-lazy";
 
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
@@ -22,10 +22,17 @@ const LISTS_LIMIT_MS = 10_000;
 
 const VIS_ICON = { private: "i-lock", link: "i-share", public: "i-users" } as const;
 
+/** For a button that goes once it has worked: if it has the focus then, the page's heading takes it. */
+const focusPage = (el: HTMLElement | null) => () => {
+  if (el && el === document.activeElement) document.getElementById("saved-h")?.focus();
+};
+
 /** The Saved tab (docs/mockups/saved.html): Favourites, last viewed, your lists, and the trails on this phone. */
 export function SavedView() {
-  const [lists, setLists] = useState<ApiList[] | "loading" | "failed" | "signed-out">();
-  /** No signal: the browser says so, or a request couldn't get out. Chrome can say there is some after an offline reload. */
+  const [lists, setLists] = useState<ApiList[] | "loading" | "failed" | "unreachable" | "signed-out">();
+  /** Asking again after "Try again". */
+  const [asking, setAsking] = useState(false);
+  /** The browser says there's no signal. It can be wrong the other way after an offline reload: then the request says "unreachable". */
   const [offline, setOffline] = useState(false);
   const [tally, setTally] = useState<string>();
   const Downloads = useLazy(loadDownloads, always);
@@ -35,22 +42,24 @@ export function SavedView() {
   const load = useCallback(async () => {
     setOffline(!navigator.onLine);
     if (!isSignedIn()) return setLists("signed-out");
-    // Lists that are here stay while they're asked for again, and if that fails.
-    const unlessHere = (state: "loading" | "failed") => setLists((had) => (Array.isArray(had) ? had : state));
-    unlessHere("loading");
+    const asOf = sessionEpoch();
+    // What's here stays while it's asked for again: the lists, or why there are none with its button.
+    setLists((had) => (had === undefined || had === "signed-out" ? "loading" : had));
     try {
       const res = await fetch("/v1/me/lists", { cache: "no-store", signal: AbortSignal.timeout(LISTS_LIMIT_MS) });
+      if (sessionEpoch() !== asOf) return; // someone else's by now, and asked for again
       if (res.status === 401) {
         markSignedIn(false);
         return setLists("signed-out");
       }
       if (!res.ok) throw new Error(`HTTP ${res.status} for the lists`);
-      setLists(apiListsSchema.parse(await res.json()));
-      setOffline(false);
+      const answer = apiListsSchema.parse(await res.json());
+      if (sessionEpoch() === asOf) setLists(answer);
     } catch (error) {
       console.error("saved", error);
-      if (error instanceof TypeError) setOffline(true); // it never got out
-      unlessHere("failed");
+      if (sessionEpoch() !== asOf) return;
+      const why = error instanceof TypeError ? "unreachable" : "failed"; // a TypeError: it never got out
+      setLists((had) => (Array.isArray(had) ? had : why));
     }
   }, []);
   useEffect(() => {
@@ -58,11 +67,22 @@ export function SavedView() {
     void load();
     const lose = () => setOffline(true);
     const regain = () => void load();
+    const front = () => document.visibilityState === "visible" && void load();
+    let epoch = sessionEpoch();
+    const offSession = onSessionChange(() => {
+      if (sessionEpoch() === epoch) return;
+      epoch = sessionEpoch();
+      setLists(undefined); // the last person's
+      void load();
+    });
+    document.addEventListener("visibilitychange", front);
     window.addEventListener("offline", lose);
     window.addEventListener("online", regain);
     return () => {
       window.removeEventListener("offline", lose);
       window.removeEventListener("online", regain);
+      document.removeEventListener("visibilitychange", front);
+      offSession();
     };
   }, [load]);
 
@@ -70,9 +90,10 @@ export function SavedView() {
   const own = Array.isArray(lists) ? lists.filter((l) => !l.system) : [];
   const needsSignal = offline && lists !== undefined && !Array.isArray(lists);
 
-  const retry = () => {
-    document.getElementById("saved-h")?.focus(); // the button goes while it's asked again
-    void load();
+  const retry = async () => {
+    setAsking(true);
+    await load();
+    setAsking(false);
   };
 
   return (
@@ -93,11 +114,11 @@ export function SavedView() {
         </div>
       )}
       {lists === "loading" && !needsSignal && <p className="meta" role="status" style={{ marginBottom: "var(--space-5)" }}>{ct("saved.listsLoading")}</p>}
-      {lists === "failed" && !needsSignal && (
+      {(lists === "failed" || lists === "unreachable") && !needsSignal && (
         <div className="notice" role="note" style={{ marginBottom: "var(--space-5)" }}>
           <Icon id="i-alert" />
-          <div>{ct("saved.listsFailed")}</div>
-          <div className="actions"><button type="button" className="btn" onClick={retry}>{ct("reviews.retry")}</button></div>
+          <div role="status">{ct(asking ? "saved.listsLoading" : lists === "failed" ? "saved.listsFailed" : "saved.unreachable")}</div>
+          <div className="actions"><button type="button" className="btn" ref={focusPage} onClick={() => void retry()}>{ct("reviews.retry")}</button></div>
         </div>
       )}
       {lists === "signed-out" && !needsSignal && (
@@ -173,7 +194,7 @@ export function SavedView() {
         </div>
 
         {Downloads && Downloads !== "none" ? (
-          <Downloads account={Array.isArray(lists) ? lists : undefined} online={!offline} onTally={setTally} />
+          <Downloads account={Array.isArray(lists) ? lists : undefined} onTally={setTally} />
         ) : (
           <section className="section downloads" id="downloads" aria-labelledby="dl-h">
             <div className="section-head"><h2 id="dl-h">{ct("saved.downloads")}</h2></div>

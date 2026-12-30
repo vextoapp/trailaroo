@@ -8,7 +8,7 @@ import type { DownloadState, Entry } from "@/lib/downloads/index-store";
 import { isIosBrowser } from "@/lib/install";
 import { IosGuide, IosGuideNote } from "./ios-guide";
 import { lookAfter } from "./look-after";
-import { useHeld, useOnline, useStart } from "./use-held";
+import { type Shown, useHeld, useOnline, useStart } from "./use-held";
 
 const megabytes = new Intl.NumberFormat(DEFAULT_LOCALE, { style: "unit", unit: "megabyte", maximumFractionDigits: 1 });
 export const sizeOf = (bytes: number) => megabytes.format(Math.max(bytes / 1_000_000, 0.1));
@@ -59,13 +59,13 @@ function offerFor(state: DownloadState | undefined, unlisted: boolean | undefine
  * `inList`: one of the downloads in Saved, which looks after them all and knows them from the phone's database. It has the
  * trail's name, also on its button and in what's read out, because there are others beside it.
  */
-type InList = { name: string; entry: ReturnType<typeof useHeld>; /** False when a request has shown there's no signal, whatever the browser says. */ online: boolean };
+type InList = Shown & { name: string; entry: ReturnType<typeof useHeld> };
 export default function DownloadStateBox({ slug, starter, onRecord = false, inList, children }: { slug: string; starter?: ReturnType<typeof useStart>; onRecord?: boolean; inList?: InList; children?: ReactNode }) {
-  const own = useStart(slug);
+  const own = useStart(slug, inList);
   const { asked, lost, begun, start } = starter ?? own;
   const listed = useHeld(slug);
   const entry = inList ? inList.entry : listed;
-  const online = useOnline() && inList?.online !== false;
+  const online = useOnline();
   const [guide, setGuide] = useState(false);
   const status = useRef<HTMLParagraphElement>(null);
 
