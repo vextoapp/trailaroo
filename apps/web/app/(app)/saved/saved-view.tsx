@@ -8,39 +8,77 @@ import { Icon } from "@/components/icon";
 import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { daysAgo, readViewed, type Viewed } from "@/lib/recent";
 import { isSignedIn, markSignedIn } from "@/lib/signed-in";
+import { useLazy } from "@/lib/use-lazy";
 
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
 const ListFormSheet = dynamic(() => import("@/components/list-form-sheet"), { ssr: false });
 
+// The phone's database, its strings and zod load only with it.
+const loadDownloads = () => import("@/components/downloads/downloads-section");
+const always = () => true;
+
+/** On weak signal a request can hang without failing. */
+const LISTS_LIMIT_MS = 10_000;
+
 const VIS_ICON = { private: "i-lock", link: "i-share", public: "i-users" } as const;
 
-/** The Saved tab (docs/mockups/saved.html): Favourites, last viewed, your lists. */
+/** The Saved tab (docs/mockups/saved.html): Favourites, last viewed, your lists, and the trails on this phone. */
 export function SavedView() {
-  const [lists, setLists] = useState<ApiList[] | "signed-out">();
+  const [lists, setLists] = useState<ApiList[] | "loading" | "failed" | "signed-out">();
+  /** No signal: the browser says so, or a request couldn't get out. Chrome can say there is some after an offline reload. */
+  const [offline, setOffline] = useState(false);
+  const [tally, setTally] = useState<string>();
+  const Downloads = useLazy(loadDownloads, always);
   const [viewed, setViewed] = useState<Viewed[]>([]);
   const [sheet, setSheet] = useState<"sign-in" | "new">();
 
   const load = useCallback(async () => {
+    setOffline(!navigator.onLine);
     if (!isSignedIn()) return setLists("signed-out");
-    const res = await fetch("/v1/me/lists", { cache: "no-store" }).catch(() => undefined);
-    if (res?.status === 401) {
-      markSignedIn(false);
-      return setLists("signed-out");
+    // Lists that are here stay while they're asked for again, and if that fails.
+    const unlessHere = (state: "loading" | "failed") => setLists((had) => (Array.isArray(had) ? had : state));
+    unlessHere("loading");
+    try {
+      const res = await fetch("/v1/me/lists", { cache: "no-store", signal: AbortSignal.timeout(LISTS_LIMIT_MS) });
+      if (res.status === 401) {
+        markSignedIn(false);
+        return setLists("signed-out");
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status} for the lists`);
+      setLists(apiListsSchema.parse(await res.json()));
+      setOffline(false);
+    } catch (error) {
+      console.error("saved", error);
+      if (error instanceof TypeError) setOffline(true); // it never got out
+      unlessHere("failed");
     }
-    if (res?.ok) setLists(apiListsSchema.parse(await res.json()));
   }, []);
   useEffect(() => {
     setViewed(readViewed());
     void load();
+    const lose = () => setOffline(true);
+    const regain = () => void load();
+    window.addEventListener("offline", lose);
+    window.addEventListener("online", regain);
+    return () => {
+      window.removeEventListener("offline", lose);
+      window.removeEventListener("online", regain);
+    };
   }, [load]);
 
   const fav = Array.isArray(lists) ? lists.find((l) => l.system === "favourites") : undefined;
   const own = Array.isArray(lists) ? lists.filter((l) => !l.system) : [];
+  const needsSignal = offline && lists !== undefined && !Array.isArray(lists);
+
+  const retry = () => {
+    document.getElementById("saved-h")?.focus(); // the button goes while it's asked again
+    void load();
+  };
 
   return (
     <>
       <div className="page-head">
-        <h1>{ct("saved.title")}</h1>
+        <h1 id="saved-h" tabIndex={-1}>{ct("saved.title")}</h1>
         {Array.isArray(lists) && (
           <button type="button" className="btn" onClick={() => setSheet("new")}>
             <Icon id="i-plus" small />
@@ -48,7 +86,21 @@ export function SavedView() {
           </button>
         )}
       </div>
-      {lists === "signed-out" && (
+      {needsSignal && (
+        <div className="notice" data-severity="unknown" role="note" style={{ marginBottom: "var(--space-5)" }}>
+          <Icon id="i-cloud-off" />
+          <div>{ct("saved.offline")}</div>
+        </div>
+      )}
+      {lists === "loading" && !needsSignal && <p className="meta" role="status" style={{ marginBottom: "var(--space-5)" }}>{ct("saved.listsLoading")}</p>}
+      {lists === "failed" && !needsSignal && (
+        <div className="notice" role="note" style={{ marginBottom: "var(--space-5)" }}>
+          <Icon id="i-alert" />
+          <div>{ct("saved.listsFailed")}</div>
+          <div className="actions"><button type="button" className="btn" onClick={retry}>{ct("reviews.retry")}</button></div>
+        </div>
+      )}
+      {lists === "signed-out" && !needsSignal && (
         <section className="card card-pad" style={{ display: "grid", gap: "var(--space-3)", maxWidth: "60ch", marginBottom: "var(--space-5)" }}>
           <p>{ct("saved.signedOut")}</p>
           <div><button type="button" className="btn btn-primary" onClick={() => setSheet("sign-in")}>{ct("auth.signIn")}</button></div>
@@ -72,50 +124,63 @@ export function SavedView() {
           <strong>{ct("saved.routes")}</strong>
           <span className="meta">{ct("saved.routesLater")}</span>
         </div>
-        <div aria-disabled="true">
+        <a href="#downloads">
           <Icon id="i-download" />
           <strong>{ct("saved.downloads")}</strong>
-          <span className="meta">{ct("saved.downloadsLater")}</span>
-        </div>
+          <span className="meta">{tally}</span>
+        </a>
       </nav>
 
-      {own.length > 0 && (
-        <section className="section" aria-labelledby="lists-h">
-          <h2 id="lists-h">{ct("saved.lists")}</h2>
-          <ul className="rows">
-            {own.map((l) => (
-              <li key={l.id}>
-                <Link className="row" href={`/lists/${l.id}`} prefetch={false}>
-                  <span className="grow">
-                    <strong style={{ overflowWrap: "anywhere" }}>{l.name}</strong>
-                    <span className="meta">{trailCount(l.count)}</span>
-                    <span className="vis"><Icon id={VIS_ICON[l.visibility]} small />{visibilityLabel(l.visibility)}</span>
-                  </span>
-                  <Icon id="i-chevron" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <div className="two-col">
+        <div>
+          {own.length > 0 && (
+            <section className="section" aria-labelledby="lists-h">
+              <h2 id="lists-h">{ct("saved.lists")}</h2>
+              <ul className="rows">
+                {own.map((l) => (
+                  <li key={l.id}>
+                    <Link className="row" href={`/lists/${l.id}`} prefetch={false}>
+                      <span className="grow">
+                        <strong style={{ overflowWrap: "anywhere" }}>{l.name}</strong>
+                        <span className="meta">{trailCount(l.count)}</span>
+                        <span className="vis"><Icon id={VIS_ICON[l.visibility]} small />{visibilityLabel(l.visibility)}</span>
+                      </span>
+                      <Icon id="i-chevron" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-      <section className="section" aria-labelledby="recent-h" id="recent">
-        <h2 id="recent-h">{ct("saved.recent")}</h2>
-        {viewed.length ? (
-          <ul className="rows">
-            {viewed.map((v) => (
-              <li key={v.slug}>
-                <Link className="row" href={`/trails/${v.slug}`}>
-                  <span className="grow"><strong>{v.name}</strong><span className="meta">{[v.park, daysAgo(v.at)].filter(Boolean).join(" · ")}</span></span>
-                  <Icon id="i-chevron" />
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <section className="section" aria-labelledby="recent-h" id="recent">
+            <h2 id="recent-h">{ct("saved.recent")}</h2>
+            {viewed.length ? (
+              <ul className="rows">
+                {viewed.map((v) => (
+                  <li key={v.slug}>
+                    <Link className="row" href={`/trails/${v.slug}`}>
+                      <span className="grow"><strong>{v.name}</strong><span className="meta">{[v.park, daysAgo(v.at)].filter(Boolean).join(" · ")}</span></span>
+                      <Icon id="i-chevron" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="meta">{ct("saved.recentNone")}</p>
+            )}
+          </section>
+        </div>
+
+        {Downloads && Downloads !== "none" ? (
+          <Downloads account={Array.isArray(lists) ? lists : undefined} online={!offline} onTally={setTally} />
         ) : (
-          <p className="meta">{ct("saved.recentNone")}</p>
+          <section className="section downloads" id="downloads" aria-labelledby="dl-h">
+            <div className="section-head"><h2 id="dl-h">{ct("saved.downloads")}</h2></div>
+            <p className="meta" role="status">{ct("saved.downloadsLoading")}</p>
+          </section>
         )}
-      </section>
+      </div>
 
       {sheet === "sign-in" && <SignInSheet open reason="save" onClose={() => setSheet(undefined)} onSignedIn={() => void load()} />}
       {sheet === "new" && (

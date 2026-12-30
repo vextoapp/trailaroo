@@ -1,6 +1,7 @@
 "use client";
 import { DEFAULT_LOCALE } from "@trailaroo/core/client";
 import { type OfflineMessageKey, ot } from "@trailaroo/core/offline-i18n";
+import Link from "next/link";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import type { DownloadState, Entry } from "@/lib/downloads/index-store";
@@ -55,12 +56,16 @@ function offerFor(state: DownloadState | undefined, unlisted: boolean | undefine
 /**
  * `starter`: in the Save sheet and on the record screen, which start the download themselves. `children`: what they add
  * under the state. `onRecord`: the record screen also looks after the download itself, and has no size and no iPhone guide.
+ * `inList`: one of the downloads in Saved, which looks after them all and knows them from the phone's database. It has the
+ * trail's name, also on its button and in what's read out, because there are others beside it.
  */
-export default function DownloadStateBox({ slug, starter, onRecord = false, children }: { slug: string; starter?: ReturnType<typeof useStart>; onRecord?: boolean; children?: ReactNode }) {
+type InList = { name: string; entry: ReturnType<typeof useHeld>; /** False when a request has shown there's no signal, whatever the browser says. */ online: boolean };
+export default function DownloadStateBox({ slug, starter, onRecord = false, inList, children }: { slug: string; starter?: ReturnType<typeof useStart>; onRecord?: boolean; inList?: InList; children?: ReactNode }) {
   const own = useStart(slug);
   const { asked, lost, begun, start } = starter ?? own;
-  const entry = useHeld(slug);
-  const online = useOnline();
+  const listed = useHeld(slug);
+  const entry = inList ? inList.entry : listed;
+  const online = useOnline() && inList?.online !== false;
   const [guide, setGuide] = useState(false);
   const status = useRef<HTMLParagraphElement>(null);
 
@@ -89,9 +94,10 @@ export default function DownloadStateBox({ slug, starter, onRecord = false, chil
   const covered = said !== "" && said === saying && stop === stopped;
 
   // Opening a downloaded trail looks whether it's all still there, then carries on with what isn't finished.
+  const looksAfter = !onRecord && !inList;
   useEffect(() => {
-    if (!onRecord) void lookAfter(slug);
-  }, [slug, onRecord]);
+    if (looksAfter) void lookAfter(slug);
+  }, [slug, looksAfter]);
 
   // A save may have started the download before this was here to read that out.
   useEffect(() => {
@@ -131,11 +137,17 @@ export default function DownloadStateBox({ slug, starter, onRecord = false, chil
   };
 
   return (
-    <div className="dl" data-says data-boxed={state ? "" : undefined}>
+    <div className={inList ? "grow dl" : "dl"} data-says data-boxed={state ? "" : undefined}>
+      {inList && (
+        <span>
+          <strong><Link href={`/trails/${slug}`} prefetch={false}>{inList.name}</Link></strong>
+          {(state === "newer-map" || state === "updating") && entry?.bytes && <> <span className="meta num">{sizeOf(entry.bytes)}</span></>}
+        </span>
+      )}
       {lines.map((line) => <StatusLine key={line.icon} {...line} said={said === line.words || (covered && !stopped)} />)}
       {(state === "downloading" || state === "updating") && <div className="bar" aria-hidden="true"><span style={{ width: `${entry?.percent ?? 0}%` }} /></div>}
       {offer && !(starter && needsGuide) && (
-        <button ref={(el) => () => { hadFocus.current = document.activeElement === el; }} type="button" className="btn" onClick={onTap}>
+        <button ref={(el) => () => { hadFocus.current = document.activeElement === el; }} type="button" className="btn" aria-label={inList && ot(`dl.${offer}Name`, { name: inList.name })} onClick={onTap}>
           {offer === "download" && <Icon id="i-download" small />}
           {ot(`dl.${offer}`)}
         </button>
@@ -143,7 +155,7 @@ export default function DownloadStateBox({ slug, starter, onRecord = false, chil
       {stopped && <StatusLine {...STOPPED[stopped]} said={covered} />}
       {starter && needsGuide && <IosGuideNote onAnyway={download} />}
       {children}
-      <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said}</p>
+      <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{inList && said ? ot("dl.about", { name: inList.name, words: said }) : said}</p>
       {!starter && <IosGuide open={guide} onClose={() => setGuide(false)} onAnyway={() => { setGuide(false); download(); }} />}
     </div>
   );

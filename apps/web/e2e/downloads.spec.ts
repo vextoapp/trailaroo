@@ -42,11 +42,13 @@ const listKept = (page: Page) => page.evaluate(async () => (await Promise.all((a
 const change = async (page: Page, what: "lose a tile" | "make it old") => {
   const at = Date.now() - 25 * 60 * 60 * 1000;
   if (what === "make it old") {
-    await page.evaluate(async ({ url, at }) => {
+    await page.evaluate(async (at) => {
       const pages = await caches.open("offline-pages-v1");
-      const html = await (await pages.match(url))?.text();
-      await pages.put(url, new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "X-Saved-At": String(at) } }));
-    }, { url: `/trails/${FIXTURE_SLUG}`, at });
+      for (const url of await pages.keys()) {
+        const html = await (await pages.match(url))?.text();
+        await pages.put(url, new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "X-Saved-At": String(at) } }));
+      }
+    }, at);
   }
   await page.evaluate(
     ({ what, at }) =>
@@ -59,7 +61,7 @@ const change = async (page: Page, what: "lose a tile" | "make it old") => {
           rows.onsuccess = () => {
             const [row] = rows.result;
             if (what === "lose a tile") tx.objectStore("tiles").delete(row.active.tiles[0]);
-            else tx.objectStore("downloads").put({ ...row, active: { ...row.active, at } });
+            else for (const each of rows.result) tx.objectStore("downloads").put({ ...each, active: { ...each.active, at } });
           };
           tx.oncomplete = () => { open.result.close(); done(); };
         };
@@ -1648,5 +1650,498 @@ test.describe("on the record screen of a browser on an iPhone", () => {
     await recordBox(page).getByRole("button", { name: "Download", exact: true }).click();
     await expect(recordWords(page)).toHaveText(["Works offline"], { timeout: 20_000 });
     await expect(page.getByText("Add to Home Screen first")).toHaveCount(0);
+  });
+});
+
+// ---------- Saved, and the storage row on You ----------
+
+const NAME = "Hermitage Foreshore Walk";
+const ACT_NAME = "Uriarra Track";
+const downloadsHere = (page: Page) => page.getByRole("region", { name: "Downloads", exact: true });
+const rowOf = (page: Page, name: string) => downloadsHere(page).getByRole("listitem").filter({ hasText: name });
+const rowWords = (page: Page, name: string) => rowOf(page, name).locator(".status-line");
+const total = (page: Page) => downloadsHere(page).locator(".storage");
+const elsewhere = (page: Page) => page.getByRole("region", { name: "Saved, not on this phone" });
+const NONE_YET = "No downloads yet. Save a trail at home and it works with no signal.";
+const pageViolations = async (page: Page) => (await new AxeBuilder({ page }).include("main, dialog[open]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations;
+
+/** Loads /saved with no signal, until it lands and the page knows there's none (see `openOffline`). */
+async function openSavedOffline(page: Page, context: BrowserContext): Promise<void> {
+  await context.setOffline(true);
+  await expect(async () => {
+    await page.evaluate(() => location.assign("/saved")).catch(() => {});
+    await expect(page.getByRole("heading", { level: 1, name: "Saved" })).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+  await expect(async () => {
+    await context.setOffline(true);
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+  }).toPass({ timeout: 15_000 });
+}
+
+/** Saves trails to the signed-in person's Favourites from somewhere else: this phone's app doesn't see it. */
+async function saveElsewhere(page: Page, slugs: string[]): Promise<void> {
+  for (const slug of slugs) {
+    const res = await page.request.put(`/v1/me/favourites/${slug}`, { headers: { "Idempotency-Key": crypto.randomUUID(), origin: new URL(page.url()).origin } });
+    expect(res.ok()).toBe(true);
+  }
+}
+const SIX = [
+  ["rg-menzies-walk-2784339", "RG Menzies Walk"],
+  ["memorial-parks-walk-19639110", "Memorial Parks Walk"],
+  ["black-mountain-summit-walk-11325858", "Black Mountain Summit Walk"],
+  ["pilgrim-walk-2812858", "Pilgrim Walk"],
+  ["forest-loop-walk-11325859", "Forest Loop Walk"],
+  ["terra-fima-5333654", "Terra Fima"],
+] as const;
+
+type Row = { osmId: number; slug: string; name: string; state: string; bytes?: number; row?: object; entry?: object };
+/** Puts downloads in the phone's database and the quick list, with /saved open and settled: nothing fetches or checks them. */
+const putRows = (page: Page, rows: Row[], progress?: { osmId: number; percent: number }) =>
+  page.evaluate(
+    ({ rows, progress }) =>
+      new Promise<void>((done, fail) => {
+        const open = indexedDB.open("trailaroo-offline");
+        open.onerror = () => fail(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("downloads", "readwrite");
+          tx.objectStore("downloads").clear();
+          rows.forEach(({ osmId, slug, name, bytes, row }, i) => {
+            const trail = { slug, name, lines: [[[149, -35], [149.01, -35]]], lengthM: 900, start: [149, -35] };
+            const active = bytes ? { basemap: '"v1"', terrain: '"v1"', tiles: [], files: [], trail, bytes, at: Date.now() } : undefined;
+            tx.objectStore("downloads").put({ osmId, slug, name, addedAt: 1000 - i, ...(active && { active }), ...row });
+          });
+          tx.oncomplete = () => {
+            open.result.close();
+            localStorage.setItem("ta-downloads", JSON.stringify({ all: rows.map(({ osmId, slug, state, bytes, entry }) => ({ osmId, slug, state, bytes, ...entry })), progress }));
+            window.dispatchEvent(new Event("trailaroo:downloads"));
+            done();
+          };
+        };
+      }),
+    { rows, progress },
+  );
+/** /saved with nothing downloaded, once it has had its look. */
+async function openSavedSettled(page: Page): Promise<void> {
+  await page.goto("/saved");
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  await page.waitForLoadState();
+  await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
+  await page.waitForTimeout(300);
+}
+
+test("Saved opens in flight mode, signed out and never visited", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await openSavedOffline(page, context);
+  await expect(rowWords(page, NAME)).toHaveText([READY]);
+  await expect(page.getByText("You're offline. Favourites and your lists show when you have signal.")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Downloads/ })).toContainText(/1 trail, \d+(\.\d)? MB/);
+  await expect(total(page)).toContainText(/^\d+(\.\d)? MB of \d+(\.\d)? (GB|MB) this browser lets us use/);
+  await expect(elsewhere(page)).toHaveCount(0);
+  expect(await pageViolations(page)).toEqual([]);
+
+  // The trail opens from here.
+  await expect(async () => {
+    await rowOf(page, NAME).getByRole("link", { name: NAME }).click({ timeout: 2000 });
+    await expect(heading(page)).toBeVisible({ timeout: 12_000 });
+  }).toPass({ timeout: 30_000 });
+});
+
+test("delete, and delete all, which asks first", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await downloadHere(page, `/trails/${ACT_SLUG}`);
+  await page.goto("/saved");
+  await expect(rowWords(page, NAME)).toHaveText([READY]);
+  await expect(rowWords(page, ACT_NAME)).toHaveText([READY]);
+  // What the two share is counted once in the total, and said to be.
+  const mb = (text: string | null) => Number(/([\d.]+) MB/.exec(text ?? "")?.[1]);
+  await expect(total(page)).toContainText(/\d MB of/);
+  const each = [mb(await rowWords(page, NAME).textContent()), mb(await rowWords(page, ACT_NAME).textContent())];
+  const all = mb(await total(page).textContent());
+  expect(all).toBeLessThan((each[0] ?? 0) + (each[1] ?? 0) - 1);
+  expect(all).toBeGreaterThanOrEqual(Math.max(...each) - 0.1);
+  await expect(total(page)).toContainText("this total counts them once");
+
+  // One goes without asking: focus moves to the next one's button, and it's read out.
+  await page.getByRole("button", { name: `Delete ${ACT_NAME} download` }).press("Enter");
+  await expect(rowOf(page, ACT_NAME)).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Delete ${NAME} download` })).toBeFocused();
+  await expect(downloadsHere(page).getByRole("status").filter({ hasText: `${ACT_NAME}: Download deleted` })).toBeAttached();
+  await expect(rowWords(page, NAME)).toHaveText([READY]);
+  await expect(total(page)).not.toContainText("counts them once"); // there's nothing to share now
+
+  const deleteAll = downloadsHere(page).getByRole("button", { name: "Delete all" });
+  await deleteAll.press("Enter");
+  const ask = page.getByRole("dialog", { name: "Delete all downloads?" });
+  await expect(ask).toContainText("These trails won't work offline on this phone any more. Your lists and recorded hikes stay.");
+  expect(await pageViolations(page)).toEqual([]);
+  await ask.getByRole("button", { name: "Keep them" }).press("Enter");
+  await expect(ask).toBeHidden();
+  await expect(deleteAll).toBeFocused();
+  await expect(rowOf(page, NAME)).toHaveCount(1);
+  // The browser says a dialog closed a moment after it has: a press before that, faster than a person's, does nothing.
+  await expect(async () => {
+    await deleteAll.press("Enter");
+    await expect(ask).toBeVisible({ timeout: 500 });
+  }).toPass();
+  await ask.getByRole("button", { name: "Delete all" }).press("Enter");
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  await expect(downloadsHere(page).getByRole("heading", { name: "Downloads" })).toBeFocused();
+  await expect(downloadsHere(page).getByRole("status").filter({ hasText: "Downloads deleted" })).toBeAttached();
+  await expect(page.getByRole("link", { name: /^Downloads/ })).toContainText("None yet");
+  await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+});
+
+test("deleting a download keeps the trail in the person's lists", async ({ page, context }) => {
+  await serveMap(context);
+  await signInByEmail(page, newEmail("dl-keep"));
+  await saveElsewhere(page, [FIXTURE_SLUG]);
+  await downloadHere(page);
+  await page.goto("/saved");
+  await expect(rowWords(page, NAME)).toHaveText([READY]);
+  await expect(elsewhere(page)).toHaveCount(0);
+  await page.getByRole("button", { name: `Delete ${NAME} download` }).click();
+  await expect(elsewhere(page).getByRole("button", { name: `Download ${NAME}` })).toBeVisible();
+  expect(await savedOnServer(page)).toEqual([FIXTURE_SLUG]);
+});
+
+test("Update brings the newer map", async ({ page, context }) => {
+  const map = await serveMap(context);
+  await downloadHere(page);
+  await change(page, "make it old");
+  map.set({ etag: '"v2"' });
+  await page.goto("/saved");
+  await expect(rowWords(page, NAME)).toHaveText(["Works offline. Newer map available:"], { timeout: 15_000 });
+  await expect(rowOf(page, NAME).locator(".meta.num")).toHaveText(/^\d+(\.\d)? MB$/);
+  const updateAll = downloadsHere(page).getByRole("button", { name: "Update all" });
+  await expect(updateAll).toHaveCount(0); // only one waits
+  const update = page.getByRole("button", { name: `Update ${NAME}` });
+  await context.setOffline(true);
+  await expect(rowWords(page, NAME)).toHaveText(["Works offline"]);
+  await expect(update).toHaveCount(0);
+  await context.setOffline(false);
+  await update.press("Enter");
+  await expect(rowOf(page, NAME).getByRole("status")).toBeFocused();
+  await expect(rowWords(page, NAME)).toHaveText([READY], { timeout: 20_000 });
+  await expect(rowOf(page, NAME).getByRole("status")).toHaveText(`${NAME}: Works offline`);
+});
+
+test("Update all is there when two or more wait, and updates them all", async ({ page, context }) => {
+  const map = await serveMap(context);
+  await downloadHere(page);
+  await downloadHere(page, `/trails/${ACT_SLUG}`);
+  await change(page, "make it old");
+  map.set({ etag: '"v2"' });
+  await page.goto("/saved");
+  for (const name of [NAME, ACT_NAME]) await expect(rowWords(page, name)).toHaveText(["Works offline. Newer map available:"], { timeout: 15_000 });
+  const updateAll = downloadsHere(page).getByRole("button", { name: "Update all" });
+  await context.setOffline(true);
+  await expect(updateAll).toHaveCount(0);
+  await context.setOffline(false);
+  await updateAll.press("Enter");
+  await expect(updateAll).toHaveCount(0);
+  await expect(downloadsHere(page).getByRole("heading", { name: "Downloads" })).toBeFocused();
+  for (const name of [NAME, ACT_NAME]) await expect(rowWords(page, name)).toHaveText([READY], { timeout: 20_000 });
+  await expect(updateAll).toHaveCount(0);
+});
+
+test("trails saved elsewhere are offered", async ({ page, context }) => {
+  await serveMap(context);
+  await signInByEmail(page, newEmail("dl-elsewhere"));
+  await saveElsewhere(page, SIX.map(([slug]) => slug));
+  await page.goto("/saved");
+  const rows = elsewhere(page).getByRole("listitem");
+  await expect(rows).toHaveCount(5);
+  await expect(downloadsHere(page)).toContainText(NONE_YET);
+  expect(await pageViolations(page)).toEqual([]);
+  await elsewhere(page).getByRole("button", { name: "Show all" }).press("Enter");
+  await expect(rows).toHaveCount(6);
+  await expect(rows.nth(5)).toBeFocused();
+  for (const [, name] of SIX) await expect(rows.filter({ hasText: name })).toHaveCount(1);
+
+  // One by itself: it moves to the downloads, and focus to the next one here.
+  const [first = ""] = await rows.getByRole("strong").allTextContents();
+  const next = await rows.nth(1).getByRole("button").getAttribute("aria-label");
+  await page.getByRole("button", { name: `Download ${first}`, exact: true }).press("Enter");
+  await expect(rows).toHaveCount(5);
+  await expect(page.getByRole("button", { name: next ?? "", exact: true })).toBeFocused();
+  await expect(downloadsHere(page).getByRole("status").filter({ hasText: `${first}: Waiting to download` })).toBeAttached();
+  await expect(rowWords(page, first)).toHaveText([READY], { timeout: 20_000 });
+
+  // The rest, one at a time.
+  await page.evaluate(() => {
+    const most: number[] = [];
+    Object.assign(window, { most });
+    const count = () => most.push((JSON.parse(localStorage.getItem("ta-downloads") ?? "{}").all ?? []).filter((e: { state: string }) => e.state === "downloading").length);
+    window.addEventListener("trailaroo:downloads", count);
+  });
+  await elsewhere(page).getByRole("button", { name: "Download all" }).press("Enter");
+  await expect(elsewhere(page)).toHaveCount(0);
+  await expect(downloadsHere(page).getByRole("heading", { name: "Downloads" })).toBeFocused();
+  for (const [, name] of SIX) await expect(rowWords(page, name)).toHaveText([READY], { timeout: 60_000 });
+  expect(await page.evaluate(() => Math.max(...(window as unknown as { most: number[] }).most))).toBe(1);
+});
+
+test("storage is only called protected when the browser agreed", async ({ page, context }) => {
+  await serveMap(context);
+  await page.addInitScript(() => { navigator.storage.persisted = async () => localStorage.getItem("e2e-protected") === "yes"; });
+  await downloadHere(page);
+  await page.goto("/saved");
+  await expect(total(page)).toContainText("this browser lets us use");
+  await expect(total(page)).not.toContainText("protected");
+  await page.evaluate(() => localStorage.setItem("e2e-protected", "yes"));
+  await page.reload();
+  await expect(total(page)).toContainText("Storage is protected, so your phone won't clear it to free space.");
+});
+
+const LIST: (Row & { online: string[]; offline?: string[]; offers?: string; size?: string })[] = [
+  { osmId: 1, slug: "ready-walk-1", name: "Ready Walk", state: "ready", bytes: 6_400_000, online: ["Works offline, 6.4 MB"] },
+  { osmId: 2, slug: "newer-walk-2", name: "Newer Walk", state: "newer-map", bytes: 9_200_000, row: { newerMap: true }, online: ["Works offline. Newer map available:"], offline: ["Works offline"], offers: "Update Newer Walk", size: "9.2 MB" },
+  { osmId: 3, slug: "updating-walk-3", name: "Updating Walk", state: "updating", bytes: 8_400_000, row: { newerMap: true }, online: ["Works offline", "Updating, 40%"], size: "8.4 MB" },
+  { osmId: 4, slug: "waiting-walk-4", name: "Waiting Walk", state: "waiting", online: ["Waiting to download"] },
+  { osmId: 5, slug: "paused-walk-5", name: "Paused Walk", state: "paused", row: { stop: "paused" }, online: ["Paused. Carries on when you have signal"] },
+  { osmId: 6, slug: "failed-walk-6", name: "Failed Walk", state: "failed", row: { stop: "failed" }, online: ["Download didn't finish."], offers: "Try again: Failed Walk" },
+  { osmId: 7, slug: "full-walk-7", name: "Full Walk", state: "no-room", row: { stop: "no-room" }, online: ["Not enough room on this phone"], offers: "Download Full Walk" },
+  { osmId: 8, slug: "broken-walk-8", name: "Broken Walk", state: "broken", bytes: 5_000_000, row: { broken: true }, online: ["Needs downloading again"], offers: "Download Broken Walk" },
+  { osmId: 9, slug: "gone-walk-9", name: "Gone Walk", state: "broken", bytes: 5_000_000, row: { broken: true, unlisted: true }, entry: { unlisted: true }, online: ["Parts of this download are missing, and the trail is no longer listed, so it can't be downloaded again."] },
+  { osmId: 10, slug: "tight-walk-10", name: "Tight Walk", state: "newer-map", bytes: 9_200_000, row: { newerMap: true, stop: "no-room" }, entry: { stopped: "no-room" }, online: ["Works offline. Newer map available:", "Not enough room on this phone"], offline: ["Works offline"], offers: "Update Tight Walk", size: "9.2 MB" },
+];
+
+test("the list in every state, with signal and without", async ({ page, context }) => {
+  await serveMap(context);
+  await openSavedSettled(page);
+  await putRows(page, LIST, { osmId: 3, percent: 40 });
+  const check = async (online: boolean) => {
+    for (const { name, size, offers, ...is } of LIST) {
+      await expect(rowWords(page, name)).toHaveText(online ? is.online : (is.offline ?? is.online));
+      await expect(rowOf(page, name).locator(".meta.num")).toHaveText(size ? [size] : []);
+      const labels = await rowOf(page, name).getByRole("button").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+      const update = offers?.startsWith("Update");
+      expect(labels).toEqual([...(offers && (online || !update) ? [offers] : []), `Delete ${name} download`]);
+    }
+  };
+  await check(true);
+  await expect(page.getByRole("link", { name: /^Downloads/ })).toContainText("10 trails");
+  expect(await pageViolations(page)).toEqual([]);
+  await context.setOffline(true);
+  await check(false);
+  expect(await pageViolations(page)).toEqual([]);
+
+  // Only the number moves while it runs.
+  await putRows(page, LIST, { osmId: 3, percent: 75 });
+  await expect(rowWords(page, "Updating Walk")).toHaveText(["Works offline", "Updating, 75%"]);
+});
+
+test("the list follows a download while it runs, and a trail whose name isn't known yet has one", async ({ page, context }) => {
+  const map = await serveMap(context);
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await openSavedSettled(page);
+  await context.route(`**/v1/trails/${FIXTURE_SLUG}`, async (route) => { await held; await route.fallback(); });
+  await page.addScriptTag({ content: code });
+  await page.evaluate((slug) => void (window as unknown as WithDownloader).downloader.downloads.add(slug), FIXTURE_SLUG);
+  await expect(rowWords(page, NAME)).toHaveText(["Downloading, 0%"]);
+  map.set({ failAfter: 12 });
+  go();
+  await expect(rowWords(page, NAME)).toHaveText(["Paused. Carries on when you have signal"], { timeout: 15_000 });
+  await expect(rowOf(page, NAME).getByRole("status")).toHaveText(`${NAME}: Paused. Carries on when you have signal`);
+  map.set({});
+  await context.setOffline(false);
+  await expect(rowWords(page, NAME)).toHaveText([READY], { timeout: 20_000 });
+  await expect(rowOf(page, NAME).getByRole("status")).toHaveText(`${NAME}: Works offline`);
+});
+
+test("a phone database that's slow, or can't be read, is said to be, never shown as empty", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name: string, version?: number) {
+      const how = sessionStorage.getItem("e2e-db");
+      if (name !== "trailaroo-offline" || !how) return open.call(this, name, version);
+      if (how === "broken") throw new DOMException("no", "UnknownError");
+      const late = open.call(this, "e2e-other");
+      const real = new Promise<void>((go) => Object.assign(window, { go }));
+      const request = new EventTarget() as IDBOpenDBRequest; // answers only when `go` is called
+      void real.then(() => {
+        const r = open.call(this, name, version);
+        r.onsuccess = () => {
+          Object.defineProperty(request, "result", { value: r.result });
+          request.onsuccess?.(Object.assign(new Event("success"), {}) as Event);
+        };
+      });
+      void late;
+      return request;
+    };
+  });
+  await page.evaluate(() => sessionStorage.setItem("e2e-db", "slow"));
+  await page.goto("/saved");
+  await expect(downloadsHere(page)).toContainText("Loading your downloads…");
+  await expect(downloadsHere(page)).toContainText("This phone's storage is slow to answer. Your downloads show here once it does.", { timeout: 10_000 });
+  await expect(downloadsHere(page)).not.toContainText(NONE_YET);
+  expect(await pageViolations(page)).toEqual([]);
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await expect(rowWords(page, NAME)).toHaveText([READY]);
+  await expect(downloadsHere(page)).not.toContainText("slow to answer");
+
+  await page.evaluate(() => sessionStorage.setItem("e2e-db", "broken"));
+  await page.reload();
+  await expect(downloadsHere(page)).toContainText("Couldn't read the downloads on this phone. Close the app and open it again.");
+  await expect(downloadsHere(page)).not.toContainText(NONE_YET);
+  await expect(page.getByRole("link", { name: /^Downloads/ })).not.toContainText("None yet");
+});
+
+test("lists that can't be loaded say so, and load on Try again", async ({ page, context }) => {
+  await serveMap(context);
+  await signInByEmail(page, newEmail("dl-lists"));
+  await saveElsewhere(page, [FIXTURE_SLUG]);
+  let answer: "server" | "network" | undefined = "server";
+  await context.route("**/v1/me/lists", (route) => (answer === "server" ? route.fulfill({ status: 503 }) : answer ? route.abort("internetdisconnected") : route.fallback()));
+  await page.goto("/saved");
+  const failed = page.getByText("Couldn't load your lists.");
+  await expect(failed).toBeVisible();
+  await expect(elsewhere(page)).toHaveCount(0);
+  expect(await pageViolations(page)).toEqual([]);
+  // The browser says it has signal, and a request that can't get out says it hasn't.
+  answer = "network";
+  await page.getByRole("button", { name: "Try again", exact: true }).press("Enter");
+  await expect(page.getByText("You're offline. Favourites and your lists show when you have signal.")).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+  await expect(page.locator("body")).not.toBeFocused();
+  answer = undefined;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByRole("link", { name: /^Favourites/ })).toBeVisible();
+  await expect(elsewhere(page)).toContainText(NAME);
+});
+
+test("the group for trails saved elsewhere says when it can't be loaded, and goes with the signal", async ({ page, context }) => {
+  await serveMap(context);
+  await signInByEmail(page, newEmail("dl-group"));
+  await saveElsewhere(page, [FIXTURE_SLUG]);
+  let down = true;
+  await context.route("**/v1/me/saved", (route) => (down ? route.fulfill({ status: 503 }) : route.fallback()));
+  await page.goto("/saved");
+  await expect(elsewhere(page)).toContainText("Couldn't load your saved trails.");
+  down = false;
+  await elsewhere(page).getByRole("button", { name: "Try again" }).press("Enter");
+  await expect(elsewhere(page).getByRole("listitem")).toHaveCount(1);
+  await expect(page.locator("body")).not.toBeFocused();
+  await context.setOffline(true);
+  await expect(elsewhere(page)).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(elsewhere(page).getByRole("listitem")).toHaveCount(1);
+});
+
+test("a download that can't be deleted from Saved stays, and says so", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await page.goto("/saved");
+  await expect(rowWords(page, NAME)).toHaveText([READY]);
+  await page.evaluate(() => {
+    for (const how of ["delete", "clear"] as const) {
+      const real = IDBObjectStore.prototype[how] as (...a: unknown[]) => IDBRequest;
+      IDBObjectStore.prototype[how] = function (this: IDBObjectStore, ...a: unknown[]) {
+        if (this.name === "downloads") throw new DOMException("no", "UnknownError");
+        return real.apply(this, a);
+      } as never;
+    }
+  });
+  const remove = page.getByRole("button", { name: `Delete ${NAME} download` });
+  await remove.press("Enter");
+  await expect(rowWords(page, NAME)).toHaveText([READY, "Couldn't delete the download. Try again."]);
+  await expect(remove).toBeFocused();
+  await downloadsHere(page).getByRole("button", { name: "Delete all" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete all" }).click();
+  await expect(downloadsHere(page).getByText("Couldn't delete the downloads. Try again.").first()).toBeVisible();
+  await expect(rowOf(page, NAME)).toHaveCount(1);
+});
+
+test("the setting turns automatic downloads off on this phone", async ({ page }) => {
+  await page.goto("/saved");
+  const auto = downloadsHere(page).getByRole("switch", { name: /^Download trails when I save or start them/ });
+  await expect(auto).toBeChecked();
+  await expect(downloadsHere(page)).toContainText("Usually under 10 MB each");
+  await auto.click();
+  await expect(auto).not.toBeChecked();
+  expect(await page.evaluate(() => localStorage.getItem("ta-downloads-auto"))).toBe("off");
+  await page.reload();
+  await expect(auto).not.toBeChecked();
+});
+
+test("where nothing can be kept, Saved doesn't promise downloads", async ({ page }) => {
+  await page.addInitScript(() => { delete (Navigator.prototype as { serviceWorker?: unknown }).serviceWorker; });
+  await page.goto("/saved");
+  await expect(downloadsHere(page)).toContainText("This browser can't keep downloads here.");
+  await expect(downloadsHere(page)).not.toContainText(NONE_YET);
+  await expect(downloadsHere(page).getByRole("switch")).toHaveCount(0);
+});
+
+test("the You page says how much is stored, signed in or not", async ({ page, context }) => {
+  await serveMap(context);
+  await page.goto("/you");
+  const row = page.getByRole("link", { name: /^Offline storage/ });
+  await expect(row).toContainText("None yet");
+  await downloadHere(page);
+  await page.goto("/saved");
+  await expect(total(page)).toContainText("this browser lets us use");
+  const size = /^[\d.]+ MB/.exec((await total(page).textContent()) ?? "")?.[0];
+  await signInByEmail(page, newEmail("dl-you"));
+  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(`${size} in 1 download`);
+  expect(await pageViolations(page)).toEqual([]);
+  await row.click();
+  await expect(page).toHaveURL(/\/saved#downloads$/);
+});
+
+/** What reaches past the screen's right edge, or past its own button. 320, not innerWidth: on a phone that grows with what overflows. */
+const pastEdge = (page: Page, width: number) =>
+  page.getByRole("main").evaluate((main, width) => [...main.querySelectorAll("*:not(.visually-hidden, option)")].filter((e) => e.getBoundingClientRect().right > width + 0.5 || (e.matches(".btn") && e.scrollWidth > e.clientWidth + 1)).map((e) => `${e.tagName}.${e.className}: ${e.textContent}`), width);
+
+test("Saved and its downloads fit 320 px with text twice the size, with targets of 44 px", async ({ page, context }) => {
+  await serveMap(context);
+  await signInByEmail(page, newEmail("dl-large"));
+  await saveElsewhere(page, SIX.map(([slug]) => slug));
+  await openSavedSettled(page);
+  await putRows(page, LIST, { osmId: 3, percent: 40 });
+  await expect(rowOf(page, "Tight Walk")).toBeVisible();
+  await expect(elsewhere(page)).toBeVisible();
+  const small = await downloadsHere(page).locator("button, a").evaluateAll((all) => all.filter((e) => !e.closest("dialog")).filter((e) => { const { width, height } = e.getBoundingClientRect(); return width < 44 || height < 44; }).map((e) => e.outerHTML));
+  expect(small).toEqual([]);
+  for (const percent of [100, 200]) {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.evaluate((p) => { document.documentElement.style.fontSize = `${p}%`; }, percent);
+    expect.soft(await pastEdge(page, 320), `${percent}%`).toEqual([]);
+  }
+});
+
+test.describe("Saved in a browser on an iPhone", () => {
+  test.use({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1" });
+
+  test("the guide comes before a download from Saved, for one and for all", async ({ page, context }) => {
+    await serveMap(context);
+    await signInByEmail(page, newEmail("dl-iphone"));
+    await saveElsewhere(page, [FIXTURE_SLUG, ACT_SLUG, SIX[0][0]]);
+    await page.goto("/saved");
+    await expect(downloadsHere(page).getByRole("note")).toContainText("On iPhone, add this app to your Home Screen.");
+    const one = page.getByRole("button", { name: `Download ${NAME}` });
+    await one.press("Enter");
+    const guide = page.getByRole("dialog", { name: "Add to Home Screen first" });
+    await expect(guide).toContainText("To use this offline, add Trailaroo to your Home Screen");
+    await guide.getByRole("button", { name: "Close" }).press("Enter");
+    await expect(one).toBeFocused();
+    expect(await listed(page)).toEqual([]);
+    await one.press("Enter");
+    await guide.getByRole("button", { name: "Download here anyway" }).press("Enter");
+    await expect(rowWords(page, NAME)).toHaveText([READY], { timeout: 20_000 });
+    await expect(page.locator("body")).not.toBeFocused();
+    await elsewhere(page).getByRole("button", { name: "Download all" }).click();
+    await guide.getByRole("button", { name: "Download here anyway" }).click();
+    await expect(elsewhere(page)).toHaveCount(0);
+    await expect(rowWords(page, ACT_NAME)).toHaveText([READY], { timeout: 30_000 });
   });
 });

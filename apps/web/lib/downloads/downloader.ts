@@ -85,7 +85,7 @@ function stateOf({ active, broken, stop, newerMap }: Download, runs: boolean): D
   return newerMap ? "newer-map" : "ready";
 }
 
-function entryOf(row: Download, runs: boolean): Entry {
+export function entryOf(row: Download, runs: boolean): Entry {
   const { osmId, slug, active, stop, unlisted } = row;
   return { osmId, slug, state: stateOf(row, runs), stopped: active && !runs ? stop : undefined, unlisted, bytes: active?.bytes };
 }
