@@ -26,7 +26,7 @@ export function useStart(slug: string, shown?: Shown) {
   if (lost !== undefined && lost !== now) setLost(undefined);
 
   const start = useCallback(async (as: DownloadState, work: () => Promise<unknown>): Promise<void> => {
-    const was = shown ? now : sign(heldFor(slug));
+    const was = sign(shown ? shown.entry : heldFor(slug));
     begun.current = true;
     setLost(undefined);
     setAsked({ as, was });
@@ -38,7 +38,7 @@ export function useStart(slug: string, shown?: Shown) {
       setLost(was);
     }
     setAsked(undefined);
-  }, [slug, shown, now]);
+  }, [slug, shown]); // without `shown` it stays the same function: the Save sheet's request would start again with a new one
   /** `begun`: something was asked for that the box may not have been there to read out. The box clears it. */
   return { asked: asked?.as, lost: lost !== undefined, begun, start };
 }

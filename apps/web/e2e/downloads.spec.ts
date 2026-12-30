@@ -2376,6 +2376,22 @@ test("the You page says how much is stored, signed in or not", async ({ page, co
   await expect(page).toHaveURL(/\/saved#downloads$/);
 });
 
+test("You works when the code for its storage row can't load, and the row comes with the next signal", async ({ page, context }) => {
+  let lost = true;
+  await failCode(context, "data-boxed", () => lost);
+  const missing = page.waitForResponse((r) => r.status() === 404 && r.url().includes("/_next/static/chunks/"));
+  await page.goto("/you");
+  await missing;
+  await page.waitForTimeout(1000); // what a missing file breaks comes a moment later
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  const row = page.getByRole("link", { name: /^Offline storage/ });
+  await expect(row).toHaveCount(0);
+  lost = false;
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await expect(row).toContainText("None yet");
+});
+
 /** What reaches past the screen's right edge, or past its own button. 320, not innerWidth: on a phone that grows with what overflows. */
 const pastEdge = (page: Page, width: number) =>
   page.getByRole("main").evaluate((main, width) => [...main.querySelectorAll("*:not(.visually-hidden, option)")].filter((e) => e.getBoundingClientRect().right > width + 0.5 || (e.matches(".btn") && e.scrollWidth > e.clientWidth + 1)).map((e) => `${e.tagName}.${e.className}: ${e.textContent}`), width);

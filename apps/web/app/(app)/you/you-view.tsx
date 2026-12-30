@@ -7,6 +7,7 @@ import { Icon } from "@/components/icon";
 import { Contributions } from "@/components/you/contributions";
 import { authClient } from "@/lib/auth-client";
 import { markSignedIn, nameAccount, sessionEpoch } from "@/lib/signed-in";
+import { useLazy } from "@/lib/use-lazy";
 
 const SignInSheet = dynamic(() => import("@/components/auth/sign-in-sheet"), { ssr: false });
 const EditProfileSheet = dynamic(() => import("@/components/you/edit-profile-sheet"), { ssr: false });
@@ -15,7 +16,9 @@ const DeleteAccountSheet = dynamic(() => import("@/components/you/delete-account
 // Its space is kept while it loads, so the sections below don't jump.
 const Logbook = dynamic(() => import("@/components/you/logbook").then((m) => m.Logbook), { ssr: false, loading: () => <div className="logbook-slot" /> });
 // Reads the phone's downloads, so it loads like the logbook. Its place is kept.
-const StorageRow = dynamic(() => import("@/components/downloads/storage-row"), { ssr: false, loading: () => <div className="row" /> });
+// If it can't load, only the row is missing, and it's tried again when signal comes back.
+const loadStorageRow = () => import("@/components/downloads/storage-row");
+const always = () => true;
 const WaitingWrites = dynamic(() => import("@/components/you/waiting-writes").then((m) => m.WaitingWrites), { ssr: false });
 
 type Me = { id: string; name: string; handle: string; image: string | null; trustLevel: number; role: "member" | "steward" | "staff" };
@@ -36,6 +39,8 @@ export function YouView() {
   const [sheet, setSheet] = useState<"sign-in" | "edit" | "delete">();
   const [exporting, setExporting] = useState(false);
   const [note, setNote] = useState<Note>();
+  const StorageRow = useLazy(loadStorageRow, always);
+  const storageRow = StorageRow && StorageRow !== "none" ? <StorageRow /> : <div className="row" />;
 
   const load = useCallback(async () => {
     try {
@@ -122,7 +127,7 @@ export function YouView() {
         <div className="section">
           <Logbook />
           <WaitingWrites />
-          <ul className="rows storage-alone"><li><StorageRow /></li></ul>
+          <ul className="rows storage-alone"><li>{storageRow}</li></ul>
         </div>
       )}
       {state.kind === "signed-in" && (
@@ -171,7 +176,7 @@ export function YouView() {
                     <span className="grow"><strong>{ct("you.signOut")}</strong></span>
                   </button>
                 </li>
-                <li><StorageRow /></li>
+                <li>{storageRow}</li>
               </ul>
             </section>
             <section aria-labelledby="data-h">
