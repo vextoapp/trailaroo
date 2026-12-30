@@ -192,7 +192,8 @@ const note = (page: Page) => page.getByRole("note").filter({ hasText: /Saved \d/
 const trailMap = (page: Page) => page.locator(".trail-map .map-canvas");
 const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Hermitage Foreshore Walk" });
 
-const violations = async (page: Page) => (await new AxeBuilder({ page }).include(".trail").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations;
+const violationsIn = async (page: Page, part: string) => (await new AxeBuilder({ page }).include(part).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations;
+const violations = (page: Page) => violationsIn(page, ".trail");
 
 /** Opens the trail page and downloads it with its own button. */
 async function downloadHere(page: Page, url = trailUrl): Promise<void> {
@@ -208,6 +209,13 @@ async function expectMapDrawn(page: Page): Promise<void> {
   await expect(page.locator(".trail-map .map-status")).toHaveCount(0);
 }
 
+/** Under load Chrome can tell a new page it has signal for some seconds yet, though nothing gets through: waits until it doesn't. */
+const knowsOffline = (page: Page, context: BrowserContext) =>
+  expect(async () => {
+    await context.setOffline(true);
+    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+  }).toPass({ timeout: 15_000 });
+
 /** Loads `url` with no signal. Right after going offline Chrome sometimes cancels the navigation itself, so until it lands. */
 async function openOffline(page: Page, context: BrowserContext, url: string): Promise<void> {
   await context.setOffline(true);
@@ -215,11 +223,7 @@ async function openOffline(page: Page, context: BrowserContext, url: string): Pr
     await page.evaluate((href) => location.assign(href), url).catch(() => {});
     await expect(page.locator("html[data-saved-at]")).toBeAttached({ timeout: 2000 });
   }).toPass({ timeout: 15_000 });
-  // Under load Chrome can tell the new page it has signal for some seconds yet, though nothing gets through.
-  await expect(async () => {
-    await context.setOffline(true);
-    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
-  }).toPass({ timeout: 15_000 });
+  await knowsOffline(page, context);
 }
 
 /** The app behind a server of our own: Playwright can't answer the request Chrome makes ahead of the service worker. */
@@ -256,8 +260,7 @@ async function appBehind(baseURL = ""): Promise<{ origin: string; trail: (now: "
 
 test("a downloaded trail opens, shows its map and can be recorded in flight mode", async ({ page, context }) => {
   const map = await serveMap(context);
-  const { start } = (await (await page.request.get(`/v1/trails/${FIXTURE_SLUG}`)).json()) as { start: [number, number] };
-  await startGps(context, page, start);
+  await atTheTrail(page, context);
   await downloadHere(page);
   const asked = map.requests.length;
 
@@ -775,7 +778,7 @@ const sheet = (page: Page) => page.getByRole("dialog", { name: /(Saved to|Remove
 const sheetBox = (page: Page) => sheet(page).locator(".dl");
 const sheetWords = (page: Page) => sheetBox(page).locator(".status-line");
 const favourites = (page: Page) => sheet(page).getByRole("checkbox", { name: /Favourites/ });
-const sheetViolations = async (page: Page) => (await new AxeBuilder({ page }).include("dialog[open]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations;
+const sheetViolations = (page: Page) => violationsIn(page, "dialog[open]");
 const savedOnServer = async (page: Page): Promise<string[]> => (await page.request.get("/v1/me/saved")).json();
 
 /** Signs in and opens the trail page, with the app settled and in charge of its own pages. */
@@ -1395,7 +1398,7 @@ test("a downloaded trail's card says Works offline", async ({ page, context }) =
   await expect(page.getByText("Works offline")).toHaveCount(1);
   await page.reload();
   await expect(mark).toBeVisible();
-  expect((await new AxeBuilder({ page }).include(".pcard").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations).toEqual([]);
+  expect(await violationsIn(page, ".pcard")).toEqual([]);
   // Only a whole copy: not one that lost a piece, nor one that's still coming.
   for (const [state, shown] of [["broken", 0], ["newer-map", 1], ["downloading", 0], ["updating", 1], ["paused", 0]] as const) {
     await setList(page, { state });
@@ -1524,7 +1527,7 @@ const recordWords = (page: Page) => recordBox(page).locator(".status-line");
 const needsSignal = (page: Page) => recordBox(page).getByText("Without it, the map needs signal.", { exact: true });
 const startRecording = (page: Page) => page.getByRole("button", { name: "Start recording" });
 const isRecording = (page: Page) => expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
-const recordViolations = async (page: Page) => (await new AxeBuilder({ page }).include(".ready").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations;
+const recordViolations = (page: Page) => violationsIn(page, ".ready");
 const autoOff = (page: Page) => page.addInitScript(() => localStorage.setItem("ta-downloads-auto", "off"));
 
 /** Allows location, at the fixture trail's start. */
@@ -1894,7 +1897,7 @@ const rowWords = (page: Page, name: string) => rowOf(page, name).locator(".statu
 const total = (page: Page) => downloadsHere(page).locator(".storage");
 const elsewhere = (page: Page) => page.getByRole("region", { name: "Saved, not on this phone" });
 const NONE_YET = "No downloads yet. Save a trail at home and it works with no signal.";
-const pageViolations = async (page: Page) => (await new AxeBuilder({ page }).include("main, dialog[open]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze()).violations;
+const pageViolations = (page: Page) => violationsIn(page, "main, dialog[open]");
 
 /** The browser says a dialog closed a moment after it has: a press before that, faster than a person's, does nothing. */
 const openAgain = (button: Locator, dialog: Locator) =>
@@ -1910,10 +1913,7 @@ async function openSavedOffline(page: Page, context: BrowserContext): Promise<vo
     await page.evaluate(() => location.assign("/saved")).catch(() => {});
     await expect(page.getByRole("heading", { level: 1, name: "Saved" })).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 15_000 });
-  await expect(async () => {
-    await context.setOffline(true);
-    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
-  }).toPass({ timeout: 15_000 });
+  await knowsOffline(page, context);
 }
 
 /** Saves trails to the signed-in person's Favourites from somewhere else: this phone's app doesn't see it. */
