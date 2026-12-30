@@ -4,7 +4,7 @@ import { ot } from "@trailaroo/core/offline-i18n";
 import { useEffect, useRef, useState } from "react";
 import { worksOffline } from "@/lib/downloads/index-store";
 import { onInstallable } from "@/lib/install";
-import { DeleteQuestion } from "./delete-question";
+import { asksFirst, DeleteQuestion } from "./delete-question";
 import DownloadStateBox, { linesFor, StatusLine, sayingFor, sizeOf, stopOf } from "./download-state";
 import { useHeld, useOnline, type useStart } from "./use-held";
 
@@ -73,7 +73,7 @@ function Unsaved({ slug, name }: { slug: string; name: string }) {
     <>
       <div className="dl" data-says>
         {lines?.map((line) => <StatusLine key={line.icon} {...line} said={!said && news === line.words} />)}
-        {entry && <button type="button" className="btn" onClick={() => (!online && worksOffline(entry) ? setAsking(true) : void remove(entry.osmId))}>{ot("dl.delete")}</button>}
+        {entry && <button type="button" className="btn" onClick={() => (asksFirst(entry) ? setAsking(true) : void remove(entry.osmId))}>{ot("dl.delete")}</button>}
         {said && <StatusLine icon={deleted ? "i-check" : "i-alert"} tone={deleted ? "plain" : undefined} words={said} said />}
         <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said ?? news}</p>
       </div>

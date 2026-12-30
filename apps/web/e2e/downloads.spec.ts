@@ -1170,6 +1170,8 @@ const loseSignal = (page: Page, context: BrowserContext) =>
     await context.setOffline(true);
     expect(await page.evaluate(() => navigator.onLine)).toBe(false);
   }).toPass({ timeout: 15_000 });
+/** The browser knows there's no signal, and hasn't told the page yet. */
+const signalJustLost = (page: Page) => page.evaluate(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
 /** Another tab with the app open. Returns what deletes the fixture trail's download there. */
 async function anotherTab(context: BrowserContext): Promise<() => Promise<void>> {
   const other = await context.newPage();
@@ -1266,6 +1268,14 @@ test("a double tap on the Save sheet's Delete download only asks, and one on the
   await expect(sheetWords(page)).toHaveText(["Download deleted"]);
   await expect(question(page, NAME)).toHaveCount(0);
   await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+});
+
+test("the Save sheet asks from the moment signal goes", async ({ page, context }) => {
+  const remove = await unsaveDownloaded(page, context, "ask-at-once");
+  await signalJustLost(page);
+  await remove.click();
+  await expect(question(page, NAME)).toBeVisible();
+  expect((await stored(page)).downloads).toBe(1);
 });
 
 test("in the Save sheet, a download that doesn't work offline is deleted in one tap with no signal", async ({ page, context }) => {
@@ -2511,6 +2521,17 @@ test("the question in Saved goes when the download is deleted in another tab", a
   await expect(question(page, NAME)).toHaveCount(0);
   await expect(downloadsHere(page).getByRole("heading", { name: "Downloads" })).toBeFocused();
   expect(await heard()).toEqual([]);
+});
+
+test("Saved asks from the moment signal goes", async ({ page, context }) => {
+  await serveMap(context);
+  await downloadHere(page);
+  await page.goto("/saved");
+  await expect(rowWords(page, NAME)).toHaveText([READY]);
+  await signalJustLost(page);
+  await page.getByRole("button", { name: `Delete ${NAME} download` }).click();
+  await expect(question(page, NAME)).toBeVisible();
+  expect((await stored(page)).downloads).toBe(1);
 });
 
 test("in Saved, a download that doesn't work offline is deleted in one tap with no signal", async ({ page, context }) => {

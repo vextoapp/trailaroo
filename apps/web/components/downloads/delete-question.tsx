@@ -1,10 +1,14 @@
 import { ot } from "@trailaroo/core/offline-i18n";
 import { Sheet } from "@/components/explore/sheet";
+import { type Entry, worksOffline } from "@/lib/downloads/index-store";
 
 /**
- * Asks before one download is deleted ("delete-one" in docs/mockups/saved.html). Only with no signal, and only for one
- * that works offline: out there it can't be fetched again. Rendered while it's asking, and taken away if the download goes.
+ * Whether deleting this download asks first: only with no signal, and only for one that works offline, because out there
+ * it can't be fetched again. For when it's tapped: the browser knows signal has gone a moment before the page is told.
  */
+export const asksFirst = (entry: Entry): boolean => !navigator.onLine && worksOffline(entry);
+
+/** Asks before one download is deleted ("delete-one" in docs/mockups/saved.html). Rendered while it's asking, and taken away if the download goes. */
 export function DeleteQuestion({ name, onDelete, onClose }: { name: string; onDelete: () => void; onClose: () => void }) {
   return (
     <Sheet open onClose={onClose} title={ot("dl.deleteTitle", { name })}>
