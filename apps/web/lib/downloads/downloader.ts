@@ -32,6 +32,8 @@ const MAX_FAILURES = 3;
 const RETRY_MS = 2000;
 /** A map file that keeps changing during one run isn't going to settle. */
 const MAX_MAP_CHANGES = 3;
+/** Waits between tries when the phone can't be read just as a run ends. */
+const REREAD_MS = [1000, 2000, 3000];
 /** How long a first visit's install is waited for. */
 const INSTALL_MS = 30_000;
 
@@ -143,7 +145,12 @@ export function createDownloads(deps: Partial<Deps> = {}) {
    * Downloads whose first row didn't fit, so nothing of them is on the phone: "no room" is only said, in the list, and
    * never written down. `said`: it has been in the list, so once it's gone from there it was deleted, in any tab.
    */
-  const unbegun = new Map<number, { slug: string; said: boolean }>();
+  const unbegun = new Map<number, { slug: string; addedAt: number; said: boolean }>();
+  /**
+   * Whether it was asked for before the account was deleted at `at`. A time still to come is from when the phone's clock
+   * was ahead, unless it's the one `add` gives.
+   */
+  const isBefore = (addedAt: number, at: number) => !(addedAt > at) || addedAt > Math.max(now(), at + 1);
   async function readOne(osmId: number): Promise<Download | undefined> {
     const row = await readDownload(db, osmId);
     return row && asIs(row);
@@ -157,9 +164,9 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   let unsure = false;
   const inDoubt = (all: Entry[]): Entry[] => all.map((e) => (e.state === "ready" || e.state === "newer-map" || e.state === "updating" ? { ...e, state: "broken" } : e));
 
-  let told = Promise.resolve();
-  /** Rewrites the quick index from the database. In order, so an older reading can't replace a newer one. */
-  function tell(): Promise<void> {
+  let told = Promise.resolve(true);
+  /** Rewrites the quick index from the database. In order, so an older reading can't replace a newer one. False if it can't be read. */
+  function tell(): Promise<boolean> {
     told = told
       .then(async () => {
         const { rows } = await readAll();
@@ -176,11 +183,13 @@ export function createDownloads(deps: Partial<Deps> = {}) {
           note.said = true;
         }
         publish(unsure ? inDoubt(all) : all, loud && { osmId: loud.osmId, percent: loud.percent });
+        return true;
       })
       .catch((error) => {
         console.error("downloads", error);
         // The map can't be read either. The entries stay, so the app looks again and puts this right.
         publish(inDoubt(entries()));
+        return false;
       });
     return told;
   }
@@ -193,7 +202,14 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       } catch (error) {
         console.error("downloads", error); // the phone's storage failed: the next run starts from what's there
       } finally {
-        await tell();
+        // Only the holder knows that nothing is running any more, so if the list still says so, it keeps trying to read.
+        const over = entries().some(isRunning);
+        let known = await tell();
+        for (const ms of REREAD_MS) {
+          if (known || !over) break;
+          await new Promise((done) => setTimeout(done, ms));
+          known = await tell();
+        }
         holding = false;
       }
     });
@@ -504,14 +520,14 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       const osmId = osmIdOf(slug);
       if (Number.isNaN(osmId)) return;
       // Asked for after the account was deleted: later than that mark, whatever the clock says, so it isn't cleared.
-      const cleared = clearMark() ?? 0;
-      const fresh: Download = { osmId, slug, name: slug, addedAt: Math.max(now(), cleared + 1) };
+      const cleared = clearMark();
+      const fresh: Download = { osmId, slug, name: slug, addedAt: Math.max(now(), (cleared ?? 0) + 1) };
       let had = false;
       let wrote = false;
       try {
         await db.transaction("rw", db.downloads, async () => {
           const old = await readOne(osmId);
-          const row = old && old.addedAt > cleared ? old : undefined;
+          const row = old && (cleared === undefined || !isBefore(old.addedAt, cleared)) ? old : undefined;
           had = row !== undefined;
           if (row && !unfinished(row)) return;
           await db.downloads.put(row ? { ...row, stop: undefined } : fresh);
@@ -521,7 +537,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       } catch (error) {
         if (!isQuota(error)) throw error;
         // A download that has a row can still go on: only clearing its last stop didn't fit.
-        if (!had) unbegun.set(osmId, { slug, said: false });
+        if (!had) unbegun.set(osmId, { slug, addedAt: fresh.addedAt, said: false });
       }
       await tell();
       if (had || wrote) await take(osmId, unfinished, slug);
@@ -552,11 +568,14 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       let gone: number[] = [];
       const clear = () =>
         db.transaction("rw", db.downloads, async () => {
-          const old = db.downloads.filter((d) => !(d.addedAt > at)); // a damaged row too
+          const old = db.downloads.filter((d) => isBefore(d.addedAt, at)); // a damaged row too
           gone = await old.primaryKeys();
           await db.downloads.bulkDelete(gone);
         });
-      await remove(clear, (osmId) => gone.includes(osmId) || unbegun.has(osmId));
+      await remove(clear, (osmId) => {
+        const note = unbegun.get(osmId);
+        return gone.includes(osmId) || (note !== undefined && isBefore(note.addedAt, at));
+      });
       dropClearMark(at);
     },
     /**

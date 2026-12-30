@@ -820,6 +820,38 @@ describe("clearing everything once the account is deleted", () => {
     await expectWhole("near-1");
   });
 
+  it("clears a trail downloaded while the phone's clock was ahead, and keeps one downloaded since", async () => {
+    await tabAt(9000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("far-3");
+    await tabAt(4000).clearMarked();
+    expect(entries().map((e) => e.slug)).toEqual(["far-3"]);
+    await expectWhole("far-3");
+    expect(await storedTiles()).toEqual(keysOf("far-3", "v1"));
+  });
+
+  it("nor one from a clock that was ahead, asked for again before it was cleared", async () => {
+    await tabAt(9000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("near-1");
+    await tabAt(4000).clearMarked();
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1");
+  });
+
+  it("clears what had no room to begin before the account was deleted, and keeps what's been asked for since", async () => {
+    let at = 1000;
+    const downloads = createDownloads({ db, map, locks, now: () => at, storage: { estimate: async () => ({ quota: 1000 * MB, usage: 0 }), persist: async () => true } });
+    vi.spyOn(db.downloads, "put").mockImplementation((() => { throw new DOMException("full", "QuotaExceededError"); }) as never);
+    await downloads.add("near-1");
+    localStorage.setItem(MARK, "2000");
+    at = 3000;
+    await downloads.add("far-3");
+    expect(entries().map((e) => e.state)).toEqual(["no-room", "no-room"]);
+    await downloads.clearMarked();
+    expect(entries()).toEqual([{ osmId: 3, slug: "far-3", state: "no-room" }]);
+  });
+
   it("stops one that's downloading", async () => {
     const downloads = tabAt(1000);
     let cleared: Promise<void> | undefined;
@@ -1263,6 +1295,35 @@ describe("cut off by the phone closing the app", () => {
     expect((await storedTiles()).length).toBeGreaterThan(0);
     await tab().resume();
     await expectNothingKept();
+  });
+
+  it.each([["finished", "ready"], ["lost signal", "paused"], ["was updated", "ready"]])("one that %s while the phone's database couldn't be read for a moment says how it ended", async (how, state) => {
+    const downloads = tab();
+    if (how === "was updated") {
+      await downloads.add("near-1");
+      version = "v2";
+    }
+    if (how === "lost signal") before = afterTiles(20, noSignal);
+    const read = db.downloads.toCollection.bind(db.downloads);
+    let failing = false;
+    vi.spyOn(db.downloads, "toCollection").mockImplementation((() => {
+      if (failing) throw new Error("storage failed");
+      return read();
+    }) as never);
+    // The last read of a run is the one just before the lock is given up.
+    const real = locks.request;
+    locks.request = (name, fn) => real(name, () => {
+      const drop = db.tiles.bulkDelete.bind(db.tiles);
+      vi.spyOn(db.tiles, "bulkDelete").mockImplementationOnce(((keys: string[]) => {
+        failing = true;
+        setTimeout(() => { failing = false; }, 1500);
+        return drop(keys);
+      }) as never);
+      return fn();
+    });
+    const d = await row(1);
+    await through<unknown>(d ? downloads.run(d, { map: true }) : downloads.add("near-1"));
+    expect(entry(1)?.state).toBe(state);
   });
 
   it("the list no longer says downloading once the app has looked", async () => {
