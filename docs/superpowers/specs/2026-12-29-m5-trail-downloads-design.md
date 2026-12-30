@@ -157,6 +157,7 @@ The record screen says before the hike starts whether the map works offline. It 
 
 - Downloads has a Delete button per trail and Delete all, which asks first. Pieces shared with another download stay.
 - With no signal, deleting one download that works offline asks first too, there and in the Save sheet, because it can't be downloaded again until there's signal. With signal, or for a download that doesn't work offline, one tap deletes it.
+- A downloaded trail that's no longer listed can never be downloaded again, so deleting it always asks first in both places, with or without signal, as long as it works offline: "This trail is no longer listed, so you can't download it again."
 - **Unsaving a trail keeps its download.** Losing a map by tapping a heart is worse than a few MB. The Save sheet says "Still on this phone" with a Delete download button.
 - **Signing out keeps downloads.** They hold only public trail data, and someone may sign out on the trail. Deleting the account from this phone removes them.
 

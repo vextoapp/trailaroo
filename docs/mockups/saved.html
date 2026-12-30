@@ -92,7 +92,7 @@
     <a class="who-in" href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-saved-fill"/></svg><strong>Favourites</strong><span class="meta">12 trails</span></a>
     <a href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-clock"/></svg><strong>Last viewed</strong><span class="meta">8 trails</span></a>
     <a href="#"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><strong>Your routes</strong><span class="meta">3 routes</span></a>
-    <a href="#downloads"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-download"/></svg><strong>Downloads</strong><span class="meta"><span data-dls-in="ready updating">3 trails, 24 MB</span><span data-dls-in="busy">3 trails, 8.8 MB</span><span data-dls-in="stopped">6 trails, 21.2 MB</span><span data-dls-in="empty">None yet</span></span></a>
+    <a href="#downloads"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-download"/></svg><strong>Downloads</strong><span class="meta"><span data-dls-in="ready">4 trails, 27.1 MB</span><span data-dls-in="updating">3 trails, 24 MB</span><span data-dls-in="busy">3 trails, 8.8 MB</span><span data-dls-in="stopped">6 trails, 21.2 MB</span><span data-dls-in="empty">None yet</span></span></a>
   </nav>
 
   <div class="two-col">
@@ -139,7 +139,7 @@
         <p class="notice">2 downloads are damaged and can't be shown. Delete all clears them.</p>
       </div>
       <div class="card card-pad storage" data-dls-in="ready updating busy stopped">
-        <p><strong><span data-dls-in="ready updating">24 MB</span><span data-dls-in="busy">8.8 MB</span><span data-dls-in="stopped">21.2 MB</span></strong> of 2 GB this browser lets us use</p>
+        <p><strong><span data-dls-in="ready">27.1 MB</span><span data-dls-in="updating">24 MB</span><span data-dls-in="busy">8.8 MB</span><span data-dls-in="stopped">21.2 MB</span></strong> of 2 GB this browser lets us use</p>
         <div class="bar" aria-hidden="true"><span style="width: 1.2%; background: var(--accent)"></span></div>
         <p class="meta">Trails share some map files. The total counts shared files once, so it can be less than the sizes added up.</p>
         <p class="meta is-protected">Storage is protected, so your phone won't clear it to free space.</p>
@@ -156,6 +156,10 @@
           <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg><span>Works offline<span class="needs-signal">. Newer map available:</span></span></p>
           <button type="button" class="btn needs-signal" aria-label="Update Booroomba Rocks">Update</button>
         </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Booroomba Rocks download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
+        <!-- No longer listed. It still works, and nothing here says so until it's deleted. -->
+        <li class="row" data-unlisted><div class="grow dl"><strong><a href="trail.html">Smokers Trail</a></strong>
+          <p class="status-line" data-state="live"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-check"/></svg>Works offline, 3.1 MB</p>
+        </div><button type="button" class="btn btn-icon btn-quiet" aria-label="Delete Smokers Trail download"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-close"/></svg></button></li>
       </ul>
       <!-- An update keeps the old map until the new one is complete. -->
       <ul class="rows" data-dls-in="updating">
@@ -258,18 +262,24 @@
     <div class="actions"><button type="button" class="btn" data-close>Keep them</button><button type="button" class="btn btn-danger" data-close>Delete all</button></div>
   </div>
 </dialog>
-<!-- Only with no signal, and only for a download that works offline: it can't be fetched again out there. With signal,
-     or for one that never finished, the X deletes at once. "Delete download" in the Save sheet asks the same way. -->
+<!-- Only for a download that works offline. With no signal, because it can't be fetched again out there. For a trail
+     that's no longer listed (Smokers Trail), always, with or without signal, in its own words: it can never be fetched
+     again. Otherwise the X deletes at once. "Delete download" in the Save sheet asks the same way. -->
 <dialog class="sheet" id="delete-one" aria-labelledby="do-title">
   <div class="sheet-head"><h2 id="do-title">Delete <span id="do-name">Gibraltar Peak</span> download?</h2></div>
   <div class="sheet-body">
-    <p>This trail won't work offline any more, and you can't download it again until you have signal.</p>
+    <p id="do-listed">This trail won't work offline any more, and you can't download it again until you have signal.</p>
+    <p id="do-unlisted" hidden>This trail is no longer listed, so you can't download it again.</p>
     <div class="actions"><button type="button" class="btn" data-close>Keep it</button><button type="button" class="btn btn-danger" data-close>Delete download</button></div>
   </div>
 </dialog>
 <script>
   document.querySelectorAll('.downloads [aria-label^="Delete "]').forEach((b) => b.addEventListener("click", () => {
-    if (document.body.dataset.who !== "offline" || !b.closest("li").querySelector('[data-state="live"]')) return;
+    const row = b.closest("li");
+    const unlisted = "unlisted" in row.dataset;
+    if (!row.querySelector('[data-state="live"]') || (!unlisted && document.body.dataset.who !== "offline")) return;
+    document.getElementById("do-listed").hidden = unlisted;
+    document.getElementById("do-unlisted").hidden = !unlisted;
     document.getElementById("do-name").textContent = b.getAttribute("aria-label").replace(/^Delete | download$/g, "");
     document.getElementById("delete-one").showModal();
   }));

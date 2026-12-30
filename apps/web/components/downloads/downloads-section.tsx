@@ -41,7 +41,7 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
   const [news, setNews] = useState({ words: "", again: false });
   const say = useCallback((words: string) => setNews((last) => ({ words, again: last.words === words && !last.again })), []);
   const [asking, setAsking] = useState(false);
-  const [askingFor, setAskingFor] = useState<{ osmId: number; name: string }>();
+  const [askingFor, setAskingFor] = useState<{ osmId: number; name: string; unlisted?: boolean }>();
   if (askingFor && items && !items.some((item) => item.osmId === askingFor.osmId)) setAskingFor(undefined); // deleted in another tab
   const [updating, setUpdating] = useState(false);
   const [guideFor, setGuideFor] = useState<string[]>();
@@ -155,7 +155,7 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
                   onKeyDown={(e) => { if (e.repeat && e.key === "Enter") e.preventDefault(); }}
                   onClick={(e) => {
                     if (e.detail > 1) return;
-                    if (asksFirst(entry)) setAskingFor({ osmId, name });
+                    if (asksFirst(entry)) setAskingFor({ osmId, name, unlisted: entry.unlisted });
                     else remove(osmId, name);
                   }}
                 >
@@ -183,7 +183,7 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
       )}
 
       <p className="visually-hidden" role="status">{news.words}{news.again && "\u00a0" /* or the same words twice aren't read out twice */}</p>
-      {askingFor && <div ref={keepFocus()}><DeleteQuestion name={askingFor.name} onDelete={() => remove(askingFor.osmId, askingFor.name)} onClose={() => setAskingFor(undefined)} /></div>}
+      {askingFor && <div ref={keepFocus()}><DeleteQuestion name={askingFor.name} unlisted={askingFor.unlisted} onDelete={() => remove(askingFor.osmId, askingFor.name)} onClose={() => setAskingFor(undefined)} /></div>}
       <Sheet open={asking} onClose={() => setAsking(false)} title={ot("dl.deleteAllTitle")}>
         <p>{ot("dl.deleteAllBody")}</p>
         <div className="actions">

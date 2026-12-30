@@ -1240,6 +1240,7 @@ test("a download that can't be deleted stays, and says so", async ({ page, conte
 
 // Deleting with no signal, in the Save sheet and in Saved: the map can't be fetched again out there, so it asks first.
 const question = (page: Page, name: string) => page.getByRole("dialog", { name: `Delete ${name} download?` });
+const NEVER_AGAIN = "This trail is no longer listed, so you can't download it again.";
 const CANT_UNDO = "This trail won't work offline any more, and you can't download it again until you have signal.";
 const NO_DELETE = {
   "Keep it": (dialog: Locator) => dialog.getByRole("button", { name: "Keep it" }).press("Enter"),
@@ -2857,6 +2858,55 @@ for (const [landed, selector] of [["Download all", ".downloads .group .section-h
     await expect(elsewhere(page).getByRole("listitem")).toHaveCount(landed === "Download all" ? 0 : 1);
   });
 }
+
+for (const signal of ["with", "with no"]) {
+  test(`${signal} signal, deleting a trail that's no longer listed asks first in Saved, in its own words`, async ({ page, context }) => {
+    await openSavedSettled(page);
+    await putRows(page, [
+      { osmId: 1, slug: "gone-walk-1", name: "Gone Walk", state: "ready", bytes: 6_400_000, row: { unlisted: true }, entry: { unlisted: true } },
+      { osmId: 2, slug: "gone-broken-walk-2", name: "Gone Broken Walk", state: "broken", bytes: 6_400_000, row: { unlisted: true, broken: true }, entry: { unlisted: true } },
+      ...OFFLINE_ROWS.slice(0, 1).map((row) => ({ ...row, osmId: 3 })),
+    ]);
+    if (signal !== "with") await loseSignal(page, context);
+    const remove = (name: string) => page.getByRole("button", { name: `Delete ${name} download`, exact: true });
+    await remove("Gone Walk").click();
+    await expect(question(page, "Gone Walk")).toContainText(NEVER_AGAIN);
+    await expect(question(page, "Gone Walk")).not.toContainText(CANT_UNDO);
+    expect(await pageViolations(page)).toEqual([]);
+    await NO_DELETE["Keep it"](question(page, "Gone Walk"));
+    await expect(question(page, "Gone Walk")).toHaveCount(0);
+    await expect(rowOf(page, "Gone Walk")).toHaveCount(1);
+    await openAgain(remove("Gone Walk"), question(page, "Gone Walk"));
+    await question(page, "Gone Walk").getByRole("button", { name: "Delete download" }).click();
+    await expect(rowOf(page, "Gone Walk")).toHaveCount(0);
+    // One that doesn't work offline is no loss, and a listed one can be fetched again with signal.
+    await remove("Gone Broken Walk").click();
+    await expect(rowOf(page, "Gone Broken Walk")).toHaveCount(0);
+    await remove("Ready Walk").click();
+    if (signal === "with") return expect(downloadsHere(page)).toContainText(NONE_YET);
+    await expect(question(page, "Ready Walk")).toContainText(CANT_UNDO);
+    await expect(question(page, "Ready Walk")).not.toContainText(NEVER_AGAIN);
+  });
+
+  test(`${signal} signal, Delete download in the Save sheet asks first for a trail that's no longer listed`, async ({ page, context }) => {
+    const remove = await unsaveDownloaded(page, context, "ask-gone");
+    await setList(page, { state: "ready", bytes: 6_400_000, unlisted: true });
+    if (signal !== "with") await loseSignal(page, context);
+    await remove.click();
+    await expect(question(page, NAME)).toContainText(NEVER_AGAIN);
+    await expect(question(page, NAME)).not.toContainText(CANT_UNDO);
+    expect((await stored(page)).downloads).toBe(1);
+    await question(page, NAME).getByRole("button", { name: "Delete download" }).click();
+    await expect(sheetWords(page)).toHaveText(["Download deleted"]);
+    expect((await stored(page)).downloads).toBe(0);
+  });
+}
+
+test("with signal, Delete download in the Save sheet deletes a listed trail in one tap", async ({ page, context }) => {
+  await (await unsaveDownloaded(page, context, "one-tap")).click();
+  await expect(sheetWords(page)).toHaveText(["Download deleted"]);
+  await expect(question(page, NAME)).toHaveCount(0);
+});
 
 test("Saved asks for every download that works offline, also one with a newer map", async ({ page, context }) => {
   await openSavedSettled(page);

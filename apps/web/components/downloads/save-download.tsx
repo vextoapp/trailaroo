@@ -82,7 +82,7 @@ function Unsaved({ slug, name }: { slug: string; name: string }) {
         {said && <StatusLine icon={deleted ? "i-check" : "i-alert"} tone={deleted ? "plain" : undefined} words={said} said />}
         <p ref={status} className="visually-hidden" role="status" tabIndex={-1}>{said ?? news}</p>
       </div>
-      {asking && entry && <DeleteQuestion name={name} onDelete={() => void remove(entry.osmId)} onClose={() => setAsking(false)} />}
+      {asking && entry && <DeleteQuestion name={name} unlisted={entry.unlisted} onDelete={() => void remove(entry.osmId)} onClose={() => setAsking(false)} />}
     </>
   );
 }

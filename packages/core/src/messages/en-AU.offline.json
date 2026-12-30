@@ -21,6 +21,7 @@
   "dl.delete": "Delete download",
   "dl.deleteTitle": "Delete {name} download?",
   "dl.deleteBody": "This trail won't work offline any more, and you can't download it again until you have signal.",
+  "dl.deleteBodyUnlisted": "This trail is no longer listed, so you can't download it again.",
   "dl.deleteKeep": "Keep it",
   "dl.deleted": "Download deleted",
   "dl.deleteFailed": "Couldn't delete the download. Try again.",
