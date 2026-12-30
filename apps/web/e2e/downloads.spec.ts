@@ -660,7 +660,7 @@ test("when signal takes the focused Update button away, focus goes to the words"
   await expect(status(page)).toHaveText("Works offline");
 });
 
-test("the status line stops saying it works offline once the copy is found broken, and keeps focus", async ({ page, context }) => {
+test("a copy found broken is read out, and focus stays", async ({ page, context }) => {
   await serveMap(context);
   await openSettled(page);
   await setList(page, { state: "newer-map", bytes: 6_400_000 });
@@ -669,8 +669,12 @@ test("the status line stops saying it works offline once the copy is found broke
   await expect(status(page)).toHaveText("Works offline");
   await setList(page, { state: "broken", bytes: 6_400_000 });
   await expect(words(page)).toHaveText(["Needs downloading again"]);
-  await expect(status(page)).toHaveText("");
+  await expect(status(page)).toHaveText("Needs downloading again");
   await expect(status(page)).toBeFocused();
+  await setList(page, { state: "ready", bytes: 6_400_000 });
+  await expect(status(page)).toHaveText("Works offline");
+  await setList(page, { state: "broken", bytes: 6_400_000, unlisted: true });
+  await expect(status(page)).toHaveText("Parts of this download are missing, and the trail is no longer listed, so it can't be downloaded again.");
 });
 
 test("when a repair starts by itself under the focused Download button, focus goes to the words", async ({ page, context }) => {

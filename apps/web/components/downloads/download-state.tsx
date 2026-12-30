@@ -15,7 +15,7 @@ export const sizeOf = (bytes: number) => megabytes.format(Math.max(bytes / 1_000
 
 /** What's read out when a download starts and when it ends. The other states are only shown. */
 const SAID: Partial<Record<DownloadState, OfflineMessageKey>> = {
-  waiting: "dl.waiting", downloading: "dl.downloading", updating: "dl.updating", paused: "dl.paused", failed: "dl.failed", "no-room": "dl.noRoom", ready: "dl.ready",
+  broken: "dl.broken", waiting: "dl.waiting", downloading: "dl.downloading", updating: "dl.updating", paused: "dl.paused", failed: "dl.failed", "no-room": "dl.noRoom", ready: "dl.ready",
 };
 const TONE = { "i-check": "live", "i-pause": "pending", "i-alert": "removed", "i-clock": undefined, "i-download": undefined } as const;
 type Line = { icon: keyof typeof TONE; words: string; size?: string; tone?: "pending" | "plain"; said?: boolean };
@@ -43,7 +43,7 @@ export function linesFor(state: DownloadState, { percent = 0, bytes, unlisted }:
 export const stopOf = (entry: Entry | undefined) => ((entry?.state === "newer-map" || entry?.state === "broken") && !entry.unlisted ? entry.stopped : undefined);
 /** What's read out for a state, or for why it stopped. */
 export const sayingFor = (word: DownloadState | undefined, unlisted: boolean | undefined): string =>
-  word === "failed" && unlisted ? ot("dl.failedUnlisted") : word && SAID[word] ? ot(SAID[word]) : "";
+  unlisted && word === "failed" ? ot("dl.failedUnlisted") : unlisted && word === "broken" ? ot("dl.brokenUnlisted") : word && SAID[word] ? ot(SAID[word]) : "";
 
 /** The button for a state. An unlisted trail has nothing to fetch, and without signal there's no newer map to get. */
 function offerFor(state: DownloadState | undefined, unlisted: boolean | undefined, online: boolean): "download" | "tryAgain" | "update" | undefined {
