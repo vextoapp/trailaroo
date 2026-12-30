@@ -74,10 +74,17 @@
     <div>You're offline. Favourites and your lists show when you have signal.</div>
   </div>
 
-  <!-- With signal, when the lists don't load. The group further down says "Couldn't load your saved trails." the same way. -->
+  <!-- With signal, when the lists don't load. "Try again" keeps the button and says "Loading your lists…". The group
+       further down says "Couldn't load your saved trails." and "Loading your saved trails…" the same way. -->
   <div class="notice who-failed" role="note" style="margin-bottom: var(--space-5)">
     <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
     <div>Couldn't load your lists.</div>
+    <div class="actions"><button type="button" class="btn">Try again</button></div>
+  </div>
+  <!-- The same, when the request couldn't get out although the browser says there's signal. -->
+  <div class="notice who-failed" role="note" style="margin-bottom: var(--space-5)">
+    <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+    <div>Couldn't connect. Your lists show when you have signal.</div>
     <div class="actions"><button type="button" class="btn">Try again</button></div>
   </div>
 
@@ -124,14 +131,17 @@
       <!-- What it says instead of the list, one at a time: while it loads, a slow phone database, a broken one, a private window. Never "No downloads yet". -->
       <div data-dls-in="no-answer" style="display: grid; gap: var(--space-3)">
         <p class="meta">Loading your downloads…</p>
-        <p class="notice">This phone's storage is slow to answer. Your downloads show here once it does.</p>
+        <p class="notice">Your downloads are taking a while to load. They'll show here.</p>
         <p class="notice" data-severity="danger">Couldn't read the downloads on this phone. Close the app and open it again.</p>
-        <p class="card card-pad">This browser can't keep downloads here. A private window or blocked storage can be why.</p>
+        <p class="card card-pad">This browser can't keep downloads. It may be a private window, or storage may be blocked.</p>
+        <!-- Under the total, with or without rows. Its files can't be told from the others', so only Delete all clears them. -->
+        <p class="notice">One download is damaged and can't be shown. Delete all clears it.</p>
+        <p class="notice">2 downloads are damaged and can't be shown. Delete all clears them.</p>
       </div>
       <div class="card card-pad storage" data-dls-in="ready updating busy stopped">
         <p><strong><span data-dls-in="ready updating">24 MB</span><span data-dls-in="busy">8.8 MB</span><span data-dls-in="stopped">21.2 MB</span></strong> of 2 GB this browser lets us use</p>
         <div class="bar" aria-hidden="true"><span style="width: 1.2%; background: var(--accent)"></span></div>
-        <p class="meta">Trails share some files. Each trail's size includes them, and this total counts them once.</p>
+        <p class="meta">Trails share some map files. The total counts shared files once, so it can be less than the sizes added up.</p>
         <p class="meta is-protected">Storage is protected, so your phone won't clear it to free space.</p>
       </div>
       <ul class="rows" data-dls-in="ready">
@@ -207,7 +217,7 @@
 
       <!-- Needs signal and an account, so it isn't there without either. -->
       <section class="group who-in" aria-labelledby="nh-h">
-        <div class="section-head"><h3 id="nh-h">Saved, not on this phone</h3><button type="button" class="btn">Download all</button></div>
+        <div class="section-head"><h3 id="nh-h">Saved, not on this phone</h3><!-- Only a browser on an iPhone asks first --><button type="button" class="btn" data-open-sheet="guide-all">Download all</button></div>
         <ul class="rows">
           <li class="row"><strong class="grow">Billabong Walk</strong><button type="button" class="btn" aria-label="Download Billabong Walk"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button></li>
           <li class="row"><strong class="grow">Murrumbidgee Discovery Track</strong><button type="button" class="btn" aria-label="Download Murrumbidgee Discovery Track"><svg class="icon-s" aria-hidden="true"><use href="icons.svg#i-download"/></svg>Download</button></li>
@@ -234,6 +244,13 @@
   <p class="sample-note">Sample data.</p>
 </main>
 
+<dialog class="sheet" id="guide-all" aria-labelledby="ga-title">
+  <div class="sheet-head"><h2 id="ga-title">Add to Home Screen first</h2></div>
+  <div class="sheet-body">
+    <p>To use these offline, add <span data-app-name></span> to your Home Screen, open it there and download your trails.</p>
+    <div class="actions"><button type="button" class="btn" data-close>Download here anyway</button></div>
+  </div>
+</dialog>
 <dialog class="sheet" id="delete-all" aria-labelledby="da-title">
   <div class="sheet-head"><h2 id="da-title">Delete all downloads?</h2></div>
   <div class="sheet-body">
