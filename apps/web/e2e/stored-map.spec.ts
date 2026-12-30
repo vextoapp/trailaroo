@@ -1,6 +1,6 @@
 // Maps with tiles on the phone, on weak signal and with none. Tile requests are routed here and the phone's database
 // is written from the page, so nothing depends on the real tile server. "No signal" is navigator.onLine stubbed false.
-import { type BrowserContext, expect, type Locator, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, type Request, test } from "@playwright/test";
 import { z } from "zod";
 import { tilesAround } from "../../../packages/core/src/tile-cover";
 import { FIXTURE_SLUG } from "./fixtures";
@@ -25,24 +25,29 @@ const STORED_TILE = squareTile("water");
 
 /**
  * A tile server that fails every request until `up` is called, then serves the basemap until `down`. `weak`: the map file's
- * header still answers, and no tile does. `refused`: how many tiles were asked for and not given while weak.
+ * header still answers, and no tile does. `refused`: the byte range of each tile
+ * asked for and not given while weak. `asked`: every request so far; `open`: those the page has no answer to yet.
  */
-async function tileServer(page: Page): Promise<{ up: () => void; down: () => void; weak: () => void; refused: () => number }> {
+async function tileServer(page: Page): Promise<{ up: () => void; down: () => void; weak: () => void; refused: string[]; asked: () => number; open: () => number }> {
   const archive = landArchive();
   let working = false;
   let tiles = true;
-  let refused = 0;
-  await page.route(TILES, async (route) => {
-    const [, from, to] = /bytes=(\d+)-(\d+)/.exec(route.request().headers().range ?? "") ?? [];
+  const refused: string[] = [];
+  let asked = 0;
+  const open = new Set<Request>();
+  page.on("request", (r) => { if (r.url().startsWith(TILES.replace("**", ""))) { asked++; open.add(r); } });
+  page.on("requestfinished", (r) => open.delete(r));
+  page.on("requestfailed", (r) => open.delete(r));
+  await page.route(TILES, (route) => {
+    const [range, from, to] = /bytes=(\d+)-(\d+)/.exec(route.request().headers().range ?? "") ?? [];
     if (!working || !route.request().url().endsWith("basemap.pmtiles")) return route.abort();
     if (!tiles && from !== "0") {
-      await route.abort();
-      refused++;
-      return;
+      refused.push(range ?? "");
+      return route.abort();
     }
     return route.fulfill({ status: 206, body: archive.subarray(Number(from), Number(to) + 1), headers: { "access-control-allow-origin": "*" } });
   });
-  return { up: () => { working = tiles = true; }, down: () => { working = false; }, weak: () => { working = true; tiles = false; }, refused: () => refused };
+  return { up: () => { working = tiles = true; }, down: () => { working = false; }, weak: () => { working = true; tiles = false; }, refused, asked: () => asked, open: () => open.size };
 }
 
 /** A tile server that never answers: weak signal. */
@@ -535,13 +540,19 @@ test("a trail map far from the only stored map draws its widest tiles", async ({
   await expect.poll(() => pixelIs(page, trailMap(page), 0.1, 0.5, "--map-water")).toBe(true);
 });
 
-/** Waits until the map has stopped changing: moves, tiles that arrive and tiles that are taken off are all over. */
-async function still(canvas: Locator): Promise<void> {
-  let before: Buffer | undefined;
+/**
+ * Waits until the map is done: the page has every answer, failures included, and has drawn two frames since; then it
+ * looks the same twice, with nothing asked for in between.
+ */
+async function still(page: Page, canvas: Locator, server: Awaited<ReturnType<typeof tileServer>>): Promise<void> {
+  let before: { asked: number; picture: Buffer } | undefined;
   await expect.poll(async () => {
-    const now = await canvas.screenshot();
-    const same = before?.equals(now);
-    before = now;
+    const asked = server.asked();
+    if (server.open() > 0) return false;
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const picture = await canvas.screenshot();
+    const same = server.open() === 0 && server.asked() === asked && before?.asked === asked && before.picture.equals(picture);
+    before = { asked, picture };
     return same;
   }).toBe(true);
 }
@@ -567,32 +578,35 @@ for (const [what, map] of [["record", ".live-map"], ["trail", ".trail-map"]] as 
       await page.goto(trailUrl);
       await canvas.scrollIntoViewIfNeeded();
     }
-    /** Does something that has the map ask for tiles it won't get, and waits until it has been refused and has settled. */
+    /** Does something that has the map ask for tiles it won't get, and waits until it's done with them. Returns which were refused. */
     const refusedAfter = async (act: () => Promise<void>) => {
-      const before = server.refused();
+      await still(page, canvas, server); // so what's refused from here on is because of `act`
+      const before = server.refused.length;
       await act();
-      await expect.poll(server.refused).toBeGreaterThan(before);
-      await still(canvas);
+      await expect.poll(() => server.refused.length).toBeGreaterThan(before);
+      await still(page, canvas, server);
+      return server.refused.slice(before);
     };
     const zoom = (way: "in" | "out") => page.locator(map).getByRole("button", { name: `Zoom ${way}` }).click();
     await expect.poll(land).toBe(true);
-    await still(canvas);
+    await still(page, canvas, server);
     server.weak();
-    await refusedAfter(() => zoom("out")); // what was there still covers the middle
+    const missed = await refusedAfter(() => zoom("out")); // what was there still covers the middle
     expect(await land()).toBe(true);
-    await refusedAfter(async () => { await signalLost(page); await signalBack(page); }); // the same tiles, asked for again
+    const again = await refusedAfter(async () => { await signalLost(page); await signalBack(page); });
+    expect(missed).toEqual(expect.arrayContaining(again)); // the retry: only what was refused before
     expect(await land()).toBe(true);
     await refusedAfter(() => zoom("out"));
     expect(await land()).toBe(true);
     for (let i = 0; i < 2; i++) {
       await zoom("in"); // back to tiles it may still have, so nothing need be asked for
-      await still(canvas);
+      await still(page, canvas, server);
     }
     expect(await land()).toBe(true);
     // Good signal brings the rest.
     for (let i = 0; i < 2; i++) {
       await zoom("out");
-      await still(canvas);
+      await still(page, canvas, server);
     }
     await refusedAfter(() => zoom("out"));
     expect(await pixelIs(page, canvas, 0.02, 0.6, "--map-land")).toBe(false);
