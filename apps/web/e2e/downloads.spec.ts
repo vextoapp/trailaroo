@@ -1172,6 +1172,33 @@ const loseSignal = (page: Page, context: BrowserContext) =>
   }).toPass({ timeout: 15_000 });
 /** The browser knows there's no signal, and hasn't told the page yet. */
 const signalJustLost = (page: Page) => page.evaluate(() => Object.defineProperty(navigator, "onLine", { get: () => false }));
+/**
+ * Two quick taps in one place, by touch on the phone. The times are given, so a slow machine can't pull them apart.
+ * Returns what each one landed on.
+ */
+async function doubleTap(page: Page, context: BrowserContext, on: Locator, isMobile: boolean): Promise<string[]> {
+  const { x, y, width, height } = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).parse(await on.boundingBox());
+  const at = { x: x + width / 2, y: y + height / 2 };
+  await page.evaluate(() => {
+    const tapped: string[] = [];
+    Object.assign(window, { tapped });
+    window.addEventListener("click", (e) => { if (e.target instanceof Element) tapped.push(`${e.detail} ${e.target.id || e.target.textContent}`); }, true);
+  });
+  if (isMobile) {
+    const cdp = await context.newCDPSession(page);
+    const now = Date.now() / 1000;
+    for (const after of [0, 0.1]) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at], timestamp: now + after });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [], timestamp: now + after + 0.02 });
+    }
+    await cdp.detach();
+  } else await page.mouse.dblclick(at.x, at.y);
+  const tapped = () => page.evaluate(() => (window as unknown as { tapped: string[] }).tapped);
+  await expect.poll(async () => (await tapped()).length).toBe(2);
+  return tapped();
+}
+/** Puts something all over the screen, so it's what lies under the question. */
+const layUnder = (page: Page, selector: string) => page.addStyleTag({ content: `${selector} { position: fixed; inset: 0; width: 100vw; height: 100vh; }` });
 /** Another tab with the app open. Returns what deletes the fixture trail's download there. */
 async function anotherTab(context: BrowserContext): Promise<() => Promise<void>> {
   const other = await context.newPage();
@@ -1213,6 +1240,19 @@ test("with no signal, Delete download in the Save sheet asks first", async ({ pa
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   expect((await ask.getByRole("button", { name: "Close" }).boundingBox())?.width).toBe(44);
   expect(await ask.evaluate((el) => [el, ...el.querySelectorAll(".btn")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.outerHTML))).toEqual([]);
+  // Everything ends at the sheet's margin, and each word of the title is on one line.
+  expect(await ask.evaluate((el) => {
+    const { right } = el.getBoundingClientRect();
+    return [...el.querySelectorAll(".btn, h2, p")].filter((e) => e.getBoundingClientRect().right > right - 15.5).map((e) => e.outerHTML);
+  })).toEqual([]);
+  expect(await ask.getByRole("heading").evaluate((h) => {
+    const text = h.firstChild;
+    return [...(text?.textContent ?? "").matchAll(/\S+/g)].filter((word) => {
+      const range = document.createRange();
+      if (text) { range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length); }
+      return range.getClientRects().length > 1;
+    }).map(String);
+  })).toEqual([]);
   await ask.getByRole("button", { name: "Delete download" }).press("Enter");
   await expect(sheetWords(page)).toHaveText(["Download deleted"]);
   await expect(ask).toHaveCount(0);
@@ -1246,6 +1286,7 @@ test("the Save sheet's question goes when the download is deleted in another tab
   await expect(question(page, NAME)).toHaveCount(0);
   await expect(sheet(page)).toBeVisible();
   await expect(sheetWords(page)).toHaveCount(0);
+  await expect(sheet(page).getByRole("button", { name: "Close" })).toBeFocused();
   expect(await said()).toEqual([]);
   // It doesn't come back with a new download.
   await setList(page, { state: "ready", bytes: 6_400_000 });
@@ -1253,21 +1294,54 @@ test("the Save sheet's question goes when the download is deleted in another tab
   await expect(question(page, NAME)).toHaveCount(0);
 });
 
-test("a double tap on the Save sheet's Delete download only asks, and one on the question deletes once", async ({ page, context }) => {
+test("a double tap on the Save sheet's Delete download only asks", async ({ page, context, isMobile }) => {
   const remove = await unsaveDownloaded(page, context, "ask-twice");
   await loseSignal(page, context);
-  // Both buttons in the same place, as they can be on a phone: the second tap lands on the other.
-  await page.addStyleTag({ content: "dialog dialog .btn-danger { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9; }" });
-  const { x, y, width, height } = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }).parse(await remove.boundingBox());
-  const doubleTap = () => page.mouse.dblclick(x + width / 2, y + height / 2);
-  await doubleTap();
+  await layUnder(page, "dialog dialog .btn-danger"); // over it, as it can be on a phone: the second tap lands on the question
+  expect(await doubleTap(page, context, remove, isMobile)).toEqual(["1 Delete download", "2 Delete download"]);
   await expect(question(page, NAME)).toBeVisible();
   await settle(page);
   expect((await stored(page)).downloads).toBe(1);
-  await doubleTap();
+});
+
+test("a double tap on the Save sheet's question deletes once, and doesn't press Done under it", async ({ page, context, isMobile }) => {
+  const remove = await unsaveDownloaded(page, context, "ask-under");
+  await loseSignal(page, context);
+  await remove.click();
+  await layUnder(page, ".sheet-foot > .btn");
+  const confirm = question(page, NAME).getByRole("button", { name: "Delete download" });
+  expect(await doubleTap(page, context, confirm, isMobile)).toEqual(["1 Delete download", "2 Done"]);
   await expect(sheetWords(page)).toHaveText(["Download deleted"]);
   await expect(question(page, NAME)).toHaveCount(0);
+  await expect(sheet(page)).toBeVisible();
   await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+  await sheet(page).getByRole("button", { name: "Done" }).click(); // the next tap counts
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+test("after the Save sheet's question, the very next separate tap counts", async ({ page, context }) => {
+  const remove = await unsaveDownloaded(page, context, "ask-next");
+  await loseSignal(page, context);
+  await remove.click();
+  await question(page, NAME).getByRole("button", { name: "Delete download" }).click();
+  await sheet(page).getByRole("button", { name: "Done" }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect.poll(() => stored(page)).toEqual({ downloads: 0, tiles: 0 });
+});
+
+test("the Save sheet asks for every download that works offline, also one with a newer map", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "ask-states");
+  await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+  await save(page);
+  await favourites(page).uncheck();
+  await loseSignal(page, context);
+  for (const state of ["ready", "newer-map", "updating"]) {
+    await setList(page, { state, bytes: 6_400_000 });
+    await openAgain(sheetBox(page).getByRole("button", { name: "Delete download" }), question(page, NAME));
+    await NO_DELETE["Keep it"](question(page, NAME));
+    await expect(question(page, NAME), state).toHaveCount(0);
+  }
 });
 
 test("the Save sheet asks from the moment signal goes", async ({ page, context }) => {
@@ -2575,7 +2649,7 @@ test("with no signal, deleting from Saved asks first", async ({ page, context })
   expect((await stored(page)).downloads).toBe(1);
 });
 
-test("the question in Saved stays when signal is back, and still deletes, once for a double tap", async ({ page, context }) => {
+test("the question in Saved stays when signal is back, and still deletes, once for a double tap", async ({ page, context, isMobile }) => {
   await serveMap(context);
   await downloadHere(page);
   await openSavedOffline(page, context);
@@ -2585,7 +2659,7 @@ test("the question in Saved stays when signal is back, and still deletes, once f
   await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
   await expect(question(page, NAME)).toBeVisible();
   const heard = await heardHere(page);
-  await question(page, NAME).getByRole("button", { name: "Delete download" }).dblclick();
+  await doubleTap(page, context, question(page, NAME).getByRole("button", { name: "Delete download" }), isMobile);
   await expect(downloadsHere(page)).toContainText(NONE_YET);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(await heard()).toEqual([`${NAME}: Download deleted`]);
@@ -2605,6 +2679,42 @@ test("the question in Saved goes when the download is deleted in another tab", a
   await expect(question(page, NAME)).toHaveCount(0);
   await expect(downloadsHere(page).getByRole("heading", { name: "Downloads" })).toBeFocused();
   expect(await heard()).toEqual([]);
+});
+
+const OFFLINE_ROWS: Row[] = [["ready", "Ready Walk"], ["newer-map", "Newer Walk"], ["updating", "Updating Walk"]].map(([state = "", name = ""], i) => ({ osmId: i + 1, slug: `offline-walk-${i + 1}`, name, state, bytes: 6_400_000 }));
+
+for (const [what, selector, landed] of [["a trail's link", ".downloads .row a", "2 Updating Walk"], ["the automatic downloads switch", "#auto-dl", "2 auto-dl"]] as const) {
+  test(`a double tap on the question in Saved deletes once, and doesn't press ${what} under it`, async ({ page, context, isMobile }) => {
+    await openSavedSettled(page);
+    await putRows(page, OFFLINE_ROWS);
+    await loseSignal(page, context);
+    await page.getByRole("button", { name: "Delete Ready Walk download" }).click();
+    await expect(question(page, "Ready Walk")).toBeVisible();
+    await layUnder(page, selector);
+    const confirm = question(page, "Ready Walk").getByRole("button", { name: "Delete download" });
+    expect(await doubleTap(page, context, confirm, isMobile)).toEqual(["1 Delete download", landed]);
+    await expect(page.getByRole("button", { name: "Delete Ready Walk download" })).toHaveCount(0);
+    await settle(page);
+    await expect(page).toHaveURL(/\/saved$/);
+    await expect(rowOf(page, "Newer Walk")).toHaveCount(1);
+    await expect(page.getByRole("switch", { name: /^Download trails when I save/ })).toBeChecked();
+    if (selector !== "#auto-dl") return;
+    await page.locator(selector).click(); // the next tap counts
+    await expect(page.locator(selector)).not.toBeChecked();
+  });
+}
+
+test("Saved asks for every download that works offline, also one with a newer map", async ({ page, context }) => {
+  await openSavedSettled(page);
+  await putRows(page, OFFLINE_ROWS);
+  await loseSignal(page, context);
+  for (const { name } of OFFLINE_ROWS) {
+    await page.getByRole("button", { name: `Delete ${name} download` }).click();
+    await expect(question(page, name)).toBeVisible();
+    await NO_DELETE["Keep it"](question(page, name));
+    await expect(question(page, name)).toHaveCount(0);
+    await expect(rowOf(page, name)).toHaveCount(1);
+  }
 });
 
 test("Saved asks from the moment signal goes", async ({ page, context }) => {

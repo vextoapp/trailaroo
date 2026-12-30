@@ -8,6 +8,17 @@ import { type Entry, worksOffline } from "@/lib/downloads/index-store";
  */
 export const asksFirst = (entry: Entry): boolean => !navigator.onLine && worksOffline(entry);
 
+/**
+ * Stops the second tap of a double tap from pressing what was under the question. It only looks at the next click, then
+ * it's gone: a separate tap is the first of its own (`detail` 1, or 0 from a keyboard), so it's let through.
+ */
+const dropSecondTap = () =>
+  window.addEventListener("click", (next) => {
+    if (next.detail <= 1) return;
+    next.preventDefault();
+    next.stopPropagation();
+  }, { capture: true, once: true });
+
 /** Asks before one download is deleted ("delete-one" in docs/mockups/saved.html). Rendered while it's asking, and taken away if the download goes. */
 export function DeleteQuestion({ name, onDelete, onClose }: { name: string; onDelete: () => void; onClose: () => void }) {
   return (
@@ -21,6 +32,7 @@ export function DeleteQuestion({ name, onDelete, onClose }: { name: string; onDe
           onClick={(e) => {
             if (e.detail > 1) return; // the second tap of a double tap: the first one opened this, or has already deleted
             e.currentTarget.closest("dialog")?.close();
+            dropSecondTap();
             onDelete();
           }}
         >
