@@ -119,7 +119,7 @@ Every feature below ships in v1 and is free. The build order (later section) seq
 - [x] Weather: 7-day and hourly forecast, sunrise and sunset, UV, wind, rain in the last 72 hours, fire danger, official warnings (M2: forecast done in plan 4; fire danger and official warnings done in plan 5, 30 Nov 2026)
 - [ ] Conditions: computed (wet terrain, heat, wind) plus community reports that expire and official park alerts and closures (M2: computed done in plan 4; official alerts and closures done in plan 5, 30 Nov 2026; community reports M3)
 - [ ] Reviews: AI summary that cites its sources, search, filters, likes, the reviewer's linked recording
-- [ ] Actions: download offline, save to a list, share, start navigation, customise route, directions (drive, public transport, walk), report a problem, suggest an edit, export GPX, KML or FIT (M2: share, directions, suggest an edit, GPX and KML done; start navigation done in M4 part 1, 23 Dec 2026; FIT of a trail M4 (FIT of your own recordings is done), download done in M5 part 1, 31 Dec 2026, save M3, customise M6, report M3)
+- [ ] Actions: download offline, save to a list, share, start navigation, customise route, directions (drive, public transport, walk), report a problem, suggest an edit, export GPX, KML or FIT (M2: share, directions, suggest an edit, GPX and KML done; start navigation done in M4 part 1, 23 Dec 2026; FIT of a trail M4 (FIT of your own recordings is done), download built in M5 part 1, 31 Dec 2026, save M3, customise M6, report M3)
 - [x] Nearby and similar trails
 - [x] Data sources and attribution, and the date data was last updated
 
@@ -355,7 +355,7 @@ flowchart TB
   subgraph Phone["On the phone (installed PWA)"]
     IDB["IndexedDB<br/>recording, outbox, downloads"]
     APP["App (Next.js + MapLibre)<br/>Explore, trail pages, record"]
-    SW["Service worker<br/>app shell, offline tiles"]
+    SW["Service worker<br/>app shell, offline pages"]
   end
   subgraph CF["Cloudflare"]
     CDN["CDN + R2 storage<br/>basemap, terrain and photo files"]
@@ -775,7 +775,7 @@ Your Raspberry Pi 3 B+ (1 GB RAM) runs one job: the conditions worker. The rest 
 | Direction on a followed trail (23 Dec 2026) | Progress counts in the direction you walk, because people start at the far end, go round loops the other way and turn back early. It's hidden until the direction is clear, rather than guessed. |
 | Filling a gap along the trail (23 Dec 2026) | It takes the shortest route along the trail and isn't offered across a break of more than 100 m, so it can count too little (a lap or a longer way round) but shouldn't invent distance. The server works out the figure itself and never takes the phone's, and the summary then shows the server's figure. For a hike that's only in the account, each choice is sent on its own (`gapRepairs`) and applied to the gaps as they are when it arrives, so choices made on two phones, or while offline, don't undo each other. |
 | Gaps in GPX and FIT files (23 Dec 2026) | GPX starts a new piece at pauses and open gaps, and at gaps filled along the trail, because the fill has no recorded points and joining the ends would draw a line across country. FIT files still draw straight across gaps and pauses. |
-| Downloading a trail (31 Dec 2026) | Saving a trail or starting it downloads it, which can be turned off; on result cards the heart is the download, so there's no second button. There's no `downloads` table on the server: the map file's version tag tells the phone when its map is out of date, so we never learn which trails someone carries. The design is docs/superpowers/specs/2026-12-29-m5-trail-downloads-design.md. |
+| Downloading a trail (31 Dec 2026) | Saving a trail or starting it downloads it, which can be turned off. It isn't downloaded with Data Saver on, and in an iPhone browser saving doesn't download it, because the installed app wouldn't have the copy. On result cards the heart is the download, so there's no second button. There's no `downloads` table on the server: the map file's version tag tells the phone when its map is out of date, so the server keeps no list of what's on someone's phone. The design is docs/superpowers/specs/2026-12-29-m5-trail-downloads-design.md. |
 
 **Still open (sensible defaults so building isn't blocked)**
 
