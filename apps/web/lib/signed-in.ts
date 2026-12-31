@@ -88,9 +88,11 @@ function sameSession(id: string): boolean {
  * it). The account already known for this session is still the same session: what waits for it keeps waiting for it.
  */
 export function markSignedIn(on: boolean, id?: string): void {
-  if (!(on && id && sameSession(id))) startSession(on ? id : undefined);
+  const same = on && id && sameSession(id);
+  // Before the marker: other tabs look at it as soon as that changes.
   // biome-ignore lint/suspicious/noDocumentCookie: a plain flag cookie; the Cookie Store API isn't in Safari.
   document.cookie = `${NAME}=${on ? "1" : ""}; Path=/; Max-Age=${on ? 60 * 60 * 24 * 60 : 0}; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
+  if (!same) startSession(on ? id : undefined);
   void identifyMember(on);
   window.dispatchEvent(new Event(SIGNED_IN_EVENT));
 }

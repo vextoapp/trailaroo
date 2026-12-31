@@ -2851,6 +2851,14 @@ test("someone else signing in never sees the first person's trails, even if thei
   await expect(elsewhere(page)).toContainText(NAME);
   await context.route("**/v1/me/saved", (route) => route.fulfill({ status: 503 }));
   const other = await context.newPage();
+  // A slow phone: this page hears of the new session well before the other tab has done anything more.
+  await other.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      set.call(this, key, value);
+      if (key === "ta-session") for (const until = Date.now() + 500; Date.now() < until; );
+    };
+  });
   await other.goto("/you");
   await other.getByRole("button", { name: "Sign out" }).click();
   await expect(other.getByRole("button", { name: "Sign out" })).toHaveCount(0);
