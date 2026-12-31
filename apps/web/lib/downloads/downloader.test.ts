@@ -4,6 +4,7 @@ import { CORRIDOR_M, type Tile, tilesAround } from "@trailaroo/core/tile-cover";
 import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Download, type DownloadsDb, headerKey, MAX_ZOOM, type MapFile, openDownloads, tileKey } from "./db";
+import { clearMark, setClearMark } from "./clear-mark";
 import { createDownloads } from "./downloader";
 import { type DownloadState, type Entry, entries, hasDownloads, subscribe } from "./index-store";
 import { MapChanged, type MapSource } from "./map-source";
@@ -919,6 +920,42 @@ describe("clearing everything once the account is deleted", () => {
     await tabAt(4100).clearMarked(4000); // storage was full, so there's no mark
     expect(entries()).toEqual([]);
     await expectNothingKept();
+  });
+
+  describe("when the second deletion's mark can't be written while the first still waits", () => {
+    /** The first deletion's mark waits, a trail is downloaded, and storage is full when the second deletion comes. */
+    async function secondUnwritten(removeToo = false) {
+      localStorage.setItem(MARK, "2000");
+      await tabAt(3000).add("near-1");
+      const set = localStorage.setItem.bind(localStorage);
+      const full = vi.spyOn(localStorage, "setItem").mockImplementation((key: string, value: string) => {
+        if (key === MARK && (removeToo || localStorage.getItem(MARK))) throw new DOMException("full", "QuotaExceededError");
+        set(key, value);
+      });
+      setClearMark(4000);
+      return full;
+    }
+
+    it("clears what was downloaded between them", async () => {
+      await secondUnwritten(true);
+      await tabAt(4100).clearMarked(4000);
+      await tabAt(4200).clearMarked(); // upkeep
+      expect(entries()).toEqual([]);
+      await expectNothingKept();
+      expect(clearMark()).toBeUndefined();
+    });
+
+    it.each([["there's room once the first is gone", false], ["there's never room", true]])("upkeep clears it when the first try fails, if %s", async (_, never) => {
+      await secondUnwritten(never);
+      const fault = vi.spyOn(db.downloads, "filter").mockImplementation(() => { throw new Error("storage failed"); });
+      await expect(tabAt(4100).clearMarked(4000)).rejects.toThrow("storage failed");
+      fault.mockRestore();
+      await tabAt(4150).add("far-3"); // the next person's
+      await tabAt(4200).clearMarked();
+      expect(entries().map((e) => e.slug)).toEqual(["far-3"]);
+      await expectWhole("far-3");
+      expect(clearMark()).toBeUndefined();
+    });
   });
 
   it("stops one that's downloading", async () => {

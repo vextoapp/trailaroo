@@ -2,26 +2,36 @@
 // `clearMarked`). It holds when the deletion was known, so a trail downloaded since is never cleared by it.
 import { CLEAR_KEY } from "./index-store";
 
+/** A mark the phone wouldn't keep: this tab goes by it for as long as it's open. */
+let unkept: number | undefined;
+
+/** The latest one. */
 export function clearMark(): number | undefined {
   try {
-    return Number(localStorage.getItem(CLEAR_KEY)) || undefined;
+    return Number(localStorage.getItem(CLEAR_KEY)) || unkept;
   } catch {
-    return undefined; // storage blocked
+    return unkept; // storage blocked
   }
 }
 
+/** An older mark never stays in its place: what came after that one would be kept. Clearing for this one covers both. */
 export function setClearMark(at: number): void {
+  unkept = at;
   try {
+    localStorage.removeItem(CLEAR_KEY); // makes room, too
     localStorage.setItem(CLEAR_KEY, String(at));
+    unkept = undefined;
   } catch {
-    /* storage blocked or full: only what's tried at once can clear them */
+    /* storage blocked or full: only this tab can clear them */
   }
 }
 
 /** Takes the mark for `at` away, and leaves a later one. */
 export function dropClearMark(at: number): void {
+  if (clearMark() !== at) return;
+  unkept = undefined;
   try {
-    if (clearMark() === at) localStorage.removeItem(CLEAR_KEY);
+    localStorage.removeItem(CLEAR_KEY);
   } catch {
     /* storage blocked */
   }
