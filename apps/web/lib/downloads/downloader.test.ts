@@ -852,6 +852,58 @@ describe("clearing everything once the account is deleted", () => {
     expect(entries()).toEqual([{ osmId: 3, slug: "far-3", state: "no-room" }]);
   });
 
+  it("keeps a trail downloaded since, though the clock was put back afterwards", async () => {
+    await tabAt(1000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("far-3");
+    await tabAt(2500).add("far-3"); // still the same download, not a fresh one
+    expect((await row(3))?.addedAt).toBe(3000);
+    await tabAt(2500).clearMarked();
+    expect(entries().map((e) => e.slug)).toEqual(["far-3"]);
+    await expectWhole("far-3");
+  });
+
+  it("keeps a note that a trail asked for since had no room, though the clock was put back afterwards", async () => {
+    let at = 3000;
+    const downloads = createDownloads({ db, map, locks, now: () => at, storage: { estimate: async () => ({ quota: 1000 * MB, usage: 0 }), persist: async () => true } });
+    localStorage.setItem(MARK, "2000");
+    vi.spyOn(db.downloads, "put").mockImplementation((() => { throw new DOMException("full", "QuotaExceededError"); }) as never);
+    await downloads.add("far-3");
+    at = 2500;
+    await downloads.clearMarked();
+    expect(entries()).toEqual([{ osmId: 3, slug: "far-3", state: "no-room" }]);
+  });
+
+  it.each([["later", 4000], ["earlier, by a clock put back", 1500]])("clears a trail downloaded between two deletions, the second dated %s, and keeps one from after both", async (_, second) => {
+    localStorage.setItem(MARK, "2000"); // still waits when the second account is deleted
+    await tabAt(3000).add("near-1");
+    localStorage.setItem(MARK, String(second));
+    await tabAt(second + 100).add("far-3");
+    await tabAt(second + 200).clearMarked();
+    expect(entries().map((e) => e.slug)).toEqual(["far-3"]);
+    await expectWhole("far-3");
+    expect(localStorage.getItem(MARK)).toBeNull();
+  });
+
+  it.each([["later", 4000], ["earlier, by a clock put back", 1500]])("a deletion after the first was dealt with, dated %s, clears what was kept then", async (_, second) => {
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("near-1");
+    await tabAt(3100).clearMarked();
+    expect(entry(1)?.state).toBe("ready");
+    localStorage.setItem(MARK, String(second));
+    await tabAt(second + 100).clearMarked();
+    expect(entries()).toEqual([]);
+    await expectNothingKept();
+  });
+
+  it("a tab that's late to clear for the first deletion keeps a trail downloaded since the second", async () => {
+    localStorage.setItem(MARK, "4000");
+    await tabAt(5000).add("far-3");
+    await tabAt(5100).clearMarked(2000);
+    await expectWhole("far-3");
+    expect(localStorage.getItem(MARK)).toBe("4000");
+  });
+
   it("stops one that's downloading", async () => {
     const downloads = tabAt(1000);
     let cleared: Promise<void> | undefined;

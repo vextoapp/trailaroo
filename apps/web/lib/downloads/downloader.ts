@@ -145,12 +145,14 @@ export function createDownloads(deps: Partial<Deps> = {}) {
    * Downloads whose first row didn't fit, so nothing of them is on the phone: "no room" is only said, in the list, and
    * never written down. `said`: it has been in the list, so once it's gone from there it was deleted, in any tab.
    */
-  const unbegun = new Map<number, { slug: string; addedAt: number; said: boolean }>();
+  const unbegun = new Map<number, { slug: string; addedAt: number; after?: number; said: boolean }>();
   /**
-   * Whether it was asked for before the account was deleted at `at`. A time still to come is from when the phone's clock
-   * was ahead, unless it's the one `add` gives.
+   * Whether it was asked for before the account was deleted at `at`. One that came `after` a mark goes by that, whatever
+   * the clock says: the mark waiting now is a later one, even if it's dated earlier. For the rest, a time still to come
+   * is from when the phone's clock was ahead, unless it's the one `add` gives.
    */
-  const isBefore = (addedAt: number, at: number) => !(addedAt > at) || addedAt > Math.max(now(), at + 1);
+  const isBefore = ({ addedAt, after }: Pick<Download, "addedAt" | "after">, at: number) =>
+    after === undefined ? !(addedAt > at) || addedAt > Math.max(now(), at + 1) : after !== at && (after < at || clearMark() === at);
   async function readOne(osmId: number): Promise<Download | undefined> {
     const row = await readDownload(db, osmId);
     return row && asIs(row);
@@ -530,13 +532,13 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       if (Number.isNaN(osmId)) return;
       // Asked for after the account was deleted: later than that mark, whatever the clock says, so it isn't cleared.
       const cleared = clearMark();
-      const fresh: Download = { osmId, slug, name: slug, addedAt: Math.max(now(), (cleared ?? 0) + 1) };
+      const fresh: Download = { osmId, slug, name: slug, addedAt: Math.max(now(), (cleared ?? 0) + 1), after: cleared };
       let had = false;
       let wrote = false;
       try {
         await db.transaction("rw", db.downloads, async () => {
           const old = await readOne(osmId);
-          const row = old && (cleared === undefined || !isBefore(old.addedAt, cleared)) ? old : undefined;
+          const row = old && (cleared === undefined || !isBefore(old, cleared)) ? old : undefined;
           had = row !== undefined;
           if (row && !unfinished(row)) return;
           await db.downloads.put(row ? { ...row, stop: undefined } : fresh);
@@ -546,7 +548,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       } catch (error) {
         if (!isQuota(error)) throw error;
         // A download that has a row can still go on: only clearing its last stop didn't fit.
-        if (!had) unbegun.set(osmId, { slug, addedAt: fresh.addedAt, said: false });
+        if (!had) unbegun.set(osmId, { slug, addedAt: fresh.addedAt, after: cleared, said: false });
       }
       await tell();
       if (had || wrote) await take(osmId, unfinished, slug);
@@ -577,13 +579,13 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       let gone: number[] = [];
       const clear = () =>
         db.transaction("rw", db.downloads, async () => {
-          const old = db.downloads.filter((d) => isBefore(d.addedAt, at)); // a damaged row too
+          const old = db.downloads.filter((d) => isBefore(d, at)); // a damaged row too
           gone = await old.primaryKeys();
           await db.downloads.bulkDelete(gone);
         });
       await remove(clear, (osmId) => {
         const note = unbegun.get(osmId);
-        return gone.includes(osmId) || (note !== undefined && isBefore(note.addedAt, at));
+        return gone.includes(osmId) || (note !== undefined && isBefore(note, at));
       });
       dropClearMark(at);
     },
