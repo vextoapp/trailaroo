@@ -28,7 +28,7 @@ const quotaText = (bytes: number) => (bytes < 1_000_000_000 ? sizeOf(bytes) : on
  * phone's database, so it works with no signal and signed out. `account`: the person's lists, once they've been loaded.
  * `onTally`: what the link at the top of Saved says.
  */
-export default function DownloadsSection({ account, onTally }: { account: unknown; onTally: (words: string) => void }) {
+export default function DownloadsSection({ account, onTally }: { account: unknown; onTally: (words?: string) => void }) {
   const { items, damaged = 0, trouble, room, caughtUp } = useOnPhone();
   const online = useOnline();
   const [able] = useState(canDownload);
@@ -55,7 +55,7 @@ export default function DownloadsSection({ account, onTally }: { account: unknow
   const count = items && items.length + damaged;
   const size = room?.bytes === undefined ? undefined : sizeOf(room.bytes);
   useEffect(() => {
-    if (count !== undefined) onTally(count === 0 ? ot("dl.noneYet") : size ? ot("dl.trailsAndSize", { trails: trailCount(count), size }) : trailCount(count));
+    onTally(count === undefined ? undefined : count === 0 ? ot("dl.noneYet") : size ? ot("dl.trailsAndSize", { trails: trailCount(count), size }) : trailCount(count));
   }, [count, size, onTally]);
 
   // Something that had focus can go: a row, or a button that no longer applies. What comes next takes it.

@@ -2666,6 +2666,7 @@ for (const [where, url, none] of [["Saved", "/saved", NONE_YET], ["You", "/you",
     await setList(page, { state: "waiting" });
     await expect(main).toContainText("Couldn't read the downloads on this phone. Close the app and open it again.");
     await expect(main).not.toContainText(none);
+    await expect(main).not.toContainText("None yet"); // nor in the link at the top of Saved
     await page.evaluate(() => (window as unknown as { mend: () => void }).mend());
     await setList(page, { state: "paused" });
     await expect(main).toContainText(none);
