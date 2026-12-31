@@ -1,0 +1,31 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("./lighthouse", () => ({ identifyMember: async () => {}, track: () => {} }));
+
+describe("whose saved trails they are, when the session marker can't be written", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    const kept = new Map([["ta-session", "session-a"]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, removeItem: () => {}, setItem: () => { throw new Error("QuotaExceededError"); } });
+    vi.stubGlobal("document", { cookie: "ta_signed_in=1" });
+    vi.stubGlobal("location", { protocol: "http:" });
+    vi.stubGlobal("window", new EventTarget());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("forgets the last person's when someone else signs in, in this tab or in another", async () => {
+    const { isSaved, setSaved } = await import("./saved");
+    const here = await import("./signed-in");
+    setSaved("a-walk", true);
+    expect(isSaved("a-walk")).toBe(true);
+    here.markSignedIn(true);
+    expect(here.sessionEpoch()).toBe("session-a"); // so it can't tell
+    expect(isSaved("a-walk")).toBe(false);
+
+    setSaved("b-walk", true);
+    vi.resetModules();
+    const other = await import("./signed-in");
+    other.markSignedIn(true);
+    await vi.waitFor(() => expect(isSaved("b-walk")).toBe(false));
+  });
+});
