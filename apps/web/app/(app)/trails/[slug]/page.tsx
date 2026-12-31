@@ -286,8 +286,11 @@ export default async function TrailPage({ params }: Params) {
           {trail.sights && <Sights sights={trail.sights} />}
           <Tags tags={trail.tags ?? []} lengthM={trail.lengthM} />
           <section className="section" aria-labelledby="wx-h">
-            <h2 id="wx-h">{tt("weather.heading")}</h2>
-            <LazyWeather cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} routeType={trail.stats?.routeType} />
+            <h2 id="wx-h" tabIndex={-1}>{tt("weather.heading")}</h2>
+            <LazyWeather
+              cell={cellOf(trail.start)} exposed={exposed} timeS={facts?.timeS} routeType={trail.stats?.routeType}
+              words={{ error: tt("weather.error"), loading: tt("weather.loading"), retry: tt("weather.retry") }}
+            />
             <noscript><p className="meta">{tt("weather.noscript")}</p></noscript>
           </section>
           <Reviews slug={trail.slug} trailName={trail.name} list={reviews} />
