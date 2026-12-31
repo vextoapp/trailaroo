@@ -10,7 +10,7 @@ import { Icon } from "@/components/icon";
 import { mayAutoDownload, useCanShow } from "@/lib/downloads/index-store";
 import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { outbox } from "@/lib/outbox";
-import { isSaved, setSaved, useSaved } from "@/lib/saved";
+import { isSaved, setSaved } from "@/lib/saved";
 import { sessionEpoch } from "@/lib/signed-in";
 import { useLazy } from "@/lib/use-lazy";
 
@@ -29,6 +29,16 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
   const { start } = starter;
   const Download = useLazy(loadDownload, useCanShow(slug));
 
+  const [session] = useState(sessionEpoch);
+  const inside = useRef<HTMLButtonElement>(null);
+  /** Whether someone else has signed in since it opened. Then it closes (the dialog itself, for the focus), and nothing in it counts. */
+  const isOver = useCallback(() => {
+    if (sessionEpoch() === session) return false;
+    const sheet = inside.current?.closest("dialog");
+    for (const dialog of [...(sheet?.querySelectorAll("dialog") ?? []), sheet]) dialog?.close();
+    return true;
+  }, [session]);
+
   /** Whatever comes of it, the trail is saved. */
   const download = useCallback(() => {
     if (isWanted(slug) && mayAutoDownload("save")) void start("waiting", async () => (await import("@/lib/downloads/downloader")).downloads.add(slug));
@@ -43,6 +53,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
   }, [slug, download]);
 
   const toggle = useCallback((list: ApiList, on: boolean) => {
+    if (isOver()) return;
     void outbox().enqueue({ method: on ? "PUT" : "DELETE", path: `/v1/lists/${list.id}/items/${slug}` });
     setLists((all) => {
       const next = (all ?? []).map((l) => (l.id === list.id ? { ...l, contains: on, count: l.count + (on ? 1 : -1) } : l));
@@ -52,15 +63,13 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
     if (!on) return;
     setSaved(slug, true); // the sheet may close before the lists are drawn again
     download();
-  }, [slug, download]);
+  }, [slug, download, isOver]);
 
   /** The lists haven't answered, and nothing has been saved in their place. */
   const waiting = useRef(true);
-  const [session] = useState(sessionEpoch);
   useEffect(() => {
     let alive = true;
-    /** Not for whoever has signed in since. */
-    const wanted = () => alive && waiting.current && sessionEpoch() === session;
+    const wanted = () => alive && waiting.current && !isOver();
     fetch(`/v1/me/lists?trail=${encodeURIComponent(slug)}`, { cache: "no-store", signal: AbortSignal.timeout(LISTS_LIMIT_MS) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((body: unknown) => {
@@ -80,9 +89,8 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
     return () => {
       alive = false;
     };
-  }, [slug, toggle, saveUnseen, session]);
+  }, [slug, toggle, saveUnseen, isOver]);
 
-  useSaved(slug); // asks which trails are saved, for `isSaved`: right after signing in, nothing else has
   /** Closed before the lists answered: the sheet has said it's saved, so it is. Not for whoever has signed in since. */
   const close = () => {
     if (waiting.current && !lists && sessionEpoch() === session) saveUnseen();
@@ -118,21 +126,23 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
           </ul>
         </fieldset>
       )}
-      <button type="button" className="btn" onClick={() => setCreating(true)}>
+      <button ref={inside} type="button" className="btn" onClick={() => setCreating(true)}>
         <Icon id="i-plus" small />
         {ct("save.newList")}
       </button>
       {/* Nested inside this sheet: hiding the Save sheet would close (and end) the whole flow. */}
       {creating && (
-        <ListFormSheet
-          open
-          onClose={() => setCreating(false)}
-          onSaved={(list) => {
-            setCreating(false);
-            setLists((all) => [...(all ?? []), { ...list, contains: false }]);
-            toggle({ ...list, contains: false }, true);
-          }}
-        />
+        <div style={{ display: "contents" }} onSubmitCapture={(e) => { if (isOver()) { e.preventDefault(); e.stopPropagation(); } }}>
+          <ListFormSheet
+            open
+            onClose={() => setCreating(false)}
+            onSaved={(list) => {
+              setCreating(false);
+              setLists((all) => [...(all ?? []), { ...list, contains: false }]);
+              toggle({ ...list, contains: false }, true);
+            }}
+          />
+        </div>
       )}
     </Sheet>
   );

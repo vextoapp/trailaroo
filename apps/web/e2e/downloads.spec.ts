@@ -1185,11 +1185,38 @@ for (const how of ["answer", "fail"]) {
     await lists.asked;
     await page.evaluate(() => localStorage.setItem("ta-session", "another tab's sign-in")); // lib/signed-in.ts
     await lists.answer();
+    await expect(sheet(page)).toHaveCount(0);
+    await expect(heart(page)).toBeFocused();
     await settle(page);
     expect(sent).toEqual([]);
     expect(await listed(page)).toEqual([]);
-    await expect(sheet(page)).not.toContainText("Saved on this phone.");
-    await CLOSE.Done(page);
+    await expect(heart(page)).toHaveText("Save");
+  });
+}
+
+for (const what of ["ticking a list", "making a list"]) {
+  test(`${what} once someone else is signed in saves nothing, and closes the sheet`, async ({ page, context }) => {
+    await serveMap(context);
+    await openSignedIn(page, "someone-else-ticks");
+    await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+    await save(page);
+    await favourites(page).uncheck();
+    await expect.poll(() => savedOnServer(page)).toEqual([]);
+    await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "on"));
+    const form = page.getByRole("dialog", { name: "New list" });
+    if (what === "making a list") {
+      await sheet(page).getByRole("button", { name: "New list" }).click();
+      await form.getByLabel("Name").fill("Weekend walks");
+    }
+    const sent = saves(context);
+    context.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/v1/lists")) sent.push("a list"); });
+    await page.evaluate(() => localStorage.setItem("ta-session", "another tab's sign-in")); // lib/signed-in.ts
+    await (what === "making a list" ? form.getByRole("button", { name: "Create" }) : favourites(page)).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(heart(page)).toBeFocused();
+    await settle(page);
+    expect(sent).toEqual([]);
+    expect(await listed(page)).toEqual([]);
     await expect(heart(page)).toHaveText("Save");
   });
 }
