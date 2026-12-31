@@ -148,11 +148,11 @@ export function createDownloads(deps: Partial<Deps> = {}) {
   const unbegun = new Map<number, { slug: string; addedAt: number; after?: number; said: boolean }>();
   /**
    * Whether it was asked for before the account was deleted at `at`. One that came `after` a mark goes by that, whatever
-   * the clock says: the mark waiting now is a later one, even if it's dated earlier. For the rest, a time still to come
+   * the clock says: the mark waiting now is the latest, even if it's dated earlier. For the rest, a time still to come
    * is from when the phone's clock was ahead, unless it's the one `add` gives.
    */
   const isBefore = ({ addedAt, after }: Pick<Download, "addedAt" | "after">, at: number) =>
-    after === undefined ? !(addedAt > at) || addedAt > Math.max(now(), at + 1) : after !== at && (after < at || clearMark() === at);
+    after === undefined ? !(addedAt > at) || addedAt > Math.max(now(), at + 1) : after !== at && after !== clearMark() && (after < at || clearMark() === at);
   async function readOne(osmId: number): Promise<Download | undefined> {
     const row = await readDownload(db, osmId);
     return row && asIs(row);

@@ -904,6 +904,23 @@ describe("clearing everything once the account is deleted", () => {
     expect(localStorage.getItem(MARK)).toBe("4000");
   });
 
+  it("nor does it clear one when the second is dated earlier, by a clock put back", async () => {
+    localStorage.setItem(MARK, "1500");
+    await tabAt(5000).add("far-3");
+    await tabAt(5100).clearMarked(2000);
+    await expectWhole("far-3");
+    expect(localStorage.getItem(MARK)).toBe("1500");
+  });
+
+  it("clears for a deletion whose mark couldn't be kept, once the one before was dealt with", async () => {
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("near-1");
+    await tabAt(3100).clearMarked();
+    await tabAt(4100).clearMarked(4000); // storage was full, so there's no mark
+    expect(entries()).toEqual([]);
+    await expectNothingKept();
+  });
+
   it("stops one that's downloading", async () => {
     const downloads = tabAt(1000);
     let cleared: Promise<void> | undefined;
