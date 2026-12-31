@@ -1007,8 +1007,8 @@ test("a download that ends after the trail is unsaved is read out once, by the s
   await expect(favourites(page)).toBeFocused();
 });
 
-/** Keeps the answer from `url`, as it was when it was `asked` for, until `answer` is called. */
-async function hold(context: BrowserContext, url: RegExp): Promise<{ asked: Promise<void>; answer: () => Promise<void> }> {
+/** Keeps the answer from `url`, as it was when it was `asked` for, until `answer` is called. `lost`: there's none, and it fails then. */
+async function hold(context: BrowserContext, url: RegExp, lost = false): Promise<{ asked: Promise<void>; answer: () => Promise<void> }> {
   let [ask, go, end] = [() => {}, () => {}, () => {}];
   const asked = new Promise<void>((done) => { ask = done; });
   const held = new Promise<void>((done) => { go = done; });
@@ -1017,7 +1017,7 @@ async function hold(context: BrowserContext, url: RegExp): Promise<{ asked: Prom
     const response = await route.fetch();
     ask();
     await held;
-    await route.fulfill({ response }).catch(() => {}); // the page may have gone
+    await (lost ? route.abort() : route.fulfill({ response })).catch(() => {}); // the page may have gone
     end();
   });
   return { asked, answer: async () => { go(); await answered; } };
@@ -1085,16 +1085,20 @@ test("focus goes back to the button after the X on the sign-in sheet, which open
   }
 });
 
-test("closing early leaves a trail that's only in another list as it was", async ({ page, context }) => {
-  await serveMap(context);
+/** The trail page, signed in, with the trail in a list of the person's own and not in Favourites. */
+async function openInOtherList(page: Page): Promise<void> {
   await openSignedIn(page, "other-list");
-  await page.evaluate(async (slug) => {
-    const send = (method: string, path: string, body?: object) => fetch(path, { method, headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, body: body && JSON.stringify(body) });
-    const { id } = await (await send("POST", "/v1/lists", { name: "Weekend walks", visibility: "private" })).json();
-    await send("PUT", `/v1/lists/${id}/items/${slug}`);
-  }, FIXTURE_SLUG);
+  const headers = () => ({ "Idempotency-Key": crypto.randomUUID(), origin: new URL(page.url()).origin });
+  const made = await page.request.post("/v1/lists", { headers: headers(), data: { name: "Weekend walks", visibility: "private" } });
+  const { id } = z.object({ id: z.string() }).parse(await made.json());
+  expect((await page.request.put(`/v1/lists/${id}/items/${FIXTURE_SLUG}`, { headers: headers() })).ok()).toBe(true);
   await page.reload();
   await expect(heart(page)).toHaveText("Saved");
+}
+
+test("closing early leaves a trail that's only in another list as it was", async ({ page, context }) => {
+  await serveMap(context);
+  await openInOtherList(page);
   await hold(context, /\/v1\/me\/lists\?/);
   const sent = saves(context);
   await heart(page).click();
@@ -1133,6 +1137,38 @@ test("closing early saves nothing once someone else is signed in", async ({ page
   await settle(page);
   expect(sent).toEqual([]);
   await expect(heart(page)).toHaveText("Save");
+});
+
+for (const how of ["answer", "fail"]) {
+  test(`lists that ${how} once someone else is signed in save nothing`, async ({ page, context }) => {
+    await serveMap(context);
+    await openSignedIn(page, "someone-else-late");
+    const lists = await hold(context, /\/v1\/me\/lists\?/, how === "fail");
+    const sent = saves(context);
+    await save(page);
+    await lists.asked;
+    await page.evaluate(() => localStorage.setItem("ta-session", "another tab's sign-in")); // lib/signed-in.ts
+    await lists.answer();
+    await settle(page);
+    expect(sent).toEqual([]);
+    expect(await listed(page)).toEqual([]);
+    await expect(sheet(page)).not.toContainText("Saved on this phone.");
+    await CLOSE.Done(page);
+    await expect(heart(page)).toHaveText("Save");
+  });
+}
+
+test("lists that don't answer leave a trail that's only in another list as it was", async ({ page, context }) => {
+  await serveMap(context);
+  await openInOtherList(page);
+  await context.route(/\/v1\/me\/lists\?/, (route) => route.abort());
+  const sent = saves(context);
+  await heart(page).click();
+  await expect(sheet(page)).toContainText("Saved on this phone.");
+  await settle(page);
+  expect(sent).toEqual([]);
+  expect(await listed(page)).toEqual([]);
+  await expect(button(page, "Download")).toBeAttached();
 });
 
 for (const first of ["the lists", "Done"]) {

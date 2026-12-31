@@ -10,7 +10,7 @@ import { Icon } from "@/components/icon";
 import { mayAutoDownload, useCanShow } from "@/lib/downloads/index-store";
 import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { outbox } from "@/lib/outbox";
-import { setSaved, useSaved } from "@/lib/saved";
+import { isSaved, setSaved, useSaved } from "@/lib/saved";
 import { sessionEpoch } from "@/lib/signed-in";
 import { useLazy } from "@/lib/use-lazy";
 
@@ -34,8 +34,9 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
     if (isWanted(slug) && mayAutoDownload("save")) void start("waiting", async () => (await import("@/lib/downloads/downloader")).downloads.add(slug));
   }, [slug, start]);
 
-  /** Favourites by trail alone, for when the lists aren't known. Queued until there's signal. */
+  /** Favourites by trail alone, for when the lists aren't known. Queued until there's signal. A trail that's in a list already stays as it is. */
   const saveUnseen = useCallback(() => {
+    if (isSaved(slug)) return;
     void outbox().enqueue({ method: "PUT", path: `/v1/me/favourites/${slug}` });
     setSaved(slug, true);
     download();
@@ -55,12 +56,15 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
 
   /** The lists haven't answered, and nothing has been saved in their place. */
   const waiting = useRef(true);
+  const [session] = useState(sessionEpoch);
   useEffect(() => {
     let alive = true;
+    /** Not for whoever has signed in since. */
+    const wanted = () => alive && waiting.current && sessionEpoch() === session;
     fetch(`/v1/me/lists?trail=${encodeURIComponent(slug)}`, { cache: "no-store", signal: AbortSignal.timeout(LISTS_LIMIT_MS) })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((body: unknown) => {
-        if (!alive || !waiting.current) return;
+        if (!wanted()) return;
         const all = apiListsSchema.parse(body);
         waiting.current = false;
         setLists(all);
@@ -68,7 +72,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
         if (fav && !all.some((l) => l.contains)) toggle(fav, true); // a first tap on Save means "save it"
       })
       .catch(() => {
-        if (!alive || !waiting.current) return;
+        if (!wanted()) return;
         waiting.current = false;
         saveUnseen();
         setOffline(true);
@@ -76,13 +80,12 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
     return () => {
       alive = false;
     };
-  }, [slug, toggle, saveUnseen]);
+  }, [slug, toggle, saveUnseen, session]);
 
-  const known = useSaved(slug);
-  const [session] = useState(sessionEpoch);
+  useSaved(slug); // asks which trails are saved, for `isSaved`: right after signing in, nothing else has
   /** Closed before the lists answered: the sheet has said it's saved, so it is. Not for whoever has signed in since. */
   const close = () => {
-    if (waiting.current && !lists && !known && sessionEpoch() === session) saveUnseen();
+    if (waiting.current && !lists && sessionEpoch() === session) saveUnseen();
     waiting.current = false;
     onClose();
   };

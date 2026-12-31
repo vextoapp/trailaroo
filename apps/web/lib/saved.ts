@@ -33,6 +33,9 @@ export function setSaved(slug: string, on: boolean): void {
   for (const l of listeners) l();
 }
 
+/** The same as `useSaved`, at this moment. */
+export const isSaved = (slug: string): boolean => saved.has(slug);
+
 /** Whether this trail is in any of your lists; false when signed out. Loads the list once per page, after idle. */
 export function useSaved(slug: string): boolean {
   const [on, setOn] = useState(false);
