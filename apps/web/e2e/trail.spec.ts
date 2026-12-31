@@ -357,3 +357,31 @@ test("no sideways scroll on a 320px phone", async ({ page }) => {
     expect(scroll, url).toBeLessThanOrEqual(client);
   }
 });
+
+// Each part of the page that loads by itself: something only its code has, and what shows once it's here.
+for (const [part, marker, loaded] of [
+  ["the conditions", 'vote-${', (page: Page) => section(page, "Reports from hikers").getByRole("button", { name: "Report conditions" })],
+  ["the reviews", '"review-q"', (page: Page) => section(page, "Reviews").getByRole("button", { name: "Write a review" })],
+  ["the weather", '"weather.retry"', (page: Page) => page.locator("#wx-h ~ div .weather").first()],
+  ["the map", '"map-modes"', (page: Page) => page.locator(".trail-map .map-canvas")],
+] as const) {
+  test(`signal lost before the code for ${part} is here leaves the page up, and it loads once there's signal`, async ({ page, context }) => {
+    let lost = true;
+    await context.route("**/_next/static/chunks/*.js", async (route) => {
+      const res = await route.fetch();
+      if (!lost || !(await res.text()).includes(marker)) return route.fulfill({ response: res });
+      return route.abort("internetdisconnected");
+    });
+    const failed = page.waitForEvent("console", (m) => m.type() === "error" && m.text().includes("Failed to load chunk")); // after its own few tries
+    await page.goto(fixtureUrl);
+    await page.locator({ "the conditions": "#cond-h", "the reviews": "#reviews", "the weather": "#wx-h", "the map": ".trail-map" }[part]).scrollIntoViewIfNeeded();
+    await failed;
+    await expect(page.getByText("Something went wrong")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    lost = false;
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await expect(loaded(page)).toBeVisible({ timeout: 10_000 });
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+  });
+}
