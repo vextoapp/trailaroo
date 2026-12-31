@@ -27,12 +27,13 @@ export default function KeptNoteText({ slug }: { slug: string }) {
   useEffect(() => {
     const held = heldFor(slug);
     if (!held) return;
+    let left = false;
     const follow = async () => {
       if (kept ? kept.notFound : held.slug !== slug) {
         const { settleMissing } = await import("@/lib/downloads/upkeep");
         // The kept page's own address wasn't found. Its download may have been moved since.
         const found = await settleMissing(kept ? slug : held.slug);
-        if (kept && typeof found === "object") location.replace(`/trails/${found.movedTo}`);
+        if (!left && kept && typeof found === "object") location.replace(`/trails/${found.movedTo}`);
       } else if (!kept && held.unlisted) {
         // The trail is listed again: a new copy takes the mark away.
         const { downloads } = await import("@/lib/downloads/downloader");
@@ -41,6 +42,9 @@ export default function KeptNoteText({ slug }: { slug: string }) {
       }
     };
     follow().catch((error) => console.error("downloads", error));
+    return () => {
+      left = true;
+    };
   }, [slug, kept]);
 
   // The marks are about the page that was opened. One opened later, without loading a new page, has its own words.

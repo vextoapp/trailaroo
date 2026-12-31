@@ -504,6 +504,28 @@ test("a kept page whose trail was moved before its note loaded still goes to the
   }
 });
 
+test("a kept page that's been left goes nowhere when its trail's new address is found", async ({ page, context, baseURL }) => {
+  await serveMap(context);
+  const app = await appBehind(baseURL);
+  const moved = FIXTURE_SLUG.replace("walk", "path");
+  try {
+    await downloadHere(page, app.origin + trailUrl);
+    app.trail({ at: moved });
+    const list = await hold(context, /\/trails\.geojson\?/);
+    await page.goto(app.origin + trailUrl);
+    await expect(note(page)).toBeVisible();
+    await list.asked;
+    await page.getByRole("link", { name: "Saved", exact: true }).first().click();
+    await expect(page).toHaveURL(`${app.origin}/saved`);
+    await list.answer();
+    await expect.poll(() => listed(page), { timeout: 15_000 }).toMatchObject([{ osmId: OSM_ID, slug: moved, state: "ready" }]);
+    await settle(page);
+    await expect(page).toHaveURL(`${app.origin}/saved`);
+  } finally {
+    app.close();
+  }
+});
+
 test("a kept page's note goes with it: with signal, the live page opened later doesn't say it's saved", async ({ page, context }) => {
   await serveMap(context);
   await downloadHere(page);
