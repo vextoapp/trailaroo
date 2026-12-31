@@ -64,7 +64,7 @@ export async function twoReleases(baseURL = ""): Promise<{ origin: string; next:
       if (url.startsWith("/serwist/sw.js")) body = slowly + body.replace(/(revision:")([^"]+)/g, (_, key, revision) => key + backwards(revision));
       const { "content-length": _, "transfer-encoding": __, ...rest } = up.headers;
       res.writeHead(up.statusCode ?? 502, rest).end(body);
-    }));
+    }).on("error", () => res.destroy())); // asked by a worker that was stopped
   });
   await new Promise<void>((done) => server.listen(0, "localhost", done));
   return {

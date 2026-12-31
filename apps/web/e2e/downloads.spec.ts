@@ -337,11 +337,21 @@ const LANDINGS: Record<string, (landing: Landing) => Promise<void>> = {
     details.go(); // the page it asks for next is the new release's
     // It takes over at once, or once the browser stops the idle old one: half a minute later, but never under Playwright.
     await expect(words(page)).toHaveText(/^(Paused|Works offline)/, { timeout: 20_000 });
-    if (await page.evaluate(async () => !(await navigator.serviceWorker.getRegistration())?.waiting)) return;
-    const browser = await page.context().newCDPSession(page);
-    await browser.send("ServiceWorker.enable");
-    await browser.send("ServiceWorker.stopAllWorkers");
-    await browser.detach();
+    // The app looks after its downloads too, so another try can start right after this one. The browser stops the old one
+    // only when it's idle, and one stopped in the middle of a request starts again: so between tries, until it's gone.
+    await expect(async () => {
+      const { waits, busy } = await page.evaluate(async () => {
+        const { held = [], pending = [] } = await navigator.locks.query();
+        return { waits: Boolean((await navigator.serviceWorker.getRegistration())?.waiting), busy: [...held, ...pending].some(({ name }) => name === "trailaroo-downloads") };
+      });
+      if (waits && !busy) {
+        const browser = await page.context().newCDPSession(page);
+        await browser.send("ServiceWorker.enable");
+        await browser.send("ServiceWorker.stopAllWorkers");
+        await browser.detach();
+      }
+      expect(waits).toBe(false);
+    }).toPass({ timeout: 20_000 });
   },
 };
 for (const [when, land] of Object.entries(LANDINGS)) {
