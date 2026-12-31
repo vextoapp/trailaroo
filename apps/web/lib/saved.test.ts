@@ -29,3 +29,20 @@ describe("whose saved trails they are, when the session marker can't be written"
     await vi.waitFor(() => expect(isSaved("b-walk")).toBe(false));
   });
 });
+
+describe("a trail's own change", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("stands until it's taken back, and then it's as it was", async () => {
+    vi.resetModules();
+    const { isSaved, savedHere, savedThere, setSaved } = await import("./saved");
+    expect([isSaved("a-walk"), savedHere("a-walk"), savedThere("a-walk")]).toEqual([false, undefined, undefined]);
+    setSaved("a-walk", true);
+    expect([isSaved("a-walk"), savedHere("a-walk"), savedThere("a-walk")]).toEqual([true, true, undefined]);
+    setSaved("a-walk", undefined);
+    expect([isSaved("a-walk"), savedHere("a-walk")]).toEqual([false, undefined]);
+  });
+});

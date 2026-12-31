@@ -9,26 +9,24 @@ let session: string | undefined;
 /** Goes up when it's forgotten. */
 let turn = 0;
 let asked = false;
-let saved = new Set<string>();
+/** The server's list, once it has answered. */
+let saved: Set<string> | undefined;
 /** Changed here: the list may have been asked for before that, so its answer doesn't undo it. */
 const changed = new Map<string, boolean>();
 
-/** What's saved, as far as it's known, by whoever is signed in now. The last person's is forgotten. */
-function current(): Set<string> {
+/** Forgets the last person's, if someone else is signed in now. */
+function current(): void {
   if (session !== sessionEpoch()) {
     session = sessionEpoch();
     turn++;
     asked = false;
-    saved = new Set();
+    saved = undefined;
     changed.clear();
   }
-  return saved;
 }
 
 // The marker may stay the same for the next person when it can't be written.
 if (typeof window !== "undefined") onSessionChange(() => { if (!sessionShared()) session = undefined; });
-
-const mark = (slug: string, on: boolean) => (on ? saved.add(slug) : saved.delete(slug));
 
 function load(): void {
   current();
@@ -41,23 +39,32 @@ function load(): void {
       current();
       if (turn !== asOf) return load();
       saved = new Set(Array.isArray(slugs) ? slugs.filter((s): s is string => typeof s === "string") : []);
-      for (const [slug, on] of changed) mark(slug, on);
       for (const l of listeners) l();
     })
     .catch(() => {});
 }
 
-/** Marks a trail saved or not here at once (the outbox sends the change). */
-export function setSaved(slug: string, on: boolean): void {
+/** Marks a trail saved or not here at once (the outbox sends the change). Undefined: as the server has it. */
+export function setSaved(slug: string, on: boolean | undefined): void {
   if (on && !isSaved(slug)) track("trail_saved"); // once per trail saved, not per extra list it's added to
-  saved = new Set(current());
-  changed.set(slug, on);
-  mark(slug, on);
+  current();
+  if (on === undefined) changed.delete(slug);
+  else changed.set(slug, on);
   for (const l of listeners) l();
 }
 
 /** The same as `useSaved`, at this moment. */
-export const isSaved = (slug: string): boolean => current().has(slug);
+export const isSaved = (slug: string): boolean => (savedHere(slug) ?? savedThere(slug)) === true;
+/** What was last done about it here, if anything. */
+export function savedHere(slug: string): boolean | undefined {
+  current();
+  return changed.get(slug);
+}
+/** What the server's list says, once it has answered. */
+export function savedThere(slug: string): boolean | undefined {
+  current();
+  return saved?.has(slug);
+}
 
 /** Whether this trail is in any of your lists; false when signed out. Loads the list once per page and person, after idle. */
 export function useSaved(slug: string): boolean {

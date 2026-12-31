@@ -962,7 +962,7 @@ for (const { name, entry, percent, lines, offers, offline } of STATES) {
 
 // ---------- Saving ----------
 
-const sheet = (page: Page) => page.getByRole("dialog", { name: /(Saved to|Removed from) Favourites/ });
+const sheet = (page: Page) => page.getByRole("dialog", { name: /^(Saved to|Removed from|Saved:|Save) / });
 const sheetBox = (page: Page) => sheet(page).locator(".dl");
 const sheetWords = (page: Page) => sheetBox(page).locator(".status-line");
 const favourites = (page: Page) => sheet(page).getByRole("checkbox", { name: /Favourites/ });
@@ -1254,31 +1254,31 @@ for (const what of ["ticking a list", "making a list"]) {
   });
 }
 
-/** With the lists still to answer: makes a list, which saves the trail there, and unticks it again. */
-async function makeAndUntick(page: Page): Promise<void> {
+/** With the lists still to answer: makes a list, which saves the trail there. */
+async function makeList(page: Page): Promise<Locator> {
   await sheet(page).getByRole("button", { name: "New list" }).click();
   const form = page.getByRole("dialog", { name: "New list" });
   await form.getByLabel("Name").fill("Weekend walks");
   await form.getByRole("button", { name: "Create" }).click();
   const made = sheet(page).getByRole("checkbox", { name: /Weekend walks/ });
   await expect(made).toBeChecked();
-  await made.uncheck();
+  return made;
 }
 
-for (const [then, end] of Object.entries({
-  "the lists fail": async (page, lists) => {
-    await lists.answer();
-    await settle(page);
-    await expect(sheet(page)).not.toContainText("Saved on this phone.");
-  },
+/** What becomes of the lists: they fail, the sheet is closed before they're here, or they answer. */
+const LISTS_END = {
+  "the lists fail": async (_page, lists) => lists.answer(),
   "the sheet is closed": async (page) => CLOSE.Done(page),
   "the lists answer": async (page, lists) => {
     await lists.answer();
-    await expect(favourites(page)).not.toBeChecked();
     await expect(sheet(page).getByRole("checkbox")).toHaveCount(2);
-    await expect(sheet(page).getByRole("checkbox", { name: /Weekend walks/ })).not.toBeChecked();
   },
-} satisfies Record<string, (page: Page, lists: Awaited<ReturnType<typeof hold>>) => Promise<void>>)) {
+} satisfies Record<string, (page: Page, lists: Awaited<ReturnType<typeof hold>>) => Promise<void>>;
+
+for (const [then, end] of Object.entries(LISTS_END)) {
+  const closed = then === "the sheet is closed";
+  const answered = then === "the lists answer";
+
   test(`a trail unticked before the lists are here stays unsaved when ${then}`, async ({ page, context }) => {
     await serveMap(context);
     await openSignedIn(page, "unticked");
@@ -1287,14 +1287,77 @@ for (const [then, end] of Object.entries({
     const sent = saves(context);
     await save(page);
     await lists.asked;
-    await makeAndUntick(page);
+    await (await makeList(page)).uncheck();
+    await expect(sheet(page)).toHaveAccessibleName(`Save ${NAME}`);
     await end(page, lists);
     await settle(page);
     expect(sent.map((s) => s.split(" ")[0])).toEqual(["PUT", "DELETE"]); // its own list, and nothing since
     expect(await savedOnServer(page)).toEqual([]);
     await expect(page.locator("[data-save]").first()).toHaveText("Save");
+    if (closed) return;
+    await expect(sheet(page)).toHaveAccessibleName(`Save ${NAME}`); // it was never in Favourites, so it isn't "Removed"
+    await expect(sheet(page)).not.toContainText("Saved on this phone.");
+    if (answered) await expect(favourites(page)).not.toBeChecked();
+  });
+
+  test(`a list made before the others are here leaves the trail in Favourites too when ${then}`, async ({ page, context }) => {
+    await serveMap(context);
+    await openSignedIn(page, "made");
+    await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+    const lists = await hold(context, /\/v1\/me\/lists\?/, then === "the lists fail");
+    await save(page);
+    await lists.asked;
+    const made = await makeList(page);
+    await expect(sheet(page)).toHaveAccessibleName("Saved to Favourites");
+    await end(page, lists);
+    const inFavourites = async () => z.array(z.looseObject({ system: z.string().nullish(), contains: z.boolean().optional() })).parse(await (await page.request.get(`/v1/me/lists?trail=${FIXTURE_SLUG}`)).json()).map((l) => l.contains);
+    await expect.poll(inFavourites).toEqual([true, true]);
+    await expect(page.locator("[data-save]").first()).toHaveText("Saved");
+    if (closed) return;
+    await expect(sheet(page)).toHaveAccessibleName("Saved to Favourites");
+    await expect(made).toBeChecked();
+    if (answered) await expect(favourites(page)).toBeChecked();
+    else await expect(sheet(page)).toContainText("Saved on this phone.");
+  });
+
+  test(`a saved trail still says so when a list made before the others are here is unticked and ${then}`, async ({ page, context }) => {
+    await serveMap(context);
+    await openSignedIn(page, "saved-before");
+    await save(page);
+    await expect(favourites(page)).toBeChecked();
+    await expect(sheetWords(page)).toHaveText([READY], { timeout: 20_000 });
+    await CLOSE.Done(page);
+    await page.reload(); // saved, by the list that's loaded
+    await expect(heart(page)).toHaveText("Saved");
+    const lists = await hold(context, /\/v1\/me\/lists\?/, then === "the lists fail");
+    await heart(page).click();
+    await lists.asked;
+    await (await makeList(page)).uncheck();
+    await expect(page.locator("[data-save]").first()).toHaveText("Saved");
+    await expect(sheetWords(page)).toHaveText([READY]);
+    await end(page, lists);
+    await settle(page);
+    await expect(page.locator("[data-save]").first()).toHaveText("Saved");
+    expect(await savedOnServer(page)).toEqual([FIXTURE_SLUG]);
+    if (closed) return;
+    await expect(sheetWords(page)).toHaveText([READY]);
+    await expect(sheetBox(page).getByRole("button", { name: "Delete download" })).toHaveCount(0);
+    await expect(sheet(page)).toHaveAccessibleName(answered ? "Saved to Favourites" : `Saved: ${NAME}. Change lists`);
   });
 }
+
+test("unticking the only list a trail is in doesn't say it was removed from Favourites", async ({ page, context }) => {
+  await serveMap(context);
+  await openInOtherList(page);
+  await heart(page).click();
+  await expect(sheet(page)).toHaveAccessibleName(`Saved: ${NAME}. Change lists`);
+  await sheet(page).getByRole("checkbox", { name: /Weekend walks/ }).uncheck();
+  await expect(sheet(page)).toHaveAccessibleName(`Save ${NAME}`);
+  await favourites(page).check();
+  await expect(sheet(page)).toHaveAccessibleName("Saved to Favourites");
+  await favourites(page).uncheck();
+  await expect(sheet(page)).toHaveAccessibleName("Removed from Favourites");
+});
 
 /** In another tab, the person signs out and someone else signs in. */
 async function someoneElseSignsIn(context: BrowserContext): Promise<void> {

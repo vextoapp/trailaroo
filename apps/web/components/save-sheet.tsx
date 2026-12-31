@@ -1,5 +1,6 @@
 "use client";
 import { type ApiList, apiListsSchema } from "@trailaroo/core/api";
+import { t } from "@trailaroo/core/client";
 import { ct } from "@trailaroo/core/community-i18n";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -10,7 +11,7 @@ import { Icon } from "@/components/icon";
 import { mayAutoDownload, useCanShow } from "@/lib/downloads/index-store";
 import { trailCount, visibilityLabel } from "@/lib/list-text";
 import { outbox } from "@/lib/outbox";
-import { isSaved, setSaved } from "@/lib/saved";
+import { savedHere, savedThere, setSaved } from "@/lib/saved";
 import { sessionEpoch } from "@/lib/signed-in";
 import { useLazy } from "@/lib/use-lazy";
 
@@ -44,32 +45,46 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
     if (isWanted(slug) && mayAutoDownload("save")) void start("waiting", async () => (await import("@/lib/downloads/downloader")).downloads.add(slug));
   }, [slug, start]);
 
+  /** Whether it was saved when this opened, by what was done here before or else by the server's list: the lists made here don't count. */
+  const before = useRef(savedHere(slug));
+  const wasSaved = useCallback(() => before.current ?? savedThere(slug), [slug]);
+
   /** Favourites by trail alone, for when the lists aren't known. Queued until there's signal. A trail that's in a list already stays as it is. */
   const saveUnseen = useCallback(() => {
-    if (isSaved(slug)) return;
+    if (wasSaved()) return;
+    before.current = true;
     void outbox().enqueue({ method: "PUT", path: `/v1/me/favourites/${slug}` });
     setSaved(slug, true);
     download();
-  }, [slug, download]);
+  }, [slug, download, wasSaved]);
 
-  /** A list has been ticked, unticked or made here. That stands, whatever the lists say when they answer. */
-  const chosen = useRef(false);
+  /** The lists haven't answered, and nothing has been saved in their place. */
+  const waiting = useRef(true);
+  /** All the lists are here, not just those made here. */
+  const [known, setKnown] = useState(false);
+  const allHere = useRef(false);
+  /** The lists unticked here. Before all of them are here that's a choice not to save it: Favourites isn't added. */
+  const [unticked, setUnticked] = useState<readonly string[]>([]);
+  const refused = useRef(false);
   const toggle = useCallback((list: ApiList, on: boolean) => {
     if (isOver()) return;
-    chosen.current = true;
     void outbox().enqueue({ method: on ? "PUT" : "DELETE", path: `/v1/lists/${list.id}/items/${slug}` });
     setLists((all) => {
       const next = (all ?? []).map((l) => (l.id === list.id ? { ...l, contains: on, count: l.count + (on ? 1 : -1) } : l));
-      setSaved(slug, next.some((l) => l.contains));
+      setSaved(slug, next.some((l) => l.contains) || (allHere.current ? false : before.current));
       return next;
     });
-    if (!on) return;
+    if (!on) {
+      setUnticked((ids) => [...ids, list.id]);
+      if (!allHere.current) refused.current = true;
+      return;
+    }
     setSaved(slug, true); // the sheet may close before the lists are drawn again
     download();
   }, [slug, download, isOver]);
 
-  /** The lists haven't answered, and nothing has been saved in their place. */
-  const waiting = useRef(true);
+  /** Lists made here before the others are. */
+  const made = useRef(new Set<string>());
   useEffect(() => {
     let alive = true;
     const wanted = () => alive && waiting.current && !isOver();
@@ -79,21 +94,17 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
         if (!wanted()) return;
         const all = apiListsSchema.parse(body);
         waiting.current = false;
-        if (chosen.current) {
-          return setLists((had = []) => {
-            const next = [...all.filter((l) => !had.some((h) => h.id === l.id)), ...had];
-            setSaved(slug, next.some((l) => l.contains));
-            return next;
-          });
-        }
-        setLists(all);
-        const fav = all.find((l) => l.system === "favourites");
-        if (fav && !all.some((l) => l.contains)) toggle(fav, true); // a first tap on Save means "save it"
+        allHere.current = true;
+        setKnown(true);
+        const others = all.filter((l) => !made.current.has(l.id)); // those made here are as they were left
+        setLists((had = []) => [...others, ...had]);
+        const fav = others.find((l) => l.system === "favourites");
+        if (fav && !refused.current && !others.some((l) => l.contains)) toggle(fav, true); // a first tap on Save means "save it"
       })
       .catch(() => {
         if (!wanted()) return;
         waiting.current = false;
-        if (chosen.current) return;
+        if (refused.current) return;
         saveUnseen();
         setOffline(true);
       });
@@ -104,16 +115,17 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
 
   /** Closed before the lists answered: the sheet has said it's saved, so it is. Not for whoever has signed in since. */
   const close = () => {
-    if (waiting.current && !chosen.current && sessionEpoch() === session) saveUnseen();
+    if (waiting.current && !refused.current && sessionEpoch() === session) saveUnseen();
     waiting.current = false;
     onClose();
   };
 
   /** In any list, once that's known. */
-  const saved = lists ? lists.some((l) => l.contains) : offline || undefined;
+  const saved = lists?.some((l) => l.contains) || (known ? false : offline || (lists && wasSaved()));
   const fav = lists?.find((l) => l.system === "favourites");
   // Until the lists load, opening the sheet has just saved it.
-  const title = lists && !fav?.contains ? ct("save.titleRemoved") : ct("save.title");
+  const inFavourites = known ? fav?.contains : offline || !unticked.length;
+  const title = inFavourites ? ct("save.title") : fav && unticked.includes(fav.id) ? ct("save.titleRemoved") : t(saved ? "save.saved" : "save.save", { name });
 
   return (
     <Sheet open onClose={close} title={title} foot={<button type="button" className="btn btn-primary" onClick={(e) => e.currentTarget.closest("dialog")?.close()}>{ct("save.done")}</button>}>
@@ -149,6 +161,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
             onClose={() => setCreating(false)}
             onSaved={(list) => {
               setCreating(false);
+              made.current.add(list.id);
               setLists((all) => [...(all ?? []), { ...list, contains: false }]);
               toggle({ ...list, contains: false }, true);
             }}
