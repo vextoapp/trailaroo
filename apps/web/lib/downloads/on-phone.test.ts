@@ -29,6 +29,12 @@ describe("itemsOf", () => {
     expect(stateOf([row({ active: undefined })], [said({ state: "newer-map" })])).toEqual(["waiting"]);
   });
 
+  it("never lets an old quick list hide a copy that works", () => {
+    for (const state of ["waiting", "downloading", "paused", "failed", "no-room"] as const) expect(stateOf([row()], [said({ state })])).toEqual(["ready"]);
+    expect(stateOf([row({ newerMap: true })], [said({ state: "waiting" })])).toEqual(["newer-map"]);
+    expect(stateOf([row({ broken: true })], [said({ state: "downloading" })])).toEqual(["downloading"]); // a repair
+  });
+
   it("shows one that had no room to begin, which has no row, but nothing else the database doesn't have", () => {
     const items = itemsOf([], [said({ state: "no-room" }), said({ osmId: 2 })]);
     expect(items).toEqual([{ osmId: 1, slug: "a-walk-1", name: undefined, entry: said({ state: "no-room" }) }]);

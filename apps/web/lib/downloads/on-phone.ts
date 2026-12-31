@@ -18,8 +18,8 @@ export function itemsOf(rows: Download[], listed: Item["entry"][]): Item[] {
     ...[...rows].sort((a, b) => b.addedAt - a.addedAt).map((row) => {
       const own = entryOf(row, false);
       const said = listed.find((e) => e.osmId === row.osmId);
-      // A full or blocked small storage keeps an old list, and that can't say a copy works.
-      const entry = said && (worksOffline(own) || !worksOffline(said)) ? said : own;
+      // A full or blocked small storage keeps an old list, and that can't say whether a copy works, only that one is broken.
+      const entry = said && (said.state === "broken" || worksOffline(said) === worksOffline(own)) ? said : own;
       return { osmId: row.osmId, slug: row.slug, name: row.name === row.slug ? undefined : row.name, entry };
     }),
   ];
