@@ -241,7 +241,7 @@ async function appBehind(baseURL = ""): Promise<{ origin: string; trail: (now: "
       let body = await up.text();
       if (moved) body = body.replaceAll(FIXTURE_SLUG, moved);
       else {
-        const list = JSON.parse(body) as { features: { properties: { slug: string } }[] };
+        const list = listSchema.parse(JSON.parse(body));
         body = JSON.stringify({ ...list, features: list.features.filter((f) => f.properties.slug !== FIXTURE_SLUG) });
       }
       return void res.writeHead(up.status, { "Content-Type": up.headers.get("content-type") ?? "" }).end(body);
@@ -934,7 +934,7 @@ const sheetBox = (page: Page) => sheet(page).locator(".dl");
 const sheetWords = (page: Page) => sheetBox(page).locator(".status-line");
 const favourites = (page: Page) => sheet(page).getByRole("checkbox", { name: /Favourites/ });
 const sheetViolations = (page: Page) => violationsIn(page, "dialog[open]");
-const savedOnServer = async (page: Page): Promise<string[]> => (await page.request.get("/v1/me/saved")).json();
+const savedOnServer = async (page: Page) => z.array(z.string()).parse(await (await page.request.get("/v1/me/saved")).json());
 
 /** Signs in and opens the trail page, with the app settled and in charge of its own pages. */
 async function openSignedIn(page: Page, tag: string): Promise<void> {
@@ -1820,7 +1820,7 @@ const autoOff = (page: Page) => page.addInitScript(() => localStorage.setItem("t
 
 /** Allows location, at the fixture trail's start. */
 async function atTheTrail(page: Page, context: BrowserContext): Promise<void> {
-  const { start } = (await (await page.request.get(`/v1/trails/${FIXTURE_SLUG}`)).json()) as { start: [number, number] };
+  const { start } = z.object({ start: z.tuple([z.number(), z.number()]) }).parse(await (await page.request.get(`/v1/trails/${FIXTURE_SLUG}`)).json());
   await startGps(context, page, start);
 }
 
