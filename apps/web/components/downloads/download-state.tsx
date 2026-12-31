@@ -20,7 +20,8 @@ const SAID: Partial<Record<DownloadState, OfflineMessageKey>> = {
   broken: "dl.broken", waiting: "dl.waiting", downloading: "dl.downloading", updating: "dl.updating", paused: "dl.paused", failed: "dl.failed", "no-room": "dl.noRoom", ready: "dl.ready",
 };
 const TONE = { "i-check": "live", "i-pause": "pending", "i-alert": "removed", "i-clock": undefined, "i-download": undefined } as const;
-type Line = { icon: keyof typeof TONE; words: string; size?: string; tone?: "pending" | "plain"; said?: boolean };
+/** `figures`: it has a percentage or a size, which is never read out, so a screen reader can always find it here. */
+type Line = { icon: keyof typeof TONE; words: string; size?: string; tone?: "pending" | "plain"; said?: boolean; figures?: boolean };
 
 const STOPPED: Record<NonNullable<Entry["stopped"]>, Line> = {
   paused: { icon: "i-pause", words: ot("dl.paused") },
@@ -31,9 +32,9 @@ const STOPPED: Record<NonNullable<Entry["stopped"]>, Line> = {
 export function linesFor(state: DownloadState, { percent = 0, bytes, unlisted }: { percent?: number; bytes?: number; unlisted?: boolean }, online: boolean): Line[] {
   switch (state) {
     case "waiting": return [{ icon: "i-clock", words: ot("dl.waiting") }];
-    case "downloading": return [{ icon: "i-download", words: ot("dl.downloadingPercent", { n: percent }) }];
-    case "updating": return [{ icon: "i-check", words: ot("dl.ready") }, { icon: "i-download", words: ot("dl.updatingPercent", { n: percent }) }];
-    case "ready": return [{ icon: "i-check", words: bytes ? ot("dl.readySize", { size: sizeOf(bytes) }) : ot("dl.ready") }];
+    case "downloading": return [{ icon: "i-download", words: ot("dl.downloadingPercent", { n: percent }), figures: true }];
+    case "updating": return [{ icon: "i-check", words: ot("dl.ready") }, { icon: "i-download", words: ot("dl.updatingPercent", { n: percent }), figures: true }];
+    case "ready": return [{ icon: "i-check", words: bytes ? ot("dl.readySize", { size: sizeOf(bytes) }) : ot("dl.ready"), figures: Boolean(bytes) }];
     case "newer-map": return [{ icon: "i-check", words: ot(online && !unlisted ? "dl.newerMap" : "dl.ready") }];
     case "broken": return [{ icon: "i-alert", tone: "pending", words: ot(unlisted ? "dl.brokenUnlisted" : "dl.broken") }];
     case "failed": return [unlisted ? { icon: "i-alert", words: ot("dl.failedUnlisted") } : STOPPED.failed];
@@ -147,7 +148,7 @@ export default function DownloadStateBox({ slug, starter, onRecord = false, inLi
           {(state === "newer-map" || state === "updating") && entry?.bytes && <> <span className="meta num">{sizeOf(entry.bytes)}</span></>}
         </span>
       )}
-      {lines.map((line) => <StatusLine key={line.icon} {...line} said={said === line.words || (covered && !stopped)} />)}
+      {lines.map((line) => <StatusLine key={line.icon} {...line} said={said === line.words || (covered && !stopped && !line.figures)} />)}
       {(state === "downloading" || state === "updating") && <div className="bar" aria-hidden="true"><span style={{ width: `${entry?.percent ?? 0}%` }} /></div>}
       {offer && !(starter && needsGuide) && (
         <button ref={(el) => () => { hadFocus.current = document.activeElement === el; }} type="button" className="btn" aria-label={inList && ot(`dl.${offer}Name`, { name: inList.name })} onClick={onTap}>

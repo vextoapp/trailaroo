@@ -645,6 +645,7 @@ test("a download is announced when it starts and when it ends, and focus stays w
   await page.keyboard.press("Enter");
   await expect(status(page)).toBeFocused();
   await expect(words(page)).toHaveText(READY, { timeout: 20_000 });
+  await expect(words(page)).not.toHaveAttribute("aria-hidden"); // its size is only there
   await expect(status(page)).toBeFocused();
   expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(["Waiting to download", "Downloading", "Works offline"]);
 });
@@ -908,11 +909,13 @@ for (const { name, entry, percent, lines, offers, offline } of STATES) {
       await expect(words(page)).toHaveText(lines);
       await expect(box(page).getByRole("button")).toHaveCount(offers ? 1 : 0);
       if (offers) await expect(button(page, offers)).toBeVisible();
-      // What the status line says isn't there a second time for screen readers.
+      // What the status line says isn't there a second time for screen readers. A percentage or a size is only here, so it is.
       const said = (await status(page).textContent()) ?? "";
       expect(said).not.toMatch(/\d/);
-      const read = await words(page).evaluateAll((all) => all.filter((n) => !n.closest("[aria-hidden=true]")).map((n) => n.textContent ?? ""));
-      if (said) expect(read.some((r) => r.includes(said) || said.includes(r))).toBe(false);
+      const read = await words(page).evaluateAll((all) => all.filter((n) => !n.closest("[aria-hidden=true]")).map((n) => (n.textContent ?? "").replace("\u00a0", " ")));
+      const figures = lines.filter((l) => /\d/.test(l));
+      expect(read).toEqual(expect.arrayContaining(figures));
+      if (said) expect(read.some((r) => !figures.includes(r) && (r.includes(said) || said.includes(r)))).toBe(false);
       else expect(read).toEqual(lines);
       expect(await violations(page)).toEqual([]);
     };
