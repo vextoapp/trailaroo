@@ -2561,6 +2561,27 @@ test("a phone database that's slow, or can't be read, is said to be, never shown
   await expect(page.getByRole("link", { name: /^Downloads/ })).not.toContainText("None yet");
 });
 
+for (const [where, url, none] of [["Saved", "/saved", NONE_YET], ["You", "/you", "None yet"]] as const) {
+  test(`${where} stops saying there are no downloads once the phone can't be read, until it can`, async ({ page }) => {
+    await page.goto(url);
+    const main = page.locator("main");
+    await expect(main).toContainText(none);
+    // Another tab adds one, and this tab's look at the database fails.
+    await page.evaluate(() => {
+      const { getAll } = IDBObjectStore.prototype;
+      IDBObjectStore.prototype.getAll = () => { throw new DOMException("no", "UnknownError"); };
+      Object.assign(window, { mend: () => { IDBObjectStore.prototype.getAll = getAll; } });
+    });
+    await setList(page, { state: "waiting" });
+    await expect(main).toContainText("Couldn't read the downloads on this phone. Close the app and open it again.");
+    await expect(main).not.toContainText(none);
+    await page.evaluate(() => (window as unknown as { mend: () => void }).mend());
+    await setList(page, { state: "paused" });
+    await expect(main).toContainText(none);
+    await expect(main).not.toContainText("Couldn't read the downloads");
+  });
+}
+
 test("lists that can't be loaded say so, and load on Try again", async ({ page, context }) => {
   await serveMap(context);
   await signInByEmail(page, newEmail("dl-lists"));

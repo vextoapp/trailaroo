@@ -76,7 +76,8 @@ export function useOnPhone(): OnPhone & { caughtUp: () => Promise<void> } {
         console.error("downloads", error);
         clearTimeout(slow);
         if (mine !== turn) return;
-        setFound(({ items, damaged, room }) => (items ? { items: items.map(asListed), damaged, room } : { trouble: "unreadable" }));
+        // None then may not be none now.
+        setFound(({ items, damaged, room }) => (items && (items.length > 0 || damaged) ? { items: items.map(asListed), damaged, room } : { trouble: "unreadable" }));
         shown();
       }
     };
