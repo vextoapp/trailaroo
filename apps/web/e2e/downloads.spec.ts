@@ -1194,6 +1194,61 @@ for (const how of ["answer", "fail"]) {
   });
 }
 
+/** In another tab, the person signs out and someone else signs in. */
+async function someoneElseSignsIn(context: BrowserContext): Promise<void> {
+  const other = await context.newPage();
+  await other.goto("/you");
+  await other.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(other.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await signInByEmail(other, newEmail("next-person"));
+  await other.close();
+}
+
+for (const how of ["fail", "haven't answered when it's closed"]) {
+  test(`the next person's save counts when the lists ${how}, though the last person had the trail saved`, async ({ page, context }) => {
+    await serveMap(context);
+    await openSignedIn(page, "first-person");
+    await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+    await save(page);
+    await expect.poll(() => savedOnServer(page)).toEqual([FIXTURE_SLUG]);
+    await CLOSE.Done(page);
+    await page.reload(); // saved, by the list that's loaded
+    await expect(heart(page)).toHaveText("Saved");
+    await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "on"));
+    await someoneElseSignsIn(context);
+    await expect(heart(page)).toHaveText("Save");
+    await context.route(/\/v1\/me\/lists\?/, (route) => (how === "fail" ? route.abort() : undefined));
+    await heart(page).click();
+    if (how === "fail") await expect(sheet(page)).toContainText("Saved on this phone.");
+    await CLOSE.Done(page);
+    await expect(heart(page)).toHaveText("Saved");
+    await expect.poll(() => savedOnServer(page)).toEqual([FIXTURE_SLUG]);
+    await expect(words(page)).toHaveText([READY], { timeout: 20_000 });
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+  });
+}
+
+test("the last person's saved trails, answered late, aren't taken for the next person's, whose own load", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "late-first-person");
+  let asked = 0;
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await context.route("**/v1/me/saved", async (route) => {
+    const mine = ++asked === 1 ? FIXTURE_SLUG : ACT_SLUG;
+    if (asked === 1) await held;
+    await route.fulfill({ json: [mine] });
+  });
+  await page.reload();
+  await expect.poll(() => asked).toBe(1);
+  await someoneElseSignsIn(context);
+  await expect.poll(() => asked).toBe(2);
+  go();
+  await settle(page);
+  await expect(heart(page)).toHaveText("Save");
+  expect(asked).toBe(2);
+});
+
 test("lists that don't answer leave a trail that's only in another list as it was", async ({ page, context }) => {
   await serveMap(context);
   await openInOtherList(page);
