@@ -30,7 +30,8 @@ export default function KeptNoteText({ slug }: { slug: string }) {
     const follow = async () => {
       if (kept ? kept.notFound : held.slug !== slug) {
         const { settleMissing } = await import("@/lib/downloads/upkeep");
-        const found = await settleMissing(held.slug);
+        // The kept page's own address wasn't found. Its download may have been moved since.
+        const found = await settleMissing(kept ? slug : held.slug);
         if (kept && typeof found === "object") location.replace(`/trails/${found.movedTo}`);
       } else if (!kept && held.unlisted) {
         // The trail is listed again: a new copy takes the mark away.

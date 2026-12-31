@@ -461,6 +461,38 @@ test("a renamed trail moves to its new address", async ({ page, context, baseURL
   }
 });
 
+test("a kept page whose trail was moved before its note loaded still goes to the new address", async ({ page, context, baseURL }) => {
+  await serveMap(context);
+  const app = await appBehind(baseURL);
+  const moved = FIXTURE_SLUG.replace("walk", "path");
+  try {
+    await downloadHere(page, app.origin + trailUrl);
+    await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off")); // the lost code isn't repaired meanwhile
+    const giveBack = await loseCode(page, context, "kept-note");
+    const failures = codeFailures(page);
+    app.trail({ at: moved });
+    await page.goto(app.origin + trailUrl);
+    await expect(page.locator("html[data-unlisted]")).toBeAttached();
+    await failures.gaveUp(1);
+    await giveBack();
+    // The app's own upkeep moves the download, as `settle` in upkeep.ts does.
+    await page.addScriptTag({ content: code });
+    await page.evaluate(async (slug) => {
+      const { downloads } = (window as unknown as WithDownloader).downloader;
+      for (const row of await downloads.read()) await downloads.run({ ...row, slug }, { map: false });
+    }, moved);
+    expect(await listed(page)).toMatchObject([{ osmId: OSM_ID, slug: moved, state: "ready" }]);
+    await expect(page).toHaveURL(app.origin + trailUrl);
+    await context.setOffline(true);
+    await context.setOffline(false); // the note's code is asked for again
+    await expect(page).toHaveURL(`${app.origin}/trails/${moved}`, { timeout: 15_000 });
+    await expect(heading(page)).toBeVisible();
+    await expect(note(page)).toHaveCount(0);
+  } finally {
+    app.close();
+  }
+});
+
 test("a kept page's note goes with it: with signal, the live page opened later doesn't say it's saved", async ({ page, context }) => {
   await serveMap(context);
   await downloadHere(page);
