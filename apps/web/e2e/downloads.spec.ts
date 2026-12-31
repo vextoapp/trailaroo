@@ -4,7 +4,7 @@ import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
-import { type BrowserContext, expect, type Locator, type Page, type Route, test } from "@playwright/test";
+import { type BrowserContext, expect, type Locator, type Page, type Request, type Route, test } from "@playwright/test";
 import { build } from "esbuild";
 import { z } from "zod";
 import type * as Downloader from "../lib/downloads/downloader";
@@ -484,7 +484,7 @@ test("a kept page whose trail was moved before its note loaded still goes to the
     app.trail({ at: moved });
     await page.goto(app.origin + trailUrl);
     await expect(page.locator("html[data-unlisted]")).toBeAttached();
-    await failures.gaveUp(1);
+    await failures.gaveUp(2);
     await giveBack();
     // The app's own upkeep moves the download, as `settle` in upkeep.ts does.
     await page.addScriptTag({ content: code });
@@ -500,6 +500,7 @@ test("a kept page whose trail was moved before its note loaded still goes to the
     await expect(heading(page)).toBeVisible();
     await expect(note(page)).toHaveCount(0);
   } finally {
+    await context.unrouteAll({ behavior: "ignoreErrors" });
     app.close();
   }
 });
@@ -824,15 +825,15 @@ for (const [what, entry, tap, line] of [
 
 /** Counts the page's own failed requests for code. `gaveUp(n)` waits for `n` more, and for the page to have acted on them: the loader asks twice for each file. */
 function codeFailures(page: Page): { gaveUp: (n: number) => Promise<void> } {
-  let failed = 0;
+  const failed = new Set<Request>(); // a 404 is a failed request too
   let seen = 0;
   const isCode = (url: string) => url.includes("/_next/static/chunks/") && url.endsWith(".js");
-  page.on("requestfailed", (r) => { if (isCode(r.url())) failed++; });
-  page.on("response", (r) => { if (isCode(r.url()) && !r.ok()) failed++; });
+  page.on("requestfailed", (r) => { if (isCode(r.url())) failed.add(r); });
+  page.on("response", (r) => { if (isCode(r.url()) && !r.ok()) failed.add(r.request()); });
   return {
     gaveUp: async (n) => {
-      await expect.poll(() => failed - seen).toBeGreaterThanOrEqual(n);
-      seen = failed;
+      await expect.poll(() => failed.size - seen).toBeGreaterThanOrEqual(n);
+      seen = failed.size;
       await page.evaluate(() => new Promise((done) => requestIdleCallback(done)));
     },
   };
