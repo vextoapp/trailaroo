@@ -219,9 +219,10 @@ const knowsOffline = (page: Page, context: BrowserContext) =>
 /** Loads `url` with no signal. Right after going offline Chrome sometimes cancels the navigation itself, so until it lands. */
 async function openOffline(page: Page, context: BrowserContext, url: string): Promise<void> {
   await context.setOffline(true);
+  await page.evaluate(() => Object.assign(window, { leaving: true })); // the page left may be a kept one too
   await expect(async () => {
     await page.evaluate((href) => location.assign(href), url).catch(() => {});
-    await expect(page.locator("html[data-saved-at]")).toBeAttached({ timeout: 2000 });
+    await page.waitForFunction(() => !("leaving" in window) && document.documentElement.dataset.savedAt !== undefined, undefined, { timeout: 2000 });
   }).toPass({ timeout: 15_000 });
   await knowsOffline(page, context);
 }
