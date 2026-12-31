@@ -1,13 +1,13 @@
 // Which trails the signed-in person has saved, for Save buttons. Tiny on purpose: Save buttons are in first-load JS.
 import { useEffect, useState } from "react";
 import { track } from "./lighthouse";
-import { isSignedIn } from "./signed-in";
+import { isSignedIn, sessionEpoch } from "./signed-in";
 
 let loaded: Promise<Set<string>> | undefined;
 const listeners = new Set<() => void>();
 let saved = new Set<string>();
-/** Changed here: the list may have been asked for before that, so its answer doesn't undo it. */
-const changed = new Map<string, boolean>();
+/** Changed here: the list may have been asked for before that, so its answer doesn't undo it. Only for who was signed in then. */
+const changed = new Map<string, { on: boolean; session: string }>();
 
 const mark = (slug: string, on: boolean) => (on ? saved.add(slug) : saved.delete(slug));
 
@@ -16,7 +16,7 @@ function load(): Promise<Set<string>> {
     .then((r) => (r.ok ? r.json() : []))
     .then((slugs: unknown) => {
       saved = new Set(Array.isArray(slugs) ? slugs.filter((s): s is string => typeof s === "string") : []);
-      for (const [slug, on] of changed) mark(slug, on);
+      for (const [slug, { on, session }] of changed) if (session === sessionEpoch()) mark(slug, on);
       for (const l of listeners) l();
       return saved;
     })
@@ -28,7 +28,7 @@ function load(): Promise<Set<string>> {
 export function setSaved(slug: string, on: boolean): void {
   if (on && !saved.has(slug)) track("trail_saved"); // once per trail saved, not per extra list it's added to
   saved = new Set(saved);
-  changed.set(slug, on);
+  changed.set(slug, { on, session: sessionEpoch() });
   mark(slug, on);
   for (const l of listeners) l();
 }

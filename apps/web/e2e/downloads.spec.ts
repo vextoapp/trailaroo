@@ -1171,6 +1171,27 @@ test("lists that don't answer leave a trail that's only in another list as it wa
   await expect(button(page, "Download")).toBeAttached();
 });
 
+test("someone else's list of saved trails doesn't get what was saved before they signed in", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "someone-else-saved");
+  await page.addInitScript(() => {
+    localStorage.setItem("ta-downloads-auto", "off");
+    // The list is asked for once the page is idle: not before `idle` is called.
+    const waiting: (() => void)[] = [];
+    window.requestIdleCallback = (fn) => waiting.push(() => fn({ didTimeout: false, timeRemaining: () => 50 }));
+    Object.assign(window, { idle: () => { for (const fn of waiting.splice(0)) fn(); } });
+  });
+  await context.route("**/v1/me/saved", (route) => route.fulfill({ json: [] }));
+  await page.reload();
+  await save(page);
+  await expect(favourites(page)).toBeChecked();
+  await CLOSE.Done(page);
+  await expect(heart(page)).toHaveText("Saved");
+  await page.evaluate(() => localStorage.setItem("ta-session", "another tab's sign-in")); // lib/signed-in.ts
+  await page.evaluate(() => (window as unknown as { idle: () => void }).idle());
+  await expect(heart(page)).toHaveText("Save");
+});
+
 for (const first of ["the lists", "Done"]) {
   test(`the lists answering as the sheet closes, ${first} first, saves once`, async ({ page, context }) => {
     await serveMap(context);
