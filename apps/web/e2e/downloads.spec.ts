@@ -1253,6 +1253,48 @@ for (const what of ["ticking a list", "making a list"]) {
   });
 }
 
+/** With the lists still to answer: makes a list, which saves the trail there, and unticks it again. */
+async function makeAndUntick(page: Page): Promise<void> {
+  await sheet(page).getByRole("button", { name: "New list" }).click();
+  const form = page.getByRole("dialog", { name: "New list" });
+  await form.getByLabel("Name").fill("Weekend walks");
+  await form.getByRole("button", { name: "Create" }).click();
+  const made = sheet(page).getByRole("checkbox", { name: /Weekend walks/ });
+  await expect(made).toBeChecked();
+  await made.uncheck();
+}
+
+for (const [then, end] of Object.entries({
+  "the lists fail": async (page, lists) => {
+    await lists.answer();
+    await settle(page);
+    await expect(sheet(page)).not.toContainText("Saved on this phone.");
+  },
+  "the sheet is closed": async (page) => CLOSE.Done(page),
+  "the lists answer": async (page, lists) => {
+    await lists.answer();
+    await expect(favourites(page)).not.toBeChecked();
+    await expect(sheet(page).getByRole("checkbox")).toHaveCount(2);
+    await expect(sheet(page).getByRole("checkbox", { name: /Weekend walks/ })).not.toBeChecked();
+  },
+} satisfies Record<string, (page: Page, lists: Awaited<ReturnType<typeof hold>>) => Promise<void>>)) {
+  test(`a trail unticked before the lists are here stays unsaved when ${then}`, async ({ page, context }) => {
+    await serveMap(context);
+    await openSignedIn(page, "unticked");
+    await page.evaluate(() => localStorage.setItem("ta-downloads-auto", "off"));
+    const lists = await hold(context, /\/v1\/me\/lists\?/, then === "the lists fail");
+    const sent = saves(context);
+    await save(page);
+    await lists.asked;
+    await makeAndUntick(page);
+    await end(page, lists);
+    await settle(page);
+    expect(sent.map((s) => s.split(" ")[0])).toEqual(["PUT", "DELETE"]); // its own list, and nothing since
+    expect(await savedOnServer(page)).toEqual([]);
+    await expect(page.locator("[data-save]").first()).toHaveText("Save");
+  });
+}
+
 /** In another tab, the person signs out and someone else signs in. */
 async function someoneElseSignsIn(context: BrowserContext): Promise<void> {
   const other = await context.newPage();

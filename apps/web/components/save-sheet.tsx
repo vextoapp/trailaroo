@@ -52,8 +52,11 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
     download();
   }, [slug, download]);
 
+  /** A list has been ticked, unticked or made here. That stands, whatever the lists say when they answer. */
+  const chosen = useRef(false);
   const toggle = useCallback((list: ApiList, on: boolean) => {
     if (isOver()) return;
+    chosen.current = true;
     void outbox().enqueue({ method: on ? "PUT" : "DELETE", path: `/v1/lists/${list.id}/items/${slug}` });
     setLists((all) => {
       const next = (all ?? []).map((l) => (l.id === list.id ? { ...l, contains: on, count: l.count + (on ? 1 : -1) } : l));
@@ -76,6 +79,13 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
         if (!wanted()) return;
         const all = apiListsSchema.parse(body);
         waiting.current = false;
+        if (chosen.current) {
+          return setLists((had = []) => {
+            const next = [...all.filter((l) => !had.some((h) => h.id === l.id)), ...had];
+            setSaved(slug, next.some((l) => l.contains));
+            return next;
+          });
+        }
         setLists(all);
         const fav = all.find((l) => l.system === "favourites");
         if (fav && !all.some((l) => l.contains)) toggle(fav, true); // a first tap on Save means "save it"
@@ -83,6 +93,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
       .catch(() => {
         if (!wanted()) return;
         waiting.current = false;
+        if (chosen.current) return;
         saveUnseen();
         setOffline(true);
       });
@@ -93,7 +104,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
 
   /** Closed before the lists answered: the sheet has said it's saved, so it is. Not for whoever has signed in since. */
   const close = () => {
-    if (waiting.current && !lists && sessionEpoch() === session) saveUnseen();
+    if (waiting.current && !chosen.current && sessionEpoch() === session) saveUnseen();
     waiting.current = false;
     onClose();
   };
