@@ -55,6 +55,8 @@ export const isAccountDelete = (e: OutboxEntry): boolean => e.method === "DELETE
 
 /** The API's code when the session isn't the account a write named. */
 const WRONG_ACCOUNT = "wrong_account";
+/** A request to delete an account other than `me`, who is signed in. */
+const isOthersDeletion = (e: OutboxEntry, me: string | undefined) => isAccountDelete(e) && e.owner !== undefined && me !== undefined && e.owner !== me;
 /** `owner`'s requests to delete their account that were cancelled, as another account had signed in. */
 export const cancelledDeletions = (entries: OutboxEntry[], owner: string): OutboxEntry[] =>
   entries.filter((e) => isAccountDelete(e) && e.owner === owner && e.error === WRONG_ACCOUNT);
@@ -188,13 +190,18 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
         do {
           again = false;
           const queued = (await db.outbox.orderBy("createdAt").toArray()).filter((e) => e.state === "queued");
+          // First, as a write that can't be sent ends the loop below before it reaches them.
+          if (queued.some(isAccountDelete)) {
+            const me = await account?.();
+            for (const e of queued) if (isOthersDeletion(e, me)) await cancelDeletion(e.key);
+          }
           let result: Awaited<ReturnType<typeof sendOne>> = "next";
           for (const entry of queued) {
             // A write waits while anyone but its owner is signed in; the writes behind it still go.
             const me = await account?.();
             const still = await db.outbox.get(entry.key); // discarded or sent (here or in another tab) since the queue was read?
             if (still?.state !== "queued") continue;
-            if (isAccountDelete(still) && still.owner !== undefined && me !== undefined && still.owner !== me) {
+            if (isOthersDeletion(still, me)) {
               await cancelDeletion(still.key);
               continue;
             }

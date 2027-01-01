@@ -178,6 +178,20 @@ describe("a write is only ever sent under the account it was written in", () => 
       expect(await waiting()).toEqual(cancelled);
       await backAgain();
     });
+    it("even if a write ahead of it can't be sent", async () => {
+      const { outbox } = await import("./outbox");
+      session = "no signal";
+      const ahead = await outbox().enqueue({ method: "PUT", path: "/v1/me/favourites/x", owner: "account-b" });
+      await outbox().enqueue({ method: "DELETE", path: "/v1/me", owner: "account-a" });
+      await idle();
+      signInElsewhere("account-b");
+      beforeWrite = () => { throw new TypeError("Failed to fetch"); };
+      await online();
+      expect(await waiting()).toEqual([{ owner: "account-b", state: "queued" }, ...cancelled]);
+      beforeWrite = () => {};
+      await outbox().discard(ahead);
+      await backAgain();
+    });
     it("as it's sent, when only the API knows", async () => {
       const { sendAndWait } = await import("./send");
       const { sessionEpoch } = await import("./signed-in");

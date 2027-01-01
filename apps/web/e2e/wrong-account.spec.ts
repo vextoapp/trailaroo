@@ -88,7 +88,9 @@ test("deleting an account just as someone else signs in deletes neither, says so
   await expect(sheet.getByRole("button", { name: "Delete my account" })).toHaveCount(0);
   await expect(sheet.locator(".sheet-foot").getByRole("button", { name: "Close" })).toBeFocused();
   expect(await serious(page)).toEqual([]);
+  const theirs = page.waitForRequest((r) => r.url().endsWith("/v1/me/contributions")); // not the first person's, still on the page
   await sheet.locator(".sheet-foot").getByRole("button", { name: "Close" }).click();
+  await theirs;
   await expect(page.getByText(`@${names[1]}`)).toBeVisible(); // whoever is signed in now
   await expect(page.locator("#you-h")).toBeFocused();
   expect(await handle(otherPage)).toBe(names[1]);

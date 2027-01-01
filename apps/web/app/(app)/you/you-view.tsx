@@ -152,7 +152,7 @@ export function YouView() {
             <WaitingWrites />
             <section aria-labelledby="contrib-h">
               <h2 id="contrib-h">{ct("you.contributions")}</h2>
-              <Contributions />
+              <Contributions key={state.me.id} />
               {state.me.trustLevel === 0 && state.me.role === "member" && <p className="meta" style={{ marginTop: "var(--space-2)" }}>{ct("you.newMemberNote")}</p>}
             </section>
             <section aria-labelledby="acct-h">
