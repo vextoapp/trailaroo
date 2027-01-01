@@ -961,9 +961,10 @@ describe("clearing everything once the account is deleted", () => {
       window.dispatchEvent(Object.assign(new Event("storage"), { key: MARK, newValue: String(at) }));
     };
 
-    it("goes by another tab's later mark after that, and keeps what was downloaded since", async () => {
+    // The later one may be dated earlier than this tab's 4000, by a clock put back.
+    it.each([6000, 3000])("goes by another tab's later mark after that, and keeps what was downloaded since, at %s", async (later) => {
       (await secondUnwritten(true)).mockRestore();
-      otherTabMarks(6000);
+      otherTabMarks(later);
       await tabAt(7000).add("far-3");
       localStorage.removeItem(MARK); // the other tab has cleared for it
       expect(clearMark()).toBeUndefined();
