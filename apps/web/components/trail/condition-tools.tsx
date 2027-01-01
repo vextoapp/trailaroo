@@ -47,6 +47,18 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
       setNow(Date.now());
     }
   }, [slug]);
+  // Until a fresh list has come, it's asked for again when signal or the page comes back.
+  const fresh = reports !== undefined;
+  useEffect(() => {
+    if (fresh) return;
+    const look = () => void (document.visibilityState === "visible" && refresh());
+    window.addEventListener("online", look);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      window.removeEventListener("online", look);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [fresh, refresh]);
   useEffect(() => {
     void refresh();
     if (location.hash === "#report-conditions") {

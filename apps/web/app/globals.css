@@ -217,6 +217,8 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .trail { --safety-height: 13rem; }
 @media (min-width: 720px) { .trail { --safety-height: 9.5rem; } }
 .trail .safety { display: grid; gap: var(--space-2); align-content: start; min-height: var(--safety-height); margin-top: var(--space-6); }
+/* A kept page with no reports left says when it was saved; the live page's words would be a claim about now. */
+[data-saved-at] .none-live, .safety:has(> .notice:not([hidden])) > .none-kept { display: none; }
 .safety-credits { margin-top: var(--space-3); }
 /* Weather at the trailhead and its computed conditions (mirror trail.html). The slot reserves about the panel's
    height before it loads, so the sections below don't move when it arrives. */
