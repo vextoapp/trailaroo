@@ -11,13 +11,6 @@ export function LazyConditionTools({ children, ...props }: Omit<ConditionToolsPr
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const Tools = useLazy(load, near ? undefined : notYet);
-  // A cached page (offline, or before the tools load) may hold reports that have since expired: hide them now.
-  useEffect(() => {
-    const now = Date.now();
-    for (const n of ref.current?.querySelectorAll<HTMLElement>("[data-expires-at]") ?? []) {
-      if (new Date(n.dataset.expiresAt ?? "").getTime() <= now) n.hidden = true;
-    }
-  }, []);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined" || location.hash === "#report-conditions") return setNear(true);

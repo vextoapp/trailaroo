@@ -1,5 +1,6 @@
 // Downloads through the real service worker, database and caches: looked after by the app itself, then from the trail
 // page. The first tests bundle the downloader and run it in a page of their own, to look at the upkeep alone.
+import { readFileSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -3594,4 +3595,126 @@ test.describe("Saved in a browser on an iPhone", () => {
     await expect(elsewhere(page)).toHaveCount(0);
     await expect(rowWords(page, ACT_NAME)).toHaveText([READY], { timeout: 30_000 });
   });
+});
+
+// ---------- Reports from hikers, past their time ----------
+
+/** A short trail with a water point, that no other test opens. */
+const REPORTED = { url: "/trails/terrys-creek-walk-9101830", api: "/v1/trails/terrys-creek-walk-9101830/conditions", water: "n11998011890" };
+const DAY_MS = 24 * 60 * 60 * 1000;
+const reportsHere = (page: Page) => page.locator("#conditions .notice").filter({ visible: true });
+
+/** Two hikers' reports, before the page is opened: mud for 3 days, and no water for 7. Reports from other runs may be there too. */
+async function report(page: Page, tag: string): Promise<void> {
+  await signInByEmail(page, newEmail(tag));
+  for (const data of [{ type: "muddy" }, { type: "tank-empty", waterPoi: REPORTED.water }]) {
+    const made = await page.request.post(REPORTED.api, { headers: { "Idempotency-Key": crypto.randomUUID(), origin: new URL(page.url()).origin }, data });
+    expect(made.status()).toBe(201);
+  }
+  // The server keeps the page for a minute or more. The build's own key has it made again now, with the reports.
+  const { preview } = z.object({ preview: z.object({ previewModeId: z.string() }) }).parse(JSON.parse(readFileSync(new URL("../.next/prerender-manifest.json", import.meta.url), "utf8")));
+  await page.request.get(REPORTED.url, { headers: { "x-prerender-revalidate": preview.previewModeId } });
+  const html = await (await page.request.get(REPORTED.url)).text();
+  expect(html).toContain("Reported muddy");
+  expect(html).toContain("Water at");
+}
+/** The conditions' own code is here: its button is. */
+const toolsHere = (page: Page) => page.locator("#conditions").getByRole("button", { name: "Report conditions" });
+
+for (const how of ["downloaded", "only visited"]) {
+  test(`an expired report never shows on a page that's ${how}, opened in flight mode`, async ({ page, context }) => {
+    await serveMap(context);
+    await report(page, "expired");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    if (how === "downloaded") await downloadHere(page, REPORTED.url);
+    else {
+      await page.goto(REPORTED.url);
+      await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+      await page.reload(); // now the service worker keeps it
+    }
+    await page.locator("#cond-h").scrollIntoViewIfNeeded();
+    await expect(toolsHere(page)).toBeVisible();
+    await expect(reportsHere(page).filter({ hasText: "muddy" }).first()).toBeVisible();
+    await page.waitForLoadState("networkidle");
+
+    await page.clock.install({ time: Date.now() + 4 * DAY_MS });
+    await page.addInitScript(() => {
+      // Everything about mud that's on show, whenever it is.
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      const look = () => {
+        for (const el of document.querySelectorAll<HTMLElement>("#conditions .notice")) if (el.textContent?.includes("muddy") && el.checkVisibility()) seen.push(document.readyState);
+      };
+      new MutationObserver(look).observe(document, { childList: true, subtree: true, attributes: true });
+      setInterval(look, 50);
+    });
+    await context.setOffline(true);
+    await expect(async () => {
+      await page.goto(REPORTED.url).catch(() => {});
+      await expect(page.locator("#cond-h")).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 15_000 });
+    await page.locator("#cond-h").scrollIntoViewIfNeeded();
+    await expect(toolsHere(page)).toBeVisible();
+    await settle(page);
+    await expect(reportsHere(page).filter({ hasText: "muddy" })).toHaveCount(0);
+    await expect(reportsHere(page).filter({ hasText: "Water at" }).first()).toBeVisible(); // it has 3 days left
+    expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen.filter((at) => at !== "loading"))).toEqual([]);
+  });
+}
+
+for (const [when, tools, by] of [
+  ["before its code is here, as time passes", false, "time"],
+  ["when only the page's own copy could be had, as time passes", true, "time"],
+  ["when only the page's own copy could be had, as the page comes back", true, "return"],
+  ["with a fresh list, as time passes", "fresh", "time"],
+  ["with a fresh list, as the page comes back", "fresh", "return"],
+] as const) {
+  test(`a report that expires on an open page goes, ${when}`, async ({ page, context }) => {
+    await serveMap(context);
+    await report(page, "expiring");
+    await page.clock.install();
+    if (!tools) await failCode(context, "vote-${", () => true);
+    if (tools !== "fresh") await context.route(`**${REPORTED.api}`, (route) => route.abort());
+    await page.goto(REPORTED.url);
+    await page.locator("#cond-h").scrollIntoViewIfNeeded();
+    if (tools) await expect(toolsHere(page)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect(reportsHere(page).filter({ hasText: "muddy" }).first()).toBeVisible();
+    await page.locator(".trail-map").scrollIntoViewIfNeeded();
+    const map = page.locator(".trail-map .map-canvas");
+    await expect(map).toHaveAttribute("data-water", new RegExp(`${REPORTED.water}:dry`));
+    await context.route(`**${REPORTED.api}`, (route) => route.abort());
+    /** Days go by: with the page open, or with the phone asleep, when its timers stop. */
+    const pass = async (days: number) => {
+      if (by === "time") return page.clock.fastForward(days * DAY_MS);
+      await page.clock.setSystemTime(Date.now() + 8 * days * DAY_MS);
+      await comeBack(page);
+    };
+    if (by === "time") {
+      await pass(4);
+      await expect(reportsHere(page).filter({ hasText: "muddy" })).toHaveCount(0);
+      await expect(reportsHere(page).filter({ hasText: "Water at" }).first()).toBeVisible();
+      await pass(4);
+    } else await pass(1);
+    await expect(reportsHere(page)).toHaveCount(0);
+    await expect(map).toHaveAttribute("data-water", "");
+    await expect(page.locator("#conditions")).not.toContainText("No current reports"); // nobody has said so
+  });
+}
+
+test("an expired report is hidden before any of the app's code runs", async ({ page, context }) => {
+  await serveMap(context);
+  await report(page, "no-code");
+  await page.evaluate(async () => { // it would bring the code from the phone
+    for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister();
+  });
+  await page.goto("about:blank");
+  await context.route("**/_next/static/chunks/*.js", (route) => route.abort());
+  await page.goto(REPORTED.url);
+  await expect(reportsHere(page).filter({ hasText: "muddy" }).first()).toBeVisible();
+  await page.clock.install({ time: Date.now() + 4 * DAY_MS });
+  await page.reload();
+  await expect(page.locator("#cond-h")).toBeVisible();
+  await expect(reportsHere(page).filter({ hasText: "Water at" }).first()).toBeVisible();
+  await expect(reportsHere(page).filter({ hasText: "muddy" })).toHaveCount(0);
 });

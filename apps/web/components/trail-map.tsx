@@ -518,7 +518,12 @@ export default function TrailMap(props: Props) {
     if (p.mode !== "one") return;
     mapRef.current?.getSource<maplibregl.GeoJSONSource>("pois")?.setData(poisFC(p.pois, water));
   }, [water]);
-  // And drop a mark when its report expires, even if the page stays open.
+  // And drop a mark when its report expires, even if the page stays open, or the phone has slept (timers stop then).
+  useEffect(() => {
+    const look = () => setNow(Date.now());
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
   useEffect(() => {
     const next = Math.min(...conditions.map((r) => (r.kind === "water" && r.expiresAt ? Date.parse(r.expiresAt) : Infinity)).filter((t) => t > now));
     if (!Number.isFinite(next)) return;
