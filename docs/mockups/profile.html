@@ -27,6 +27,8 @@
   body:not([data-wait="choose"]) .wait-choose, body:not([data-wait="other"]) .wait-other { display: none; }
   body[data-store="many"] [data-store-in]:not([data-store-in="many"]), body[data-store="one"] [data-store-in]:not([data-store-in="one"]), body[data-store="empty"] [data-store-in]:not([data-store-in="empty"]), body[data-store="loading"] [data-store-in]:not([data-store-in="loading"]), body[data-store="slow"] [data-store-in]:not([data-store-in="slow"]), body[data-store="unreadable"] [data-store-in]:not([data-store-in="unreadable"]), body[data-store="cannot"] [data-store-in]:not([data-store-in="cannot"]) { display: none; }
   .log-note { margin-top: var(--space-2); }
+  body:not([data-del="refused"]) .del-refused, body[data-del="refused"] .del-ask, body:not([data-del="later"]) .del-later { display: none; }
+  .del-later { margin-bottom: var(--space-4); }
 </style>
 </head>
 <body data-screen="profile" data-store="many">
@@ -48,6 +50,12 @@
       <button type="button" data-set="wait=choose" aria-pressed="false">Needs you</button>
       <button type="button" data-set="wait=other" aria-pressed="false">Another account's</button>
     </div>
+    <span class="meta">Delete account:</span>
+    <div class="segmented" role="group" aria-label="Delete account state" style="flex-wrap: wrap; border-radius: var(--radius-m)">
+      <button type="button" data-set="del=ask" aria-pressed="true">Asking</button>
+      <button type="button" data-set="del=refused" aria-pressed="false">Another account signed in</button>
+      <button type="button" data-set="del=later" aria-pressed="false">Told when they're back</button>
+    </div>
     <span class="meta">Offline storage:</span>
     <div class="segmented" role="group" aria-label="Offline storage state" style="flex-wrap: wrap; border-radius: var(--radius-m)">
       <button type="button" data-set="store=many" aria-pressed="true">Downloads</button>
@@ -58,6 +66,12 @@
       <button type="button" data-set="store=unreadable" aria-pressed="false">Phone unreadable</button>
       <button type="button" data-set="store=cannot" aria-pressed="false">Private window</button>
     </div>
+  </div>
+  <!-- The request was cancelled after its sheet had closed. Only its own account sees this, the next time it's signed in here; never anyone else. -->
+  <div class="notice del-later" data-severity="warning" role="status">
+    <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
+    <div><strong>Your account wasn't deleted.</strong> You asked on Sun 23 Nov, but another account signed in on this phone before it went through, so the request was cancelled. If you still want to, use Delete account on this page.</div>
+    <div class="actions"><button type="button" class="btn" data-set="del=ask">OK</button></div>
   </div>
   <div class="profile-head">
     <span class="avatar l" aria-hidden="true">AC</span>
@@ -184,7 +198,15 @@
         </form>
       </section>
 
-      <section class="sheet-demo" aria-labelledby="del-title">
+      <!-- Another account signed in (another tab, say) as the request went: it's cancelled, never sent later. Close shows the page of whoever is signed in now. -->
+      <section class="sheet-demo del-refused" aria-labelledby="delno-title">
+        <div class="sheet-head"><h2 id="delno-title">Your account wasn't deleted</h2></div>
+        <div class="sheet-body">
+          <p role="alert">Another account signed in on this phone, so your request was cancelled. To delete your account, sign in to it again and use Delete account.</p>
+          <div class="actions"><button type="button" class="btn btn-primary">Close</button></div>
+        </div>
+      </section>
+      <section class="sheet-demo del-ask" aria-labelledby="del-title">
         <div class="sheet-head"><h2 id="del-title">Delete your account?</h2></div>
         <form class="sheet-body" onsubmit="return false">
           <p>Your reviews, photos, condition reports and lists are deleted now, and your account within 30 days. Trail descriptions you wrote that are already published stay under their open licence, credited to “a former member”.</p>

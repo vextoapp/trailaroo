@@ -19,6 +19,7 @@ const Logbook = dynamic(() => import("@/components/you/logbook").then((m) => m.L
 // If it can't load, only the row is missing, and it's tried again when signal comes back.
 const loadStorageRow = () => import("@/components/downloads/storage-row");
 const always = () => true;
+const DeletionCancelled = dynamic(() => import("@/components/you/deletion-cancelled").then((m) => m.DeletionCancelled), { ssr: false });
 const WaitingWrites = dynamic(() => import("@/components/you/waiting-writes").then((m) => m.WaitingWrites), { ssr: false });
 
 type Me = { id: string; name: string; handle: string; image: string | null; trustLevel: number; role: "member" | "steward" | "staff" };
@@ -132,6 +133,7 @@ export function YouView() {
       )}
       {state.kind === "signed-in" && (
         <>
+          <DeletionCancelled key={state.me.id} account={state.me.id} />
           <div className="profile-head">
             <span className="avatar l" aria-hidden="true">{initials(state.me.name)}</span>
             <div className="who">
@@ -150,7 +152,7 @@ export function YouView() {
             <WaitingWrites />
             <section aria-labelledby="contrib-h">
               <h2 id="contrib-h">{ct("you.contributions")}</h2>
-              <Contributions />
+              <Contributions key={state.me.id} />
               {state.me.trustLevel === 0 && state.me.role === "member" && <p className="meta" style={{ marginTop: "var(--space-2)" }}>{ct("you.newMemberNote")}</p>}
             </section>
             <section aria-labelledby="acct-h">
@@ -216,6 +218,11 @@ export function YouView() {
         <DeleteAccountSheet
           account={state.me.id}
           onClose={() => setSheet(undefined)}
+          onCancelled={() => {
+            setSheet(undefined);
+            document.getElementById("you-h")?.focus();
+            void load();
+          }}
           onDeleted={() => {
             setSheet(undefined);
             void import("@/lib/outbox").then((m) => m.dropWritesOf(state.me.id)).catch(() => {});

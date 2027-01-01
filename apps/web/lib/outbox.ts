@@ -53,6 +53,14 @@ export const inSession = (e: OutboxEntry, epoch: string): boolean =>
   e.session !== undefined ? e.session === epoch : !isAccountDelete(e) && e.createdAt >= Number.parseFloat(epoch);
 export const isAccountDelete = (e: OutboxEntry): boolean => e.method === "DELETE" && e.path === "/v1/me";
 
+/** The API's code when the session isn't the account a write named. */
+const WRONG_ACCOUNT = "wrong_account";
+/** A request to delete an account other than `me`, who is signed in. */
+const isOthersDeletion = (e: OutboxEntry, me: string | undefined) => isAccountDelete(e) && e.owner !== undefined && me !== undefined && e.owner !== me;
+/** `owner`'s requests to delete their account that were cancelled, as another account had signed in. */
+export const cancelledDeletions = (entries: OutboxEntry[], owner: string): OutboxEntry[] =>
+  entries.filter((e) => isAccountDelete(e) && e.owner === owner && e.error === WRONG_ACCOUNT);
+
 /**
  * `autoFlush: false` lets tests decide when sending happens. `account` is who is signed in now: only their writes are
  * sent. `onAccountDeleted` runs as soon as the API says so, however late. `by` says who a new write is by; `epoch` changes whenever the session does (signed-in.ts), so an answer that crossed a change isn't trusted.
@@ -76,6 +84,21 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       void flush();
     }, backoffMs(attempts));
   };
+
+  /**
+   * Another account is signed in, so a request to delete this one is over: it's never done later, by surprise. Its
+   * entry stays, to tell its owner (cancelledDeletions).
+   */
+  async function cancelDeletion(key: string): Promise<void> {
+    const cancelled = await db.outbox.where("key").equals(key).and((e) => e.state === "queued").modify({ state: "failed", error: WRONG_ACCOUNT });
+    if (cancelled) emit({ type: "failed", key, status: 409, error: WRONG_ACCOUNT });
+  }
+
+  async function cancelOthersDeletions(queued: OutboxEntry[]): Promise<void> {
+    if (!queued.some(isAccountDelete)) return;
+    const me = await account?.();
+    for (const e of queued) if (isOthersDeletion(e, me)) await cancelDeletion(e.key);
+  }
 
   /**
    * "next": go on to the next entry. The others keep the order and stop. "offline": the request got no answer.
@@ -104,14 +127,23 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     if (res.ok) {
       await db.outbox.delete(entry.key);
       emit({ type: "sent", key: entry.key, status: res.status, body });
+      // Asked for twice, it's done once: the other would only be refused, and then look as if it hadn't been done.
+      if (isAccountDelete(entry))
+        for (const e of await db.outbox.toArray())
+          if (isAccountDelete(e) && e.owner === entry.owner) {
+            await db.outbox.delete(e.key);
+            emit({ type: "sent", key: e.key, status: res.status, body });
+          }
       return "next";
     }
+    const wrongAccount = res.status === 409 && (body as { error?: string } | null)?.error === WRONG_ACCOUNT;
+    if (wrongAccount && isAccountDelete(entry)) await cancelDeletion(entry.key);
     // The session changed while it was on its way: a refusal may be about someone else's session. It stays queued,
     // and is sent again (answered for the session it then goes under, since keys are per account).
     if (entry.owner !== undefined && epoch() !== asOf) return "next";
-    if (res.status === 409 && (body as { error?: string } | null)?.error === "wrong_account") {
+    if (wrongAccount) {
       emit({ type: "wrong-account" });
-      return "next"; // nothing was saved: it waits for its owner
+      return "next"; // nothing was saved: it waits for its owner, unless it was cancelled
     }
     if (res.status === 401) {
       emit({ type: "sign-in-needed" });
@@ -164,17 +196,24 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
         do {
           again = false;
           const queued = (await db.outbox.orderBy("createdAt").toArray()).filter((e) => e.state === "queued");
+          // First, as a write that can't be sent ends the loop below before it reaches them.
+          await cancelOthersDeletions(queued);
           let result: Awaited<ReturnType<typeof sendOne>> = "next";
           for (const entry of queued) {
             // A write waits while anyone but its owner is signed in; the writes behind it still go.
             const me = await account?.();
             const still = await db.outbox.get(entry.key); // discarded or sent (here or in another tab) since the queue was read?
             if (still?.state !== "queued") continue;
+            if (isOthersDeletion(still, me)) {
+              await cancelDeletion(still.key);
+              continue;
+            }
             const owned = account ? await ownedBy(still, me) : still;
             if (!owned) continue;
             result = await sendOne(owned);
             if (result !== "next") break;
           }
+          if (result !== "next") await cancelOthersDeletions(queued); // someone may have signed in since the start
           if (result === "stop") break;
         } while (again);
       } finally {
@@ -253,6 +292,12 @@ export const isRecordingWrite = (e: OutboxEntry) => e.path.startsWith("/v1/activ
  */
 export async function dropRecordingWrites(box: { entries: () => Promise<OutboxEntry[]>; discard: (key: string) => Promise<void> }): Promise<void> {
   for (const e of await box.entries()) if (isRecordingWrite(e)) await box.discard(e.key);
+}
+
+/** Once its owner has been told. */
+export async function forgetCancelledDeletions(owner: string): Promise<void> {
+  const box = outbox();
+  for (const e of cancelledDeletions(await box.entries(), owner)) await box.discard(e.key);
 }
 
 /** Drops everything a deleted account still had waiting: there's no one left to send it as. */

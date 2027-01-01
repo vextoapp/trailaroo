@@ -188,6 +188,19 @@ describe("outbox", () => {
     expect(await box.entries()).toEqual([]);
   });
 
+  it.each([["the server asks to wait", 503], ["signal drops", "offline"]] as const)("cancels a deletion of an account when another signs in during the sending and %s", async (_what, answer) => {
+    const api = fakeApi([answer, 201, 200]);
+    const who = ["account-a"]; // as the sending starts; then B, whose own write goes first
+    const box = createOutbox({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, fetch: api.fetch, name: `t${n++}`, autoFlush: false, account: async () => who.shift() ?? "account-b" });
+    await box.enqueue({ method: "PUT", path: "/v1/b", owner: "account-b" });
+    await box.enqueue({ method: "DELETE", path: "/v1/me", owner: "account-a" });
+    await box.flush();
+    expect((await box.entries()).map((e) => [e.path, e.state])).toEqual([["/v1/b", "queued"], ["/v1/me", "failed"]]);
+    who.push(...Array<string>(10).fill("account-a")); // A is back before it's tried again
+    await box.flush();
+    expect(api.calls.map((c) => c.path)).toEqual(["/v1/b"]);
+  });
+
   it("doesn't take a refusal as final when the session changed while the write was on its way", async () => {
     let epoch = "1";
     const api = fakeApi([{ status: 404, error: "not_found" }, 200]);
