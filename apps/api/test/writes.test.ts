@@ -163,8 +163,8 @@ describe("screening", () => {
 
   it("stops calling the AI once the month's cap is spent; Members still publish, New members wait", async () => {
     const db = api.database.db;
-    const now = () => new Date("2027-01-15T00:00:00Z");
-    await db.insert(aiUsage).values({ month: "2027-01", usd: 5 }).onConflictDoNothing();
+    const now = () => new Date("2099-01-15T00:00:00Z");
+    await db.insert(aiUsage).values({ month: "2099-01", usd: 5 }).onConflictDoNothing();
     const spy = vi.fn(ok);
     expect((await screenPost({ db, screener: spy, capUsd: 5, now }, { kind: "review", text: "Nice" }, member)).state).toBe("live");
     expect((await screenPost({ db, screener: spy, capUsd: 5, now }, { kind: "review", text: "Nice" }, newbie)).state).toBe("pending");
@@ -173,7 +173,7 @@ describe("screening", () => {
 
   it("never spends past the cap when posts are screened in parallel", async () => {
     const db = api.database.db;
-    const now = () => new Date("2027-03-01T00:00:00Z");
+    const now = () => new Date("2099-03-01T00:00:00Z");
     const spy = vi.fn(ok);
     await Promise.all(Array.from({ length: 5 }, () => screenPost({ db, screener: spy, capUsd: 0.004, now }, { kind: "review", text: "Nice" }, member)));
     expect(spy).toHaveBeenCalledTimes(2); // 2 × the 0.002 estimate fits under 0.004
@@ -192,10 +192,10 @@ describe("screening", () => {
 
   it("adds each call's cost to the month's spend", async () => {
     const db = api.database.db;
-    const now = () => new Date("2027-02-01T00:00:00Z");
+    const now = () => new Date("2099-02-01T00:00:00Z");
     await screenPost({ db, screener: ok, capUsd: 5, now }, { kind: "review", text: "Nice" }, member);
     await screenPost({ db, screener: ok, capUsd: 5, now }, { kind: "review", text: "Nice" }, member);
-    const [row] = await db.select().from(aiUsage).where(eq(aiUsage.month, "2027-02"));
+    const [row] = await db.select().from(aiUsage).where(eq(aiUsage.month, "2099-02"));
     expect(row?.calls).toBe(2);
     expect(row?.usd).toBeCloseTo(0.002, 6);
   });
