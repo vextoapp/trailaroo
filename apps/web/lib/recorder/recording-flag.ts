@@ -5,6 +5,9 @@ import { useSyncExternalStore } from "react";
 const KEY = "trailaroo.recording";
 const EVENT = "trailaroo:recording";
 
+/** A recording open in this tab that storage couldn't be told of. */
+let here = false;
+
 /** Returns false if storage blocked the write (the keeper then never mounts, so the record screen holds the screen lock itself). */
 export function setRecordingFlag(on: boolean): boolean {
   let written = true;
@@ -15,6 +18,7 @@ export function setRecordingFlag(on: boolean): boolean {
     /* storage blocked: the dot just doesn't show */
     written = false;
   }
+  here = on && !written;
   window.dispatchEvent(new Event(EVENT));
   return written;
 }
@@ -26,6 +30,8 @@ export const recordingFlag = (): boolean => {
     return false;
   }
 };
+/** The same, and true for one in this tab even when storage is blocked. */
+export const isRecording = (): boolean => here || recordingFlag();
 const subscribe = (notify: () => void) => {
   const onStorage = (e: StorageEvent) => e.key === KEY && notify();
   window.addEventListener(EVENT, notify);

@@ -12,7 +12,7 @@ import { canDownload } from "@/lib/downloads/index-store";
 import { watchForMap } from "@/lib/downloads/watch-for-map";
 import { gapLines, trackLines } from "@/lib/recorder/track-lines";
 import { useHeld } from "../downloads/use-held";
-import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "../map/basemap";
+import { basemapStyle, createMap, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "../map/basemap";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const lineFC = (lines: Position[][]): FeatureCollection =>
@@ -49,6 +49,8 @@ type Props = { trail?: FollowTrail; points: Point[]; pauses: Span[]; gaps: Gap[]
   frame?: [Position, Position];
   /** While set, tapping the map (or Enter, for its centre) picks a point instead of doing nothing. */
   onPick?: (at: Position) => void;
+  /** This browser can't draw a map (no WebGL). */
+  onCannot?: () => void;
 };
 
 /** Each source's data. A map source handed new data has its worker cut it up, and every tile in view drawn, again. */
@@ -118,7 +120,7 @@ export default function RecordMap(props: Props) {
     const start = first.here ? ([first.here.lon, first.here.lat] as Position) : (lonLat(first.points.at(-1)) ?? first.trail?.start);
     const [w, s, e, n] = ACTIVE_REGION.bbox;
     const whole = first.fit && first.points.length > 1 ? bbox([first.points.map((p): Position => [p.lon, p.lat])]) : undefined;
-    const map = new maplibregl.Map({
+    const map = createMap({
       container: node,
       style: buildStyle(first),
       center: start ?? [(w + e) / 2, (s + n) / 2],
@@ -131,6 +133,7 @@ export default function RecordMap(props: Props) {
       fadeDuration: 0,
       attributionControl: { compact: true },
     });
+    if (!map) return latest.current.onCannot?.();
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     const resize = new ResizeObserver(() => map.resize());

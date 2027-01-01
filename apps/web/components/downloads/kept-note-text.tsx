@@ -1,8 +1,9 @@
 "use client";
-import { APP_NAME, DEFAULT_LOCALE } from "@trailaroo/core/client";
+import { APP_NAME } from "@trailaroo/core/client";
 import { ot } from "@trailaroo/core/offline-i18n";
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
+import { dayOf } from "@/lib/downloads/day-of";
 import { WithAppName } from "./app-name";
 import { heldFor, useHeld, useOnline } from "./use-held";
 
@@ -13,11 +14,6 @@ function keptPage(slug: string): { at: number; notFound: boolean } | undefined {
   if (savedAt === undefined || (loaded && new URL(loaded.name).pathname !== `/trails/${slug}`)) return undefined;
   return { at: Number(savedAt), notFound: unlisted !== undefined };
 }
-
-const dayOf = (at: number): string => {
-  const sameYear = new Date(at).getFullYear() === new Date().getFullYear();
-  return new Intl.DateTimeFormat(DEFAULT_LOCALE, { day: "numeric", month: "long", year: sameYear ? undefined : "numeric" }).format(at);
-};
 
 export default function KeptNoteText({ slug }: { slug: string }) {
   const [kept] = useState(() => keptPage(slug));

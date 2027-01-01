@@ -36,17 +36,37 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
 
   // Bumped when the list unmounts or the trail changes, so a fetch still in flight never shares another trail's copy.
   const generation = useRef(0);
+  // Answers can come out of order on weak signal: one asked for before the list on screen is too old.
+  const asked = useRef(0);
+  const shown = useRef(0);
   const refresh = useCallback(async () => {
     const mine = generation.current;
+    const turn = ++asked.current;
     const res = await fetch(`/v1/trails/${slug}/conditions`, { cache: "no-store" }).catch(() => undefined);
     if (!res?.ok) return;
     const parsed = apiConditionListSchema.safeParse(await res.json());
-    if (parsed.success && mine === generation.current) {
+    if (parsed.success && mine === generation.current && turn > shown.current) {
+      shown.current = turn;
       setReports(parsed.data);
       shareConditions(slug, parsed.data);
       setNow(Date.now());
     }
   }, [slug]);
+  // Until a fresh list has come, it's asked for again when signal or the page comes back, and now and then: weak signal
+  // can fail without the phone ever saying it's offline.
+  const fresh = reports !== undefined;
+  useEffect(() => {
+    if (fresh) return;
+    const look = () => void (document.visibilityState === "visible" && refresh());
+    const timer = setInterval(look, 30_000);
+    window.addEventListener("online", look);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", look);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [fresh, refresh]);
   useEffect(() => {
     void refresh();
     if (location.hash === "#report-conditions") {

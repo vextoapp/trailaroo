@@ -3638,6 +3638,8 @@ test.describe("Saved in a browser on an iPhone", () => {
 
 /** A short trail with a water point, that no other test opens. */
 const REPORTED = { url: "/trails/terrys-creek-walk-9101830", api: "/v1/trails/terrys-creek-walk-9101830/conditions", water: "n11998011890" };
+/** One nobody has reported on. */
+const NO_REPORTS = "/trails/pioneer-creek-walk-16102614";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const reportsHere = (page: Page) => page.locator("#conditions .notice").filter({ visible: true });
 
@@ -3699,6 +3701,44 @@ for (const how of ["downloaded", "only visited"]) {
   });
 }
 
+test("with weak signal the phone never notices, the reports are asked for again", async ({ page, context }) => {
+  await page.clock.install();
+  let lost = true;
+  await context.route("**/v1/trails/*/conditions", (route) => (lost ? route.abort("timedout") : route.continue()));
+  await page.goto(NO_REPORTS);
+  await page.locator("#cond-h").scrollIntoViewIfNeeded();
+  await expect(toolsHere(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  lost = false;
+  const answered = page.waitForResponse((r) => r.url().endsWith("/conditions") && r.ok());
+  await page.clock.runFor(31_000);
+  await answered;
+});
+
+test("an answer that took long never takes away the newer reports", async ({ page, context }) => {
+  await page.clock.install();
+  let answerFirst = () => {};
+  const first = new Promise<void>((done) => { answerFirst = done; });
+  let asked = 0;
+  const muddy = { id: "r1", kind: "condition", type: "muddy", note: null, waterPoi: null, author: "Sam", createdAt: new Date().toISOString(), expiresAt: null, unconfirmed: false, disputed: false, confirmations: 0, mine: false, state: "live" };
+  await context.route("**/v1/trails/*/conditions", async (route) => {
+    if (++asked > 1) return route.fulfill({ json: [muddy] });
+    await first;
+    return route.fulfill({ json: [] });
+  });
+  await page.goto(NO_REPORTS);
+  await page.locator("#cond-h").scrollIntoViewIfNeeded();
+  await expect(toolsHere(page)).toBeVisible();
+  await expect.poll(() => asked).toBe(1);
+  await page.clock.runFor(31_000);
+  await expect(reportsHere(page).filter({ hasText: "muddy" }).first()).toBeVisible();
+  const late = page.waitForEvent("requestfinished", (r) => r.url().endsWith("/conditions"));
+  answerFirst();
+  await late;
+  await page.clock.runFor(1000);
+  await expect(reportsHere(page).filter({ hasText: "muddy" }).first()).toBeVisible();
+});
+
 for (const [when, tools, by] of [
   ["before its code is here, as time passes", false, "time"],
   ["when only the page's own copy could be had, as time passes", true, "time"],
@@ -3736,6 +3776,36 @@ for (const [when, tools, by] of [
     await expect(reportsHere(page)).toHaveCount(0);
     await expect(map).toHaveAttribute("data-water", "");
     await expect(page.locator("#conditions")).not.toContainText("No current reports"); // nobody has said so
+  });
+}
+
+// A kept page can only say what was reported when it was saved (docs/mockups/trail.html).
+for (const [what, tag] of [["had no reports when it was saved", undefined], ["has only reports that have expired since", "all-expired"]] as const) {
+  test(`a kept page that ${what} says when that was, and shows newer ones once there's signal`, async ({ page, context }) => {
+    await serveMap(context);
+    const url = tag ? REPORTED.url : NO_REPORTS;
+    if (tag) await report(page, tag);
+    else await page.goto("/");
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await downloadHere(page, url);
+    await page.waitForLoadState("networkidle");
+    const day = new Intl.DateTimeFormat("en-AU", { day: "numeric", month: "long" }).format(Date.now());
+    await page.clock.install({ time: Date.now() + 8 * DAY_MS });
+    await context.setOffline(true);
+    await expect(async () => {
+      await page.goto(url).catch(() => {});
+      await expect(page.locator("html[data-saved-at]")).toBeAttached({ timeout: 2000 });
+    }).toPass({ timeout: 15_000 });
+    await page.locator("#cond-h").scrollIntoViewIfNeeded();
+    await expect(toolsHere(page)).toBeVisible();
+    const words = page.locator("#conditions p.meta").filter({ visible: true });
+    await expect(words).toHaveText([new RegExp(`^No current reports from hikers in the copy saved on ${day}( \\d{4})?\\. There may be newer ones\\. They show when you have signal\\.$`)]);
+    await expect(reportsHere(page)).toHaveCount(0);
+
+    await page.clock.setSystemTime(Date.now());
+    await context.route(`**/v1/trails/*/conditions`, (route) => route.fulfill({ json: [] }));
+    await context.setOffline(false);
+    await expect(words).toHaveText(["No current reports from hikers. Seen something on the trail? Report it."]);
   });
 }
 

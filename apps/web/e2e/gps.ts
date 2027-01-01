@@ -16,15 +16,16 @@ export async function startGps(context: BrowserContext, page: Page, at: Position
  * Walk `path` at `speedMps`: one fix a second of page-clock time, from the start to the end of the path.
  * `offsetM(i)` moves fix i that many metres east of the path (to simulate leaving the trail).
  * `skipFrames` jumps each second instead of playing it, which leaves out the map's animation frames: the same fixes at the
- * same times, several times faster. Returns the last position.
+ * same times, several times faster. `arrived` waits until the page has been given a position: on a busy machine one can come
+ * late, in the same moment as the next, which the recorder then takes for a glitch. Returns the last position.
  */
 export async function walk(
   context: BrowserContext,
   page: Page,
   path: Position[],
-  o: { speedMps?: number; accuracy?: number; offsetM?: (i: number) => number; skipFrames?: boolean } = {},
+  o: { speedMps?: number; accuracy?: number; offsetM?: (i: number) => number; skipFrames?: boolean; arrived?: (at: Position) => Promise<void> } = {},
 ): Promise<Position> {
-  const { speedMps = 1.4, accuracy = 5, offsetM = () => 0, skipFrames = false } = o;
+  const { speedMps = 1.4, accuracy = 5, offsetM = () => 0, skipFrames = false, arrived } = o;
   const segs = path.slice(1).map((b, i) => dist(path[i] as Position, b));
   const total = segs.reduce((a, b) => a + b, 0);
   const at = (d: number): Position => {
@@ -49,6 +50,7 @@ export async function walk(
     const east = offsetM(i) / (M_PER_DEG * Math.cos((lat * Math.PI) / 180));
     last = [lon + east, lat];
     await context.setGeolocation({ longitude: last[0], latitude: last[1], accuracy });
+    await arrived?.(last);
     await (skipFrames ? page.clock.fastForward(1000) : page.clock.runFor(1000));
     if (d >= total) return last;
   }

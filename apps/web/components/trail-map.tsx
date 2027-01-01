@@ -18,7 +18,7 @@ import { TILES_URL } from "@/lib/tiles";
 import { useHeld } from "./downloads/use-held";
 import { SCRUB_EVENT } from "./elevation-profile";
 import type { Photo } from "./home-photos";
-import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "./map/basemap";
+import { basemapStyle, createMap, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "./map/basemap";
 import { PhotoCredit } from "./photo-credit";
 import type { Flight, FlyState } from "./trail/flyover";
 
@@ -235,9 +235,11 @@ function buildStyle(data: string | FeatureCollection, scrub: FeatureCollection, 
   };
 }
 
-type Props =
+/** `onCannot`: this browser can't draw a map (no WebGL). */
+type Props = { onCannot?: () => void } & (
   | { mode: "all"; label: string; trails: readonly MapTrail[]; focus: BBox; onArea: (bbox: BBox) => void; closedKey: [label: string, item: string] }
-  | ({ mode: "one"; label: string; lines: [number, number][][]; bbox: [number, number, number, number]; lengthM: number; labels: MapColourLabels; tourLabels: TourLabels } & OneTrail);
+  | ({ mode: "one"; label: string; lines: [number, number][][]; bbox: [number, number, number, number]; lengthM: number; labels: MapColourLabels; tourLabels: TourLabels } & OneTrail)
+);
 
 /** MapLibre map of all trails (Explore) or one trail (trail page). Client-only, loaded lazily. */
 export default function TrailMap(props: Props) {
@@ -347,7 +349,7 @@ export default function TrailMap(props: Props) {
       ? "/trails.geojson"
       : { type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "MultiLineString", coordinates: props.lines } }] };
     const one = () => (props.mode === "one" ? { trail: props, colour: colourNow.current, water: waterNow.current } : undefined);
-    const map = new maplibregl.Map({
+    const map = createMap({
       container: node,
       style: buildStyle(data, EMPTY, all ? explore.current : undefined, one()),
       bounds: props.mode === "one" ? props.bbox : props.focus,
@@ -358,6 +360,7 @@ export default function TrailMap(props: Props) {
       attributionControl: { compact: true },
       cooperativeGestures: !all,
     });
+    if (!map) return latest.current.onCannot?.();
     mapRef.current = map;
     const listeners = new AbortController(); // DOM listeners added below, removed with the map
     if (props.mode === "all") fittedTo.current = props.focus.join();

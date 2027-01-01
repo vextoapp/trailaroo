@@ -29,6 +29,16 @@ export function ensureProtocol(): DownloadsDb {
   return downloads;
 }
 
+/** A map, or undefined in a browser that can't draw one: MapLibre throws with WebGL missing or blocked. */
+export function createMap(options: maplibregl.MapOptions): maplibregl.Map | undefined {
+  try {
+    return new maplibregl.Map(options);
+  } catch (error) {
+    console.error("map", error);
+    return undefined;
+  }
+}
+
 /** Whether the phone holds map tiles at `at`, so a map there can be drawn with no connection. */
 export const storedAt = (at: Position) => coversPoint(ensureProtocol(), at);
 

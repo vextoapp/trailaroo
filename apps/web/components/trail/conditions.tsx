@@ -2,6 +2,7 @@ import type { ApiCondition } from "@trailaroo/core/api";
 import { ct } from "@trailaroo/core/community-i18n";
 import { ConditionItem } from "./condition-item";
 import { LazyConditionTools } from "./lazy-condition-tools";
+import { NoneKept } from "./none-kept";
 
 export type WaterPoint = { osm: string; name?: string };
 
@@ -18,7 +19,8 @@ export function Conditions({ slug, trailName, reports, waterPoints }: { slug: st
       <div className="section-head"><h2 id="cond-h">{ct("cond.heading")}</h2></div>
       <LazyConditionTools slug={slug} trailName={trailName} waterPoints={waterPoints}>
         <div className="safety">
-          {reports.length ? reports.map((r) => <ConditionItem key={r.id} report={r} waterPoints={waterPoints} />) : <p className="meta">{ct("cond.none")}</p>}
+          {reports.length ? reports.map((r) => <ConditionItem key={r.id} report={r} waterPoints={waterPoints} />) : <p className="meta none-live">{ct("cond.none")}</p>}
+          <NoneKept words={ct("cond.noneKept")} />
         </div>
       </LazyConditionTools>
       {/* biome-ignore lint/security/noDangerouslySetInnerHtml: static script, no user input */}

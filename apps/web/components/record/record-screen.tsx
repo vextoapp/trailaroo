@@ -3,12 +3,12 @@ import { formatDistance, KEEP_OPEN_SEEN_KEY, type Position } from "@trailaroo/co
 import type { FollowTrail } from "@trailaroo/core/navigation";
 import { rt } from "@trailaroo/core/record-i18n";
 import { type Point, presetFor } from "@trailaroo/core/recording";
-import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as z from "zod/mini";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
+import { NoMap } from "@/components/no-map";
 import { readStored, writeStored } from "@/lib/device-store";
 import type { LocationSource } from "@/lib/location";
 import { alertNote } from "@/lib/recorder/alert-note";
@@ -29,9 +29,8 @@ import { PocketScreen, pocketAlert } from "./pocket-screen";
 import { ElsewherePanel, ReadyPanel, type StartOptions } from "./ready-panel";
 import { RouteBack, useWays, type Way, wayText } from "./route-back";
 import { LocalSummary } from "./summary";
+import { useRecordMap } from "./use-record-map";
 import { useTrailDownload } from "./use-trail-download";
-
-const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
 
 const seenSchema = z.literal(true);
 /** The finished recording whose summary was left: coming back to Record starts afresh (the logbook still has it). */
@@ -246,6 +245,8 @@ export default function RecordScreen() {
   const here = snap?.lastFix ?? track.at(-1);
   const at: Position | undefined = here && [here.lon, here.lat];
   const start0: Position | undefined = track[0] && [track[0].lon, track[0].lat];
+  const map = useRecordMap(active); // not before Start: many only look at this screen
+  const onMap = map.Shown !== undefined;
   const ways = useWays({ on: active && !pocket, here: at, trail: open?.trail, off: open?.offRoute?.off === true, start: start0 });
 
   const tryAgain = () => rec && void rec.resume().catch(console.error);
@@ -283,7 +284,7 @@ export default function RecordScreen() {
   };
   /** Shows a line back on the map: both ends in view, so the map stops following. */
   const showWay = (way: Way) => {
-    if (!at) return;
+    if (!at || !onMap) return;
     setFollow(false);
     setFrame([at, way.to]);
     document.querySelector(".live-map")?.scrollIntoView({ block: "nearest" });
@@ -399,6 +400,7 @@ export default function RecordScreen() {
           <OffRouteBanner
             way={r.offRoute?.off ? ways.ways.trail : undefined}
             quiet={r.onPurpose === true}
+            onMap={onMap}
             paused={paused}
             heading={ways.heading}
             onRouteBack={() => {
@@ -413,33 +415,37 @@ export default function RecordScreen() {
       </div>
       <div className="map-col">
         <div className="map live-map">
-          <RecordMap
-            trail={r.trail} points={track} pauses={r.pauses} gaps={r.gaps} here={snap.lastFix} followMe={follow} onUserMove={() => setFollow(false)}
-            back={ways.lines} point={ways.point} heading={ways.heading} frame={frame} onPick={ways.picking ? ways.pick : undefined}
-          />
-          <div className="map-controls">
-            <button type="button" className="btn btn-icon" aria-pressed={follow} aria-label={rt("record.map.centre")} onClick={() => setFollow(true)}>
-              <Icon id="i-locate" />
-            </button>
-            <button
-              type="button" className="btn btn-icon" aria-pressed={ways.picking} aria-label={rt("record.compass.button")}
-              onClick={() => {
-                if (!ways.picking) setFollow(false); // so the map holds still to be tapped
-                ways.togglePicking();
-              }}
-            >
-              <Icon id="i-compass" />
-            </button>
-          </div>
+          {map.Shown && (
+            <map.Shown
+              trail={r.trail} points={track} pauses={r.pauses} gaps={r.gaps} here={snap.lastFix} followMe={follow} onUserMove={() => setFollow(false)}
+              back={ways.lines} point={ways.point} heading={ways.heading} frame={frame} onPick={ways.picking ? ways.pick : undefined} onCannot={map.onCannot}
+            />
+          )}
+          {map.why ? <NoMap why={map.why} rest={rt("record.map.without")} onAgain={map.again} /> : onMap && (
+            <div className="map-controls">
+              <button type="button" className="btn btn-icon" aria-pressed={follow} aria-label={rt("record.map.centre")} onClick={() => setFollow(true)}>
+                <Icon id="i-locate" />
+              </button>
+              <button
+                type="button" className="btn btn-icon" aria-pressed={ways.picking} aria-label={rt("record.compass.button")}
+                onClick={() => {
+                  if (!ways.picking) setFollow(false); // so the map holds still to be tapped
+                  ways.togglePicking();
+                }}
+              >
+                <Icon id="i-compass" />
+              </button>
+            </div>
+          )}
         </div>
-        {ways.picking && (
+        {ways.picking && onMap && (
           <p className="meta">
             {ways.picked && ways.ways.point ? <><strong>{rt("record.compass.picked")}</strong> {wayText(ways.ways.point, ways.heading)}</> : rt("record.compass.help")}
           </p>
         )}
         {/* Always mounted, so what's added to it is read out: the help, then each point picked, once. */}
         <p className="visually-hidden" role="status" aria-atomic="false">
-          <span>{ways.picking && (ways.picked ? `${rt("record.compass.picked")} ${wayText(ways.picked)}` : rt("record.compass.help"))}</span>{" "}
+          <span>{ways.picking && onMap && (ways.picked ? `${rt("record.compass.picked")} ${wayText(ways.picked)}` : rt("record.compass.help"))}</span>{" "}
           <span>{ways.noCompass && rt("record.compass.noCompass")}</span>
         </p>
       </div>
@@ -447,7 +453,7 @@ export default function RecordScreen() {
         {r.trail && <FollowPanel rec={r} trail={r.trail} movingS={numbers.movingS} distanceM={numbers.distanceM} now={now} at={at} start={start0} note={alerts} />}
         <div className="ways">
           {ways.noCompass && <p className="meta">{rt("record.compass.noCompass")}</p>}
-          <RouteBack ways={ways} onShow={showWay} />
+          <RouteBack ways={ways} onMap={onMap} onShow={showWay} />
         </div>
         <div className="controls">
           <button type="button" className="btn btn-primary pause" onClick={() => void command(async () => (paused ? rec?.unpause() : rec?.pause()))}>

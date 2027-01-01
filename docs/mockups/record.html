@@ -62,6 +62,14 @@
   .map-col { display: flex; flex-direction: column; gap: var(--space-2); }
   .live-map { flex: 1; min-height: 300px; }
   .live .notice .btn { white-space: normal; padding-block: var(--space-2); } /* long choices wrap, so nothing overflows at 320 px */
+  /* No map. A browser that can't draw one: the box shrinks to its words, so the numbers move up. One that didn't load keeps its place, since it may still come. */
+  .no-map { display: none; }
+  body:is([data-map="cannot"], [data-map="failed"]) .live-map > :not(.no-map), body:is([data-map="cannot"], [data-map="failed"]) .on-map { display: none; }
+  body[data-map="cannot"] .map-cannot, body[data-map="failed"] .map-failed { display: grid; gap: var(--space-3); place-content: center; justify-items: center; padding: var(--space-4); text-align: center; }
+  .map-failed { position: absolute; inset: 0; }
+  .no-map p { max-width: 36ch; }
+  body[data-map="cannot"] .live-map { flex: none; min-height: 0; background: var(--surface); }
+  @media (max-width: 1023px) { body[data-map="cannot"] .live { min-height: 0; } }
   .panel { background: var(--surface); border-radius: var(--radius-l); padding: var(--space-4); display: grid; gap: var(--space-4); }
   .big { --cols: 3; text-align: center; }
   .big .value { font-size: clamp(2rem, 9vw, var(--step-4)); }
@@ -171,6 +179,11 @@
       <button type="button" data-set="dl=updating" aria-pressed="false">Updating</button>
       <button type="button" data-set="dl=missing" aria-pressed="false">Pieces missing</button>
       <button type="button" data-set="dl=cannot" aria-pressed="false">Browser can't keep it</button>
+    </div>
+    <div class="segmented" role="group" aria-label="The map while recording">
+      <button type="button" data-set="map=ok" aria-pressed="true">Map shows</button>
+      <button type="button" data-set="map=cannot" aria-pressed="false">Browser can't draw it</button>
+      <button type="button" data-set="map=failed" aria-pressed="false">Map didn't load</button>
     </div>
     <div class="segmented" role="group" aria-label="Loading the trail">
       <button type="button" data-set="load=ok" aria-pressed="true">Trail loaded</button>
@@ -328,7 +341,7 @@
       </div>
       <div class="notice loud" data-severity="danger" role="status" data-in="offroute">
         <svg class="icon" aria-hidden="true"><use href="icons.svg#i-alert"/></svg>
-        <div><h2>You're 40 m off the trail</h2><p>The trail is to your left, bearing 215° from true north (south-west). The map draws a line back to it.</p></div>
+        <div><h2>You're 40 m off the trail</h2><p>The trail is to your left, bearing 215° from true north (south-west).<span class="on-map"> The map draws a line back to it.</span></p></div>
         <div class="actions"><button type="button" class="btn btn-primary">Route back to trail</button><button type="button" class="btn" data-set="state=recording">I'm going this way on purpose</button></div>
       </div>
       <!-- Paused by hand while off the trail: nothing checks the trail until they resume, so no distance or direction here. The row below still gives them. -->
@@ -371,10 +384,13 @@
         <button type="button" class="btn btn-icon" aria-label="Compass bearing to a point" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-compass"/></svg></button>
       </div>
       <p class="attribution">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, Protomaps, Mapterhorn</p>
+      <!-- Recording, the stats and the directions in words never depend on the map. Centre on me and picking a point need it, so they go too. -->
+      <div class="no-map map-cannot" role="status"><p><strong>This browser can't show the map.</strong> Recording works without it.</p></div>
+      <div class="no-map map-failed" role="status"><p><strong>The map didn't load.</strong> Recording works without it.</p><button type="button" class="btn" data-set="map=ok">Try again</button></div>
     </div>
-    <!-- Beside the map while a point is being picked. A hidden status that is always there reads out the help, then each result once. -->
-    <p class="meta pick-help">Tap the map for the distance and bearing to that point. With a keyboard, move the map and press Enter for its centre.</p>
-    <p class="meta pick-done"><strong>The point you picked:</strong> 1.2 km in a straight line, to your right, bearing 312° from true north (north-west)</p>
+    <!-- Beside the map, and not there without one, while a point is being picked. A hidden status that is always there reads out the help, then each result once. -->
+    <p class="meta pick-help on-map">Tap the map for the distance and bearing to that point. With a keyboard, move the map and press Enter for its centre.</p>
+    <p class="meta pick-done on-map"><strong>The point you picked:</strong> 1.2 km in a straight line, to your right, bearing 312° from true north (north-west)</p>
     </div>
 
     <section class="panel" aria-labelledby="live-h" data-text-version>
@@ -444,7 +460,7 @@
         </div>
       </div>
       <ul class="rows back">
-        <li class="when-trail" data-in="offroute pausedoff"><button type="button" class="row" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><span class="grow"><strong>Route back to trail</strong><span class="meta">40 m in a straight line, to your left, bearing 215° from true north (south-west)</span></span><span class="end">On the map</span></button></li>
+        <li class="when-trail" data-in="offroute pausedoff"><button type="button" class="row" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-route"/></svg><span class="grow"><strong>Route back to trail</strong><span class="meta">40 m in a straight line, to your left, bearing 215° from true north (south-west)</span></span><span class="end on-map">On the map</span></button></li>
         <!-- The way back to the trail is drawn whenever they're off it, so that row is always pressed. The start's and the picked point's are drawn when asked for. -->
         <li><button type="button" class="row" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-flag"/></svg><span class="grow"><strong>Back to start</strong><span class="meta"><span class="start-far">3.1 km</span><span class="start-gap">1.5 km</span><span class="start-near">20 m</span> in a straight line, behind you, bearing 241° from true north (south-west)</span></span></button></li>
       </ul>

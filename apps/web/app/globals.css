@@ -39,6 +39,9 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 .preview-banner { margin-bottom: var(--space-4); }
 .map > .map-canvas { position: absolute; inset: 0; } /* beats .maplibregl-map { position: relative } */
 .map-status { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-4); text-align: center; color: var(--text-muted); pointer-events: none; } /* the map stays usable while the basemap loads */
+/* In a map's place when there's none. */
+.no-map { position: absolute; inset: 0; display: grid; gap: var(--space-3); place-content: center; justify-items: center; padding: var(--space-4); text-align: center; }
+.no-map p { max-width: 36ch; }
 .maplibregl-ctrl-attrib { font-family: var(--font-sans); }
 
 /* ---------- Golden hour, app layout (mirrors docs/mockups home, explore, trail) ---------- */
@@ -193,11 +196,18 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .tour-card .tour-nav .btn { padding: 0 var(--space-4); }
 .tour-card .tour-nav .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 .tour-card .tour-nav .count { font-size: var(--step--1); font-variant-numeric: tabular-nums; margin-right: auto; }
-/* Under 480 px the bar or card sits below the map, so it never covers the route: the map box grows to hold it. */
+/* Under 480 px the mode buttons, bar or card sit below the map, clear of the credits (two lines there) and the keys. The
+   box is the map's shape plus a row that is kept before the buttons come, so the page below doesn't move. */
 @media (max-width: 479px) {
-  .trail .trail-map:has(> :is(.fly-bar, .tour-card)) { aspect-ratio: auto; display: grid; gap: var(--space-2); background: none; }
-  .trail .trail-map:has(> :is(.fly-bar, .tour-card)) > .map-canvas { position: relative; inset: auto; aspect-ratio: 7 / 5; }
-  .trail .trail-map > :is(.fly-bar, .tour-card) { position: static; box-shadow: none; }
+  .trail .trail-map { aspect-ratio: auto; display: grid; grid-template-rows: auto minmax(var(--tap), auto); gap: var(--space-2); border-radius: 0; background: none; }
+  .trail .mapcard:has(> .trail-map) { border-radius: 0; background: none; }
+  .trail .trail-map:has(> .no-map[data-why="cannot"]) { grid-template-rows: auto; }
+  .trail .trail-map::before { content: ""; grid-area: 1 / 1; aspect-ratio: 7 / 5; border-radius: var(--radius-m); background: var(--map-land); }
+  .trail .trail-map > :is(.map-canvas, .map-status, .no-map) { position: relative; inset: auto; grid-area: 1 / 1; }
+  .trail .trail-map > .map-canvas { border-radius: var(--radius-m); }
+  .trail .trail-map > :is(.map-modes, .fly-bar, .tour-card) { position: static; grid-row: 2; }
+  .trail .trail-map > .map-modes { flex-wrap: wrap; }
+  .trail .trail-map > .map-modes > .btn, .trail .trail-map > :is(.fly-bar, .tour-card) { box-shadow: none; }
 }
 .trail details.text-version summary { cursor: pointer; font-size: var(--step--1); font-weight: 650; color: var(--accent); min-height: var(--tap); display: flex; align-items: center; }
 .route-words { margin-top: var(--space-2); }
@@ -209,6 +219,8 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .trail { --safety-height: 13rem; }
 @media (min-width: 720px) { .trail { --safety-height: 9.5rem; } }
 .trail .safety { display: grid; gap: var(--space-2); align-content: start; min-height: var(--safety-height); margin-top: var(--space-6); }
+/* A kept page with no reports left says when it was saved; the live page's words would be a claim about now. */
+[data-saved-at] .none-live, .safety:has(> .notice:not([hidden])) > .none-kept { display: none; }
 .safety-credits { margin-top: var(--space-3); }
 /* Weather at the trailhead and its computed conditions (mirror trail.html). The slot reserves about the panel's
    height before it loads, so the sections below don't move when it arrives. */
@@ -244,6 +256,10 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 @media (min-width: 1024px) { .live { grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto minmax(0, 1fr); } .live .banner-slot { grid-column: 1 / -1; } .live .map-col { grid-row: 2; grid-column: 1; } .live .panel { grid-row: 2; grid-column: 2; align-self: start; margin-top: 0; } }
 .map-col { display: flex; flex-direction: column; gap: var(--space-2); }
 .live-map { flex: 1; min-height: 300px; }
+/* A browser that can't draw a map: the box shrinks to its words, so the numbers move up. One that didn't load keeps its place, since it may still come. */
+.live-map:has(> .no-map[data-why="cannot"]) { flex: none; min-height: 0; aspect-ratio: auto; background: var(--surface); }
+.live-map > .no-map[data-why="cannot"] { position: static; }
+@media (max-width: 1023px) { .live:has(.no-map[data-why="cannot"]) { min-height: 0; } }
 .live-map .map-status { place-items: start center; padding: var(--space-4) 80px; text-align: center; color: var(--text); } /* clear of the dot in the middle and the buttons at both sides (which don't grow with the text); they can stay up, so the full text colour */
 .live-map .map-controls { right: auto; left: var(--space-3); }
 .live-map .map-controls .btn { width: var(--tap-trail); min-height: var(--tap-trail); }

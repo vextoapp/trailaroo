@@ -222,6 +222,7 @@
   "cond.heading": "Reports from hikers",
   "cond.report": "Report conditions",
   "cond.none": "No current reports from hikers. Seen something on the trail? Report it.",
+  "cond.noneKept": "No current reports from hikers in the copy saved on {date}. There may be newer ones. They show when you have signal.",
   "cond.byline": "Community report, not official. Reported {ago} by {name}.",
   "cond.expires": "Expires {when}.",
   "cond.untilCleared": "Shows until a trusted member or a steward clears it.",
