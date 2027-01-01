@@ -147,12 +147,12 @@ export function createDownloads(deps: Partial<Deps> = {}) {
    */
   const unbegun = new Map<number, { slug: string; addedAt: number; after?: number; said: boolean }>();
   /**
-   * Whether it was asked for before the account was deleted at `at`. One that came `after` a mark goes by that, whatever
-   * the clock says: the mark waiting now is the latest, even if it's dated earlier. For the rest, a time still to come
-   * is from when the phone's clock was ahead, unless it's the one `add` gives.
+   * Whether it was asked for before the account was deleted at `at`, the mark waiting now. One that came `after` a mark
+   * goes by that, whatever the clock says. For the rest, a time still to come is from when the phone's clock was ahead,
+   * unless it's the one `add` gives.
    */
   const isBefore = ({ addedAt, after }: Pick<Download, "addedAt" | "after">, at: number) =>
-    after === undefined ? !(addedAt > at) || addedAt > Math.max(now(), at + 1) : after !== at && after !== clearMark() && (after < at || clearMark() === at);
+    after === undefined ? !(addedAt > at) || addedAt > Math.max(now(), at + 1) : after !== at && after !== clearMark();
   async function readOne(osmId: number): Promise<Download | undefined> {
     const row = await readDownload(db, osmId);
     return row && asIs(row);
@@ -571,23 +571,28 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     remove: (osmId: number): Promise<void> => remove(() => db.downloads.delete(osmId), (its) => its === osmId),
     removeAll: (): Promise<void> => remove(() => db.downloads.clear(), () => true),
     /**
-     * Removes everything downloaded up to `at`, when the account was deleted, then drops the mark for it. If this
-     * fails or is cut off the mark stays, and upkeep.ts does it again. Pieces that couldn't be cleared have their own.
+     * Removes everything downloaded before the account was deleted, going by the mark left then, and drops the mark. If
+     * this fails or is cut off the mark stays, and upkeep.ts does it again. Pieces that couldn't be cleared have their
+     * own. With no mark it has been done: by another tab, or for a later deletion.
      */
-    async clearMarked(at = clearMark()): Promise<void> {
+    async clearMarked(): Promise<void> {
+      let at = clearMark();
       if (at === undefined) return;
       let gone: number[] = [];
       const clear = () =>
         db.transaction("rw", db.downloads, async () => {
-          const old = db.downloads.filter((d) => isBefore(d, at)); // a damaged row too
+          at = clearMark(); // it may have been done while this waited its turn
+          const mark = at;
+          if (mark === undefined) return;
+          const old = db.downloads.filter((d) => isBefore(d, mark)); // a damaged row too
           gone = await old.primaryKeys();
           await db.downloads.bulkDelete(gone);
         });
       await remove(clear, (osmId) => {
         const note = unbegun.get(osmId);
-        return gone.includes(osmId) || (note !== undefined && isBefore(note, at));
+        return gone.includes(osmId) || (note !== undefined && at !== undefined && isBefore(note, at));
       });
-      dropClearMark(at);
+      if (at !== undefined) dropClearMark(at);
     },
     /**
      * Fetches a new copy of `d` (at `d.slug`, if the trail has moved) and swaps it in. `map` false keeps the map's

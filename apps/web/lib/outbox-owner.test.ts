@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./lighthouse", () => ({ identifyMember: async () => {} }));
 /** What clears the phone's downloads: `load` runs as its code is taken from the module, which happens only after an account is deleted. */
-const clearing = vi.hoisted(() => ({ load: () => {}, clearMarked: vi.fn(async (_at?: number) => {}) }));
+const clearing = vi.hoisted(() => ({ load: () => {}, clearMarked: vi.fn(async () => {}) }));
 vi.mock("./downloads/downloader", () => ({
   get downloads() {
     clearing.load();
@@ -177,7 +177,7 @@ describe("a write is only ever sent under the account it was written in", () => 
       await idle();
       expect(Number(kept.get(MARK))).toBeGreaterThan(Date.now() - 10_000);
       expect(markAtLoad).toBe(kept.get(MARK));
-      expect(clearing.clearMarked).toHaveBeenCalledExactlyOnceWith(Number(kept.get(MARK)));
+      expect(clearing.clearMarked).toHaveBeenCalledOnce();
     });
 
     it("when it's answered after the screen stopped waiting", async () => {
@@ -221,7 +221,7 @@ describe("a write is only ever sent under the account it was written in", () => 
       vi.stubGlobal("localStorage", { ...localStorage, setItem: () => { throw new DOMException("blocked", "SecurityError"); } });
       expect(await sendAndWait(account)).toMatchObject({ ok: true });
       await idle();
-      expect(clearing.clearMarked).toHaveBeenCalledExactlyOnceWith(expect.any(Number));
+      expect(clearing.clearMarked).toHaveBeenCalledOnce();
     });
   });
 

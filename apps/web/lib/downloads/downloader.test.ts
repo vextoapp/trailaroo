@@ -897,27 +897,25 @@ describe("clearing everything once the account is deleted", () => {
     await expectNothingKept();
   });
 
-  it("a tab that's late to clear for the first deletion keeps a trail downloaded since the second", async () => {
-    localStorage.setItem(MARK, "4000");
+  // The second deletion's mark may be dated earlier than the first's 2000, by a clock put back.
+  it.each([4000, 1500])("a tab that's late to clear for the first deletion keeps a trail downloaded since the second, at %s", async (second) => {
+    localStorage.setItem(MARK, String(second));
     await tabAt(5000).add("far-3");
-    await tabAt(5100).clearMarked(2000);
+    await tabAt(5100).clearMarked(); // the second's own
     await expectWhole("far-3");
-    expect(localStorage.getItem(MARK)).toBe("4000");
-  });
-
-  it("nor does it clear one when the second is dated earlier, by a clock put back", async () => {
-    localStorage.setItem(MARK, "1500");
-    await tabAt(5000).add("far-3");
-    await tabAt(5100).clearMarked(2000);
+    expect(localStorage.getItem(MARK)).toBeNull();
+    await tabAt(5200).clearMarked(); // the first's, late
     await expectWhole("far-3");
-    expect(localStorage.getItem(MARK)).toBe("1500");
   });
 
   it("clears for a deletion whose mark couldn't be kept, once the one before was dealt with", async () => {
     localStorage.setItem(MARK, "2000");
     await tabAt(3000).add("near-1");
     await tabAt(3100).clearMarked();
-    await tabAt(4100).clearMarked(4000); // storage was full, so there's no mark
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    setClearMark(4000);
+    full.mockRestore();
+    await tabAt(4100).clearMarked();
     expect(entries()).toEqual([]);
     await expectNothingKept();
   });
@@ -938,7 +936,7 @@ describe("clearing everything once the account is deleted", () => {
 
     it("clears what was downloaded between them", async () => {
       await secondUnwritten(true);
-      await tabAt(4100).clearMarked(4000);
+      await tabAt(4100).clearMarked();
       await tabAt(4200).clearMarked(); // upkeep
       expect(entries()).toEqual([]);
       await expectNothingKept();
@@ -948,7 +946,7 @@ describe("clearing everything once the account is deleted", () => {
     it.each([["there's room once the first is gone", false], ["there's never room", true]])("upkeep clears it when the first try fails, if %s", async (_, never) => {
       await secondUnwritten(never);
       const fault = vi.spyOn(db.downloads, "filter").mockImplementation(() => { throw new Error("storage failed"); });
-      await expect(tabAt(4100).clearMarked(4000)).rejects.toThrow("storage failed");
+      await expect(tabAt(4100).clearMarked()).rejects.toThrow("storage failed");
       fault.mockRestore();
       await tabAt(4150).add("far-3"); // the next person's
       await tabAt(4200).clearMarked();
@@ -986,7 +984,7 @@ describe("clearing everything once the account is deleted", () => {
   it("stops one that's downloading", async () => {
     const downloads = tabAt(1000);
     let cleared: Promise<void> | undefined;
-    before = () => { if (!cleared && askedTiles().length > 5) cleared = downloads.clearMarked(2000); };
+    before = () => { if (cleared || askedTiles().length <= 5) return; localStorage.setItem(MARK, "2000"); cleared = downloads.clearMarked(); };
     await downloads.add("near-1");
     await cleared;
     expect(entries()).toEqual([]);

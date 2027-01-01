@@ -263,9 +263,8 @@ export async function dropWritesOf(owner: string): Promise<void> {
 
 /** The account is gone, so its downloads leave this phone: marked first, then tried at once. Nothing waits for it, and upkeep.ts does it later if this fails. */
 function clearDownloads(): void {
-  const at = Date.now();
-  setClearMark(at);
-  import("./downloads/downloader").then(({ downloads }) => downloads.clearMarked(at)).catch((error) => console.error("downloads", error));
+  setClearMark(Date.now());
+  import("./downloads/downloader").then(({ downloads }) => downloads.clearMarked()).catch((error) => console.error("downloads", error));
 }
 
 let shared: Outbox | undefined;
