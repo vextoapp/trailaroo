@@ -5,6 +5,11 @@ import { CLEAR_KEY } from "./index-store";
 /** A mark the phone wouldn't keep: this tab goes by it for as long as it's open. */
 let unkept: number | undefined;
 
+/** Another tab's later mark takes over: clearing for that one covers both, and what comes after it is the next person's. */
+const onOther = ({ key, newValue }: StorageEvent) => {
+  if (key === CLEAR_KEY && unkept !== undefined && Number(newValue) > unkept) unkept = undefined;
+};
+
 /** The latest one. */
 export function clearMark(): number | undefined {
   try {
@@ -22,7 +27,7 @@ export function setClearMark(at: number): void {
     localStorage.setItem(CLEAR_KEY, String(at));
     unkept = undefined;
   } catch {
-    /* storage blocked or full: only this tab can clear them */
+    window.addEventListener("storage", onOther); // storage blocked or full: only this tab can clear them
   }
 }
 

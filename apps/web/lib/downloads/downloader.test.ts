@@ -956,6 +956,31 @@ describe("clearing everything once the account is deleted", () => {
       await expectWhole("far-3");
       expect(clearMark()).toBeUndefined();
     });
+
+    /** What this tab hears when another writes its mark. */
+    const otherTabMarks = (at: number) => {
+      localStorage.setItem(MARK, String(at));
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: MARK, newValue: String(at) }));
+    };
+
+    it("goes by another tab's later mark after that, and keeps what was downloaded since", async () => {
+      (await secondUnwritten(true)).mockRestore();
+      otherTabMarks(6000);
+      await tabAt(7000).add("far-3");
+      localStorage.removeItem(MARK); // the other tab has cleared for it
+      expect(clearMark()).toBeUndefined();
+      await tabAt(7200).clearMarked(); // upkeep here
+      await expectWhole("far-3");
+    });
+
+    it("isn't put off by word of an earlier mark that comes late", async () => {
+      (await secondUnwritten(true)).mockRestore();
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: MARK, newValue: "2000" }));
+      expect(clearMark()).toBe(4000);
+      await tabAt(4200).clearMarked();
+      expect(entries()).toEqual([]);
+      await expectNothingKept();
+    });
   });
 
   it("stops one that's downloading", async () => {
