@@ -94,6 +94,12 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     if (cancelled) emit({ type: "failed", key, status: 409, error: WRONG_ACCOUNT });
   }
 
+  async function cancelOthersDeletions(queued: OutboxEntry[]): Promise<void> {
+    if (!queued.some(isAccountDelete)) return;
+    const me = await account?.();
+    for (const e of queued) if (isOthersDeletion(e, me)) await cancelDeletion(e.key);
+  }
+
   /**
    * "next": go on to the next entry. The others keep the order and stop. "offline": the request got no answer.
    * "stop": signed out, or the server asks to wait.
@@ -191,10 +197,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
           again = false;
           const queued = (await db.outbox.orderBy("createdAt").toArray()).filter((e) => e.state === "queued");
           // First, as a write that can't be sent ends the loop below before it reaches them.
-          if (queued.some(isAccountDelete)) {
-            const me = await account?.();
-            for (const e of queued) if (isOthersDeletion(e, me)) await cancelDeletion(e.key);
-          }
+          await cancelOthersDeletions(queued);
           let result: Awaited<ReturnType<typeof sendOne>> = "next";
           for (const entry of queued) {
             // A write waits while anyone but its owner is signed in; the writes behind it still go.
@@ -210,6 +213,7 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
             result = await sendOne(owned);
             if (result !== "next") break;
           }
+          if (result !== "next") await cancelOthersDeletions(queued); // someone may have signed in since the start
           if (result === "stop") break;
         } while (again);
       } finally {
