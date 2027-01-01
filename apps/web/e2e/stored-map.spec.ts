@@ -537,11 +537,12 @@ async function still(page: Page, canvas: Locator, server: Awaited<ReturnType<typ
     const same = server.open() === 0 && server.asked() === asked && before?.asked === asked && before.picture.equals(picture);
     before = { asked, picture };
     return same;
-  }).toBe(true);
+  }, { timeout: 20_000 }).toBe(true); // CI draws maps slowly
 }
 
 for (const [what, map] of [["record", ".live-map"], ["trail", ".trail-map"]] as const) {
   test(`signal returning too weak for tiles takes nothing off the ${what} map`, async ({ page, context }) => {
+    test.slow(); // it waits for the map to settle over a dozen times
     await stubOnline(page);
     const server = await tileServer(page);
     server.up();
