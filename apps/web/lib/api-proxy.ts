@@ -1,6 +1,6 @@
 // Same-origin passthrough to the API (SPEC > Decisions > API placement): /api/* (sign-in) and /v1/* (data).
 // Keeps cookies first-party and passkeys bound to this site, in browsers and the installed app.
-const FORWARD = ["accept", "content-type", "cookie", "origin", "referer", "user-agent", "idempotency-key", "accept-language"];
+const FORWARD = ["accept", "content-type", "cookie", "origin", "referer", "user-agent", "idempotency-key", "x-account-id", "accept-language"];
 /** Hop-by-hop or recomputed headers that mustn't be copied back to the browser. */
 const DROP = new Set(["connection", "keep-alive", "transfer-encoding", "content-encoding", "content-length"]);
 
