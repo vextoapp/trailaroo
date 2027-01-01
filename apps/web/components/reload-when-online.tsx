@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { reloadIfAnswered } from "@/lib/reload-if-answered";
 
 /**
  * On the offline page only: once the connection is really back, reload to show the page that was asked for.
@@ -14,11 +15,7 @@ export function ReloadWhenOnline() {
     let left = false;
     const reloadIfBack = () => {
       if (!navigator.onLine) return;
-      // A HEAD request skips the service worker's caches (they only answer GET), so it really reaches the server.
-      fetch(location.href, { method: "HEAD", cache: "no-store" }).then(
-        (r) => { if (r.ok && !left) location.reload(); }, // not once the person has moved on
-        () => {}, // still offline: wait for the next "online"
-      );
+      void reloadIfAnswered(() => !left); // still offline: wait for the next "online"
     };
     reloadIfBack();
     window.addEventListener("online", reloadIfBack);

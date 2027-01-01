@@ -47,14 +47,17 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
       setNow(Date.now());
     }
   }, [slug]);
-  // Until a fresh list has come, it's asked for again when signal or the page comes back.
+  // Until a fresh list has come, it's asked for again when signal or the page comes back, and now and then: weak signal
+  // can fail without the phone ever saying it's offline.
   const fresh = reports !== undefined;
   useEffect(() => {
     if (fresh) return;
     const look = () => void (document.visibilityState === "visible" && refresh());
+    const timer = setInterval(look, 30_000);
     window.addEventListener("online", look);
     document.addEventListener("visibilitychange", look);
     return () => {
+      clearInterval(timer);
       window.removeEventListener("online", look);
       document.removeEventListener("visibilitychange", look);
     };

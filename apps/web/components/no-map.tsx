@@ -10,8 +10,8 @@ const focusMap = (el: HTMLElement | null) => () => {
 export function NoMap({ why, rest, onAgain }: { why: NoMapWhy; rest?: string; onAgain: () => void }) {
   return (
     <div className="no-map" data-why={why}>
-      <p role="status"><strong>{t(`map.${why}`)}</strong>{rest && ` ${rest}`}</p>
-      {why === "failed" && <button ref={focusMap} type="button" className="btn" onClick={onAgain}>{t("error.retry")}</button>}
+      <p role="status">{why === "loading" ? t("map.loading") : <><strong>{t(`map.${why}`)}</strong>{rest && ` ${rest}`}</>}</p>
+      {why !== "cannot" && <button ref={focusMap} type="button" className="btn" onClick={onAgain}>{t("error.retry")}</button>}
     </div>
   );
 }

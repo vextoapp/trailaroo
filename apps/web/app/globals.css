@@ -201,7 +201,7 @@ html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 @media (max-width: 479px) {
   .trail .trail-map { aspect-ratio: auto; display: grid; grid-template-rows: auto minmax(var(--tap), auto); gap: var(--space-2); border-radius: 0; background: none; }
   .trail .mapcard:has(> .trail-map) { border-radius: 0; background: none; }
-  .trail .trail-map:has(> .no-map) { grid-template-rows: auto; }
+  .trail .trail-map:has(> .no-map[data-why="cannot"]) { grid-template-rows: auto; }
   .trail .trail-map::before { content: ""; grid-area: 1 / 1; aspect-ratio: 7 / 5; border-radius: var(--radius-m); background: var(--map-land); }
   .trail .trail-map > :is(.map-canvas, .map-status, .no-map) { position: relative; inset: auto; grid-area: 1 / 1; }
   .trail .trail-map > .map-canvas { border-radius: var(--radius-m); }

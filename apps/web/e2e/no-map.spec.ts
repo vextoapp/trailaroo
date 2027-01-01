@@ -51,7 +51,7 @@ test("a hike records in a browser that can't show maps", async ({ page, context 
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(page.locator(".live-map").getByRole("status")).toHaveText("This browser can't show the map. Recording works without it.");
   await noFault(page);
-  const last = await walkNorth(context, page, start);
+  await walkNorth(context, page, start);
   await page.clock.runFor(6000);
   await expect.poll(() => metres(page)).toBeGreaterThanOrEqual(50);
   // Nothing that needs the map is offered; the way back in words still is.
@@ -60,7 +60,6 @@ test("a hike records in a browser that can't show maps", async ({ page, context 
   await page.getByRole("button", { name: /^Back to start/ }).click();
   await expect(page.getByRole("button", { name: /^Back to start/ })).toContainText("in a straight line");
   await expect(page.getByText("On the map")).toHaveCount(0);
-  expect(last[1]).toBeGreaterThan(start[1]);
   expect(await serious(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Finish" }).first().click();
@@ -164,9 +163,75 @@ test("Try again with no signal leaves the page up", async ({ page, context }) =>
   let loads = 0;
   page.on("load", () => loads++);
   await context.setOffline(true);
+  const refused = page.waitForEvent("requestfailed", (r) => r.method() === "HEAD");
   await box.getByRole("button", { name: "Try again" }).click();
+  await expect(box.getByRole("status")).toHaveText("Loading map…");
   await page.clock.runFor(5000);
+  await refused;
+  await expect(box.getByRole("status")).toContainText("The map didn't load.");
   await expect(box.getByRole("button", { name: "Try again" })).toBeFocused();
+  expect(loads).toBe(0);
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+for (const [when, block] of [["while a hike is recording", false], ["while a hike is recording and storage is blocked", true]] as const) {
+  test(`Try again ${when} never reloads the page`, async ({ page, context }) => {
+    await loseMapCode(context, '"map-modes"');
+    await startGps(context, page, await trailStart(page));
+    if (block) await page.addInitScript(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (this: Storage, k: string, v: string) {
+        if (k === "trailaroo.recording") throw new DOMException("blocked", "QuotaExceededError");
+        set.call(this, k, v);
+      };
+    });
+    await page.goto("/record");
+    await page.getByRole("button", { name: "Start recording" }).click();
+    await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+    let loads = 0;
+    page.on("load", () => loads++);
+    await page.getByRole("link", { name: "Explore" }).first().click();
+    const box = page.locator(".trail-map");
+    await page.locator(".pcard .title-link").first().click();
+    await box.scrollIntoViewIfNeeded();
+    await page.clock.runFor(3000);
+    const answered = page.waitForResponse((r) => r.request().method() === "HEAD");
+    await box.getByRole("button", { name: "Try again" }).click();
+    await page.clock.runFor(3000);
+    await answered;
+    await page.clock.runFor(1000);
+    await expect(box.getByRole("button", { name: "Try again" })).toBeVisible();
+    expect(loads).toBe(0);
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+  });
+}
+
+test("leaving before the server answers Try again reloads nothing", async ({ page, context }) => {
+  await page.clock.install();
+  await loseMapCode(context, '"map-modes"');
+  await page.goto(`/trails/${FIXTURE_SLUG}`);
+  const box = page.locator(".trail-map");
+  await box.scrollIntoViewIfNeeded();
+  await page.clock.runFor(3000);
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await context.route(`**/trails/${FIXTURE_SLUG}`, async (route) => {
+    if (route.request().method() === "HEAD") await held;
+    return route.continue();
+  });
+  const asked = page.waitForRequest((r) => r.method() === "HEAD");
+  await box.getByRole("button", { name: "Try again" }).click();
+  await page.clock.runFor(3000);
+  await asked;
+  await page.getByRole("link", { name: "Saved" }).first().click();
+  await expect(page).toHaveURL(/\/saved$/);
+  let loads = 0;
+  page.on("load", () => loads++);
+  const answered = page.waitForResponse((r) => r.request().method() === "HEAD");
+  answer();
+  await answered;
+  await page.clock.runFor(1000);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   expect(loads).toBe(0);
   await context.unrouteAll({ behavior: "ignoreErrors" });
 });

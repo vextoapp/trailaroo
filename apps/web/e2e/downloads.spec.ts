@@ -3701,6 +3701,20 @@ for (const how of ["downloaded", "only visited"]) {
   });
 }
 
+test("with weak signal the phone never notices, the reports are asked for again", async ({ page, context }) => {
+  await page.clock.install();
+  let lost = true;
+  await context.route("**/v1/trails/*/conditions", (route) => (lost ? route.abort("timedout") : route.continue()));
+  await page.goto(NO_REPORTS);
+  await page.locator("#cond-h").scrollIntoViewIfNeeded();
+  await expect(toolsHere(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  lost = false;
+  const answered = page.waitForResponse((r) => r.url().endsWith("/conditions") && r.ok());
+  await page.clock.runFor(31_000);
+  await answered;
+});
+
 for (const [when, tools, by] of [
   ["before its code is here, as time passes", false, "time"],
   ["when only the page's own copy could be had, as time passes", true, "time"],
