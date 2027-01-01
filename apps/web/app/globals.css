@@ -38,7 +38,7 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 .app-main { padding: var(--space-4) calc(var(--space-4) + env(safe-area-inset-right)) var(--space-8) calc(var(--space-4) + env(safe-area-inset-left)); max-width: 1440px; margin: 0 auto; }
 .preview-banner { margin-bottom: var(--space-4); }
 .map > .map-canvas { position: absolute; inset: 0; } /* beats .maplibregl-map { position: relative } */
-.map-status { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-muted); pointer-events: none; } /* the map stays usable while the basemap loads */
+.map-status { position: absolute; inset: 0; display: grid; place-items: center; padding: var(--space-4); text-align: center; color: var(--text-muted); pointer-events: none; } /* the map stays usable while the basemap loads */
 .maplibregl-ctrl-attrib { font-family: var(--font-sans); }
 
 /* ---------- Golden hour, app layout (mirrors docs/mockups home, explore, trail) ---------- */
@@ -60,7 +60,7 @@ html { scroll-padding-top: calc(72px + env(safe-area-inset-top)); }
 .explore .float-switch { bottom: calc(var(--space-5) + env(safe-area-inset-bottom)); }
 .trail-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-4) 0; }
 .trail-top .newhere { flex: 1; min-width: 240px; }
-html[data-seen-home] .newhere { display: none; }
+html[data-seen-home] .newhere, html[data-saved-at] .newhere { display: none; }
 .trail-cover { position: relative; aspect-ratio: 21 / 8; border-radius: var(--radius-m); overflow: hidden; }
 .trail-cover svg { width: 70%; height: 82%; }
 .cover > .cover-photo { position: absolute; inset: 0; }
@@ -99,6 +99,44 @@ html[data-seen-home] .newhere { display: none; }
 /* Trail page sections (mirror trail.html's page styles) */
 .trail .gh-body > div { min-width: 0; } /* lets the sights row scroll inside the column instead of widening the page */
 .trail .fact-actions { margin-bottom: var(--space-2); }
+.ready .btn { max-width: 100%; white-space: normal; padding-block: var(--space-2); } /* large text wraps, so no label is cut off */
+.sheet-head .btn-icon { flex: none; } /* 44 px, also beside a long title */
+.sheet-head h2 { min-width: 0; overflow-wrap: anywhere; font-size: min(var(--step-2), 13vw); } /* 320 px with text twice the size: our words stay whole beside it, and only a longer name breaks */
+.sheet-body > .actions > .btn { max-width: 100%; white-space: normal; padding-block: var(--space-2); } /* wraps at 320 px with large text */
+.sheet .dl-guide > .btn { margin-top: var(--space-4); }
+.sheet-body > .dl { min-height: var(--tap); } /* its place, until its words load */
+.sheet-body > .dl > .btn { white-space: normal; } /* wraps at 320 px */
+/* The download on the record screen: so Start doesn't move as it goes on. */
+.ready .dl { min-height: var(--tap); }
+/* The download: its place is kept from the start, so nothing moves when the button or its state arrives. */
+.fact-actions > .dl { flex: 1 0 100%; min-height: var(--tap); }
+@media (min-width: 640px) { .trail .fact-actions { align-items: flex-start; } .fact-actions > .dl { flex: 0 0 16rem; } } /* a tall state stretches no button beside it */
+.fact-actions > .dl[data-boxed] { padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface); }
+.fact-actions > .dl > .btn:first-child { width: 100%; }
+.dl:has(> [role="status"]:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; } /* focus goes to the hidden status line */
+.kept-note { margin-top: var(--space-4); }
+
+/* ---------- Downloads in Saved and on You (mirrors docs/mockups/saved.html) ---------- */
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 var(--space-5); }
+@media (min-width: 1024px) { .two-col { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; } }
+@media (max-width: 759.98px) { .quick { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8rem, 40%)), 1fr)); } } /* two, or one with large text */
+.downloads { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.downloads .section-head { flex-wrap: wrap; align-items: center; margin-bottom: 0; min-height: var(--tap); }
+.downloads .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.downloads .group .section-head h3 { font-size: var(--step-0); }
+.downloads .group .row { flex-wrap: wrap; }
+.downloads .group .row > .dl { flex: 1 1 5rem; } /* large text: the button goes under the name, not through it */
+.downloads .storage { display: grid; gap: var(--space-2); }
+.downloads .storage .bar { height: 12px; background: var(--surface-2); }
+.downloads .storage .bar > span { background: var(--accent); }
+.downloads .row .dl { gap: var(--space-1); }
+.downloads .row .dl > :is(.btn, .bar) { margin-top: var(--space-1); }
+.downloads .row .dl a { display: inline-block; padding-block: 10px; margin-block: -10px; color: inherit; } /* 44 px to tap, in the space of a line */
+.downloads .row strong { overflow-wrap: anywhere; }
+.downloads .row > label { flex: 1; display: grid; gap: 2px; cursor: pointer; }
+.downloads .btn { max-width: 100%; white-space: normal; padding-block: var(--space-2); } /* wraps at 320 px with large text */
+.downloads .btn-icon { flex: none; padding: 0; }
+.storage-alone { margin-top: var(--space-5); }
 .trail .start-trail { min-height: var(--tap-trail); font-size: var(--step-1); }
 @media (max-width: 639px) { .trail .start-trail { flex-basis: 100%; } }
 .share-status { align-self: center; }
@@ -191,13 +229,13 @@ html[data-seen-home] .newhere { display: none; }
 .trail .wx-conditions h3 { font-size: var(--step-0); }
 
 /* ---------- Record screen (mirrors docs/mockups/record.html) ---------- */
-.ready { display: grid; gap: var(--space-5); max-width: 640px; }
+.ready { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); max-width: 640px; } /* long words wrap at 320 px instead of widening the page */
 .settings-rows .row label { flex: 1; display: grid; gap: 2px; cursor: pointer; }
 .start { min-height: 72px; font-size: var(--step-2); border-radius: var(--radius-l); }
 .start:disabled { background: var(--surface-2); border-color: var(--border); color: var(--text-muted); cursor: not-allowed; }
 .picker { display: grid; gap: var(--space-3); }
 .picker .fam-name { font-size: var(--step--1); color: var(--text-muted); font-weight: 650; margin-bottom: var(--space-1); }
-.picker .chip { min-height: 40px; padding: 0 var(--space-3); font-size: var(--step--1); }
+.picker .chip { max-width: 100%; min-height: 40px; padding: var(--space-1) var(--space-3); font-size: var(--step--1); white-space: normal; } /* wraps too */
 /* Rows have no gap of their own: an empty banner slot then takes no space, though the hidden statuses in it stay mounted. */
 .live { display: grid; gap: 0 var(--space-3); grid-template-rows: auto minmax(0, 1fr) auto; min-height: calc(100dvh - 130px); }
 .live .banner-slot { display: grid; }
@@ -230,6 +268,8 @@ html[data-seen-home] .newhere { display: none; }
 .ways:not(:has(*)) { display: none; }
 .ways .row { min-height: var(--tap-trail); }
 .live .notice .btn { min-height: var(--tap-trail); white-space: normal; padding-block: var(--space-2); } /* long choices wrap, so nothing overflows at 320 px */
+@media (max-width: 340px) { .ready .dl .btn { padding-inline: var(--space-3); } } /* fits with text twice the size */
+.ready > .rows .row { flex-wrap: wrap; } .ready > .rows .grow { min-width: min-content; } /* with large text "Change" goes under the trail's name, not over it */
 /* Picking a point: a cross marks the centre, which Enter picks. */
 .map-canvas[data-picking]::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: 28px; height: 28px; transform: translate(-50%, -50%); pointer-events: none; background: linear-gradient(var(--text), var(--text)) center / 2px 100% no-repeat, linear-gradient(var(--text), var(--text)) center / 100% 2px no-repeat; }
 .map-canvas[data-picking] canvas { cursor: crosshair; }

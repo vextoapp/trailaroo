@@ -1,15 +1,17 @@
 "use client";
-import dynamic from "next/dynamic";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useLazy } from "@/lib/use-lazy";
 import type { ReviewToolsProps } from "./review-tools";
 
 /** Writing, search and filters: a chunk that loads only as the Reviews section nears the screen (first-load budget). */
-const ReviewTools = dynamic(() => import("./review-tools"), { ssr: false });
+const load = () => import("./review-tools");
+const notYet = () => false;
 
-/** Shows the server-rendered reviews (`children`) at once, and swaps in the interactive tools when they're needed. */
+/** Shows the server-rendered reviews (`children`) at once, and swaps in the interactive tools when they're needed and here. */
 export function LazyReviewTools({ children, ...props }: Omit<ReviewToolsProps, "initial"> & { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
+  const Tools = useLazy(load, near ? undefined : notYet);
   useEffect(() => {
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined") return setNear(true);
@@ -24,5 +26,5 @@ export function LazyReviewTools({ children, ...props }: Omit<ReviewToolsProps, "
     io.observe(el);
     return () => io.disconnect();
   }, []);
-  return <div ref={ref}>{near ? <ReviewTools {...props} initial={children} /> : children}</div>;
+  return <div ref={ref}>{Tools && Tools !== "none" ? <Tools {...props} initial={children} /> : children}</div>;
 }

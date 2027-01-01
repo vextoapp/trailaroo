@@ -2,9 +2,9 @@
 // offers and fetches a newer map, and follows trails that are renamed or removed. Never deletes a download. Load only
 // from lazy chunks, like the downloader it works through.
 import * as z from "zod/mini";
-import type { Download } from "./db";
-import { type createDownloads, FILES, osmIdOf, downloads as phoneDownloads, webLocks } from "./downloader";
-import { autoOn } from "./index-store";
+import { type Download, osmIdOf } from "./db";
+import { type createDownloads, FILES, downloads as phoneDownloads, webLocks } from "./downloader";
+import { autoOn, savesData } from "./index-store";
 import { hostedMap, type MapSource } from "./map-source";
 import { DIRECT } from "./page-pack";
 import { limited } from "./requests";
@@ -89,7 +89,7 @@ export function createUpkeep({ downloads = phoneDownloads, map = hostedMap, lock
   }
 
   const upkeep = {
-    /** Looks whether every piece is still there. What's missing is fetched again, with signal and automatic downloads on. */
+    /** Looks whether every piece is still there. What's missing is fetched again, with signal, automatic downloads on and no Data Saver. */
     check: (osmId?: number): Promise<void> => quietly(async () => {
       const toRepair: Download[] = [];
       try {
@@ -105,7 +105,7 @@ export function createUpkeep({ downloads = phoneDownloads, map = hostedMap, lock
         await downloads.doubt();
         throw error;
       }
-      if (!navigator.onLine || !autoOn()) return;
+      if (!navigator.onLine || !autoOn() || savesData()) return;
       for (const d of toRepair) await renew(d, { map: false, when: (row) => row.broken === true });
     }),
     /** Fetches new details for copies over a day old, without a word, and finds out whether there's a newer map. */

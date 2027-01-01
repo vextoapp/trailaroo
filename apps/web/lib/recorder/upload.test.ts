@@ -928,7 +928,7 @@ describe("uploader", () => {
     step.mockRestore();
     expect(row).toMatchObject({ owner: "account-a", upload: { gone: true } });
     expect(row.upload.deleted).toBe(where === "here" ? true : undefined);
-    expect(JSON.stringify(row)).not.toMatch(/ecret|My n|149|35\.4/);
+    expect(JSON.stringify({ ...row, id: "" })).not.toMatch(/ecret|My n|149|35\.4/); // its random id can have 149 in it
   });
 
   it("writes the tombstone with the points' removal: if it can't be written, the hike is left whole", async () => {

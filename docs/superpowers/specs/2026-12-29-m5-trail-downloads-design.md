@@ -116,13 +116,13 @@ One set of words everywhere (trail page, Save sheet, Saved, record screen):
 | Updating to a newer map | "Works offline" with "Updating, 40%" under it; the old map works until the new one is complete |
 | Pieces missing | Needs downloading again |
 
-Update and Update all are hidden with no signal: the words are then just "Works offline".
+Update and Update all are hidden when the browser says there's no signal: the words are then just "Works offline". An update that was under way adds "Paused. Carries on when you have signal" under it.
 
 Progress is announced to screen readers at the start and the end only, not at each step. No state relies on colour alone.
 
 ### Checking it's really there
 
-When the app opens, when Saved opens, and when a downloaded trail or its record screen opens, the app compares what's stored with the download's own list of pieces. If anything is missing, the mark goes and "Needs downloading again" shows. With signal, and if automatic downloads are on, it repairs itself.
+When the app opens, when Saved opens, and when a downloaded trail or its record screen opens, the app compares what's stored with the download's own list of pieces. If anything is missing, the mark goes and "Needs downloading again" shows. With signal, and if automatic downloads are on and the browser doesn't report Data Saver, it repairs itself.
 
 If a phone clears everything, the list goes too. A signed-in person then sees their saved trails under "Saved, not on this phone". For someone signed out we can't tell, and Downloads is simply empty.
 
@@ -156,13 +156,15 @@ The record screen says before the hike starts whether the map works offline. It 
 ### Removing
 
 - Downloads has a Delete button per trail and Delete all, which asks first. Pieces shared with another download stay.
+- With no signal, deleting one download that works offline asks first too, there and in the Save sheet, because it can't be downloaded again until there's signal. With signal, or for a download that doesn't work offline, one tap deletes it.
+- A downloaded trail that's no longer listed can never be downloaded again, so deleting it always asks first in both places, with or without signal, as long as it works offline: "This trail is no longer listed, so you can't download it again."
 - **Unsaving a trail keeps its download.** Losing a map by tapping a heart is worse than a few MB. The Save sheet says "Still on this phone" with a Delete download button.
 - **Signing out keeps downloads.** They hold only public trail data, and someone may sign out on the trail. Deleting the account from this phone removes them.
 
 ### iPhone
 
 - On an iPhone the Home Screen app and Safari keep separate storage, so a download made in Safari isn't in the installed app. Safari can also clear it after 7 days without a visit.
-- So in Safari on an iPhone, saving a trail doesn't download it automatically. The Save sheet and Download button show a short guide first: "To use this offline, add Trailaroo to your Home Screen, open it there and download this trail." There's a "Download in Safari anyway" button. It covers that one trail, including its repairs and refreshes; the next save shows the guide again.
+- So in Safari on an iPhone, saving a trail doesn't download it automatically. The Save sheet and Download button show a short guide first: "To use this offline, add Trailaroo to your Home Screen, open it there and download this trail." There's a "Download here anyway" button. It covers that one trail, including its repairs and refreshes; the next save shows the guide again.
 - **"Start this trail" in Safari still downloads automatically,** with no guide. The hike is about to happen in that browser, so the download is where it's needed.
 - The separate storage must be confirmed on a real iPhone before the guide's wording is final.
 - On Android, downloads work in the browser. The install button is offered but nothing depends on it.

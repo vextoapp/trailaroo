@@ -9,8 +9,8 @@ import * as z from "zod/mini";
 import { trailSchema } from "../recorder/kept-trails";
 import { TILES_URL } from "../tiles";
 import { clearMark, dropClearMark } from "./clear-mark";
-import { type Download, type DownloadsDb, headerKey, isNewer, MAX_ZOOM, type MapFile, openDownloads, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
-import { type DownloadState, type Entry, entries, isRunning, publish, setLeftovers } from "./index-store";
+import { type Download, type DownloadsDb, headerKey, isNewer, MAX_ZOOM, type MapFile, openDownloads, osmIdOf, type Pack, type Pending, readDownload, readDownloads, type Stop, tileKey } from "./db";
+import { type DownloadState, type Entry, entries, isRunning, publish, setLeftovers, worksOffline } from "./index-store";
 import { hostedMap, MapChanged, type MapSource } from "./map-source";
 import * as pagePack from "./page-pack";
 import { limited, sixAtOnce } from "./requests";
@@ -32,7 +32,9 @@ const MAX_FAILURES = 3;
 const RETRY_MS = 2000;
 /** A map file that keeps changing during one run isn't going to settle. */
 const MAX_MAP_CHANGES = 3;
-/** How long a first visit's install is waited for. */
+/** Waits between tries when the phone can't be read just as a run ends. */
+const REREAD_MS = [1000, 2000, 3000];
+/** How long a first visit's install is waited for, or a new release's clearing up. */
 const INSTALL_MS = 30_000;
 
 export const webLocks: Deps["locks"] = { request: async (name, fn) => await navigator.locks.request(name, fn) };
@@ -61,9 +63,6 @@ const isQuota = (e: unknown) => {
   return err?.name === "QuotaExceededError" || err?.inner?.name === "QuotaExceededError";
 };
 
-/** The trail's OSM number, which ends its address. */
-export const osmIdOf = (slug: string) => Number(/(?:^|-)(\d+)$/.exec(slug)?.[1]);
-
 const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((done) => {
     const timer = setTimeout(done, ms);
@@ -89,7 +88,7 @@ function stateOf({ active, broken, stop, newerMap }: Download, runs: boolean): D
   return newerMap ? "newer-map" : "ready";
 }
 
-function entryOf(row: Download, runs: boolean): Entry {
+export function entryOf(row: Download, runs: boolean): Entry {
   const { osmId, slug, active, stop, unlisted } = row;
   return { osmId, slug, state: stateOf(row, runs), stopped: active && !runs ? stop : undefined, unlisted, bytes: active?.bytes };
 }
@@ -146,23 +145,30 @@ export function createDownloads(deps: Partial<Deps> = {}) {
    * Downloads whose first row didn't fit, so nothing of them is on the phone: "no room" is only said, in the list, and
    * never written down. `said`: it has been in the list, so once it's gone from there it was deleted, in any tab.
    */
-  const unbegun = new Map<number, { slug: string; said: boolean }>();
+  const unbegun = new Map<number, { slug: string; addedAt: number; after?: number; said: boolean }>();
+  /**
+   * Whether it was asked for before the account was deleted at `at`, the mark waiting now. One that came `after` a mark
+   * goes by that, whatever the clock says. For the rest, a time still to come is from when the phone's clock was ahead,
+   * unless it's the one `add` gives.
+   */
+  const isBefore = ({ addedAt, after }: Pick<Download, "addedAt" | "after">, at: number) =>
+    after === undefined ? !(addedAt > at) || addedAt > Math.max(now(), at + 1) : after !== at && after !== clearMark();
   async function readOne(osmId: number): Promise<Download | undefined> {
     const row = await readDownload(db, osmId);
     return row && asIs(row);
   }
-  async function readAll(): Promise<{ rows: Download[]; damaged: boolean }> {
+  async function readAll(): Promise<{ rows: Download[]; damaged: number }> {
     const { rows, damaged } = await readDownloads(db);
     return { rows: rows.map(asIs), damaged };
   }
 
   /** The last look at the phone failed, so no copy can be said to work until one succeeds. */
   let unsure = false;
-  const inDoubt = (all: Entry[]): Entry[] => all.map((e) => (e.state === "ready" || e.state === "newer-map" || e.state === "updating" ? { ...e, state: "broken" } : e));
+  const inDoubt = (all: Entry[]): Entry[] => all.map((e) => (worksOffline(e) ? { ...e, state: "broken" } : e));
 
-  let told = Promise.resolve();
-  /** Rewrites the quick index from the database. In order, so an older reading can't replace a newer one. */
-  function tell(): Promise<void> {
+  let told = Promise.resolve(true);
+  /** Rewrites the quick index from the database. In order, so an older reading can't replace a newer one. False if it can't be read. */
+  function tell(): Promise<boolean> {
     told = told
       .then(async () => {
         const { rows } = await readAll();
@@ -179,11 +185,13 @@ export function createDownloads(deps: Partial<Deps> = {}) {
           note.said = true;
         }
         publish(unsure ? inDoubt(all) : all, loud && { osmId: loud.osmId, percent: loud.percent });
+        return true;
       })
       .catch((error) => {
         console.error("downloads", error);
         // The map can't be read either. The entries stay, so the app looks again and puts this right.
         publish(inDoubt(entries()));
+        return false;
       });
     return told;
   }
@@ -196,7 +204,14 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       } catch (error) {
         console.error("downloads", error); // the phone's storage failed: the next run starts from what's there
       } finally {
-        await tell();
+        // Only the holder knows that nothing is running any more, so if the list still says so, it keeps trying to read.
+        const over = entries().some(isRunning);
+        let known = await tell();
+        for (const ms of REREAD_MS) {
+          if (known || !over) break;
+          await new Promise((done) => setTimeout(done, ms));
+          known = await tell();
+        }
         holding = false;
       }
     });
@@ -389,10 +404,13 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       run.released = false;
       try {
         // One that's waiting is whole: only putting it in place failed last time.
-        if (!(await isWaiting(run))) await fetchAll(run);
+        if (!(await isWaiting(run))) {
+          await installed(signal);
+          await fetchAll(run);
+        }
         return await putInPlace(run);
       } catch (error) {
-        if (signal.aborted || error instanceof Removed) throw error;
+        if (signal.aborted || error instanceof Removed || error instanceof Stopped) throw error;
         if (isQuota(error)) throw new Stopped("no-room");
         if (error instanceof pagePack.ReleaseMismatch) {
           if (run.released) continue; // the new release is here now
@@ -416,10 +434,17 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     }
   }
 
-  /** Until the first install finishes, the app's own files aren't all there to keep. */
+  /**
+   * Until the first install finishes, the app's own files aren't all there to keep. And a new release takes over the page
+   * a second or so before it has cleared the old one's files: until it has, no page matches what's there.
+   */
   async function installed(signal: AbortSignal): Promise<void> {
     try {
-      await limited(signal, () => navigator.serviceWorker.ready, INSTALL_MS);
+      await limited(signal, async (own) => {
+        const { active } = await navigator.serviceWorker.ready;
+        const worker = navigator.serviceWorker.controller ?? active;
+        if (worker?.state === "activating") await new Promise((done) => worker.addEventListener("statechange", done, { once: true, signal: own }));
+      }, INSTALL_MS);
     } catch {
       signal.throwIfAborted();
       resumeOnNewRelease();
@@ -448,7 +473,6 @@ export function createDownloads(deps: Partial<Deps> = {}) {
         if (!(await readDownloads(db)).rows.some((r) => r.active)) void (async () => storage.persist())().catch(() => {}); // asked once; a no changes nothing
         // An update is written down before anything is fetched, so one asked for with no signal carries on later.
         if (row.active && map && !isMapUpdate(row)) await change(run, (r) => ({ pending: r.active && { ...r.active, basemap: "", terrain: "", tiles: [], files: [], at: now() } }));
-        await installed(run.stop.signal);
       }
       await untilDone(run);
       return "done";
@@ -507,14 +531,14 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       const osmId = osmIdOf(slug);
       if (Number.isNaN(osmId)) return;
       // Asked for after the account was deleted: later than that mark, whatever the clock says, so it isn't cleared.
-      const cleared = clearMark() ?? 0;
-      const fresh: Download = { osmId, slug, name: slug, addedAt: Math.max(now(), cleared + 1) };
+      const cleared = clearMark();
+      const fresh: Download = { osmId, slug, name: slug, addedAt: Math.max(now(), (cleared ?? 0) + 1), after: cleared };
       let had = false;
       let wrote = false;
       try {
         await db.transaction("rw", db.downloads, async () => {
           const old = await readOne(osmId);
-          const row = old && old.addedAt > cleared ? old : undefined;
+          const row = old && (cleared === undefined || !isBefore(old, cleared)) ? old : undefined;
           had = row !== undefined;
           if (row && !unfinished(row)) return;
           await db.downloads.put(row ? { ...row, stop: undefined } : fresh);
@@ -524,7 +548,7 @@ export function createDownloads(deps: Partial<Deps> = {}) {
       } catch (error) {
         if (!isQuota(error)) throw error;
         // A download that has a row can still go on: only clearing its last stop didn't fit.
-        if (!had) unbegun.set(osmId, { slug, said: false });
+        if (!had) unbegun.set(osmId, { slug, addedAt: fresh.addedAt, after: cleared, said: false });
       }
       await tell();
       if (had || wrote) await take(osmId, unfinished, slug);
@@ -547,26 +571,37 @@ export function createDownloads(deps: Partial<Deps> = {}) {
     remove: (osmId: number): Promise<void> => remove(() => db.downloads.delete(osmId), (its) => its === osmId),
     removeAll: (): Promise<void> => remove(() => db.downloads.clear(), () => true),
     /**
-     * Removes everything downloaded up to `at`, when the account was deleted, then drops the mark for it. If this
-     * fails or is cut off the mark stays, and upkeep.ts does it again. Pieces that couldn't be cleared have their own.
+     * Removes everything downloaded before the account was deleted, going by the mark left then, and drops the mark. If
+     * this fails or is cut off the mark stays, and upkeep.ts does it again. Pieces that couldn't be cleared have their
+     * own. With no mark it has been done: by another tab, or for a later deletion.
      */
-    async clearMarked(at = clearMark()): Promise<void> {
+    async clearMarked(): Promise<void> {
+      let at = clearMark();
       if (at === undefined) return;
       let gone: number[] = [];
       const clear = () =>
         db.transaction("rw", db.downloads, async () => {
-          const old = db.downloads.filter((d) => !(d.addedAt > at)); // a damaged row too
+          at = clearMark(); // it may have been done while this waited its turn
+          const mark = at;
+          if (mark === undefined) return;
+          const old = db.downloads.filter((d) => isBefore(d, mark)); // a damaged row too
           gone = await old.primaryKeys();
           await db.downloads.bulkDelete(gone);
         });
-      await remove(clear, (osmId) => gone.includes(osmId) || unbegun.has(osmId));
-      dropClearMark(at);
+      await remove(clear, (osmId) => {
+        const note = unbegun.get(osmId);
+        return gone.includes(osmId) || (note !== undefined && at !== undefined && isBefore(note, at));
+      });
+      if (at !== undefined) dropClearMark(at);
     },
     /**
      * Fetches a new copy of `d` (at `d.slug`, if the trail has moved) and swaps it in. `map` false keeps the map's
      * version. `when`: only if that's so once it's this one's turn, because another tab may have done it already.
      */
     run: (d: Download, { map, when = () => true }: { map: boolean; when?: (row: Download) => boolean }): Promise<Ended> => take(d.osmId, (row) => (when(row) ? { map } : undefined), d.slug),
+
+    /** For the screens: every download, and how many are damaged. */
+    readAll,
 
     // For upkeep.ts:
     read: async (): Promise<Download[]> => (await readAll()).rows,

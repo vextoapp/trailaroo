@@ -99,9 +99,9 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     } catch {
       return "offline"; // offline or the server can't be reached: keep the order; the "online" event or the next start resends
     }
+    if (res.ok && isAccountDelete(entry)) onAccountDeleted?.(); // before the body, which may never come
     const body: unknown = await res.json().catch(() => null);
     if (res.ok) {
-      if (isAccountDelete(entry)) onAccountDeleted?.();
       await db.outbox.delete(entry.key);
       emit({ type: "sent", key: entry.key, status: res.status, body });
       return "next";
@@ -263,9 +263,8 @@ export async function dropWritesOf(owner: string): Promise<void> {
 
 /** The account is gone, so its downloads leave this phone: marked first, then tried at once. Nothing waits for it, and upkeep.ts does it later if this fails. */
 function clearDownloads(): void {
-  const at = Date.now();
-  setClearMark(at);
-  import("./downloads/downloader").then(({ downloads }) => downloads.clearMarked(at)).catch((error) => console.error("downloads", error));
+  setClearMark(Date.now());
+  import("./downloads/downloader").then(({ downloads }) => downloads.clearMarked()).catch((error) => console.error("downloads", error));
 }
 
 let shared: Outbox | undefined;

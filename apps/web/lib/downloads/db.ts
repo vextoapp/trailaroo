@@ -5,6 +5,9 @@ import Dexie, { type EntityTable } from "dexie";
 import * as z from "zod/mini";
 import { type KeptTrail, trailSchema } from "../recorder/kept-trails";
 
+/** The trail's OSM number, which ends its address. */
+export const osmIdOf = (slug: string) => Number(/(?:^|-)(\d+)$/.exec(slug)?.[1]);
+
 export type MapFile = "basemap" | "terrain";
 /** The last zoom level each map file holds. */
 export const MAX_ZOOM: Record<MapFile, number> = { basemap: 14, terrain: 11 };
@@ -14,7 +17,8 @@ export type Pack = { basemap: string; terrain: string; tiles: string[]; files: s
 /** A copy still being fetched. It has `html`, the trail page waiting to be put in place, only once every piece is stored. */
 export type Pending = Pack & { html?: string };
 export type Stop = "paused" | "failed" | "no-room";
-export type Download = { osmId: number; slug: string; name: string; active?: Pack; pending?: Pending; stop?: Stop; broken?: boolean; unlisted?: boolean; newerMap?: boolean; addedAt: number };
+/** `after`: the clear mark (clear-mark.ts) that was waiting when it was asked for, which isn't about it. Missing if there was none, or from the first release. */
+export type Download = { osmId: number; slug: string; name: string; active?: Pack; pending?: Pending; stop?: Stop; broken?: boolean; unlisted?: boolean; newerMap?: boolean; addedAt: number; after?: number };
 /** `data` is empty when the map file has no tile there. */
 export type StoredTile = { key: string; data: ArrayBuffer };
 /** The part of a map file's header the map asks for before any tile. */
@@ -56,12 +60,13 @@ const downloadSchema = z.object({
   unlisted: z.optional(z.boolean()),
   newerMap: z.optional(z.boolean()),
   addedAt: z.number(),
+  after: z.optional(z.number()),
 });
 
-/** Every download that can be read. `damaged`: there's another that can't, so nobody knows which pieces it uses. */
-export async function readDownloads(db: DownloadsDb): Promise<{ rows: Download[]; damaged: boolean }> {
+/** Every download that can be read. `damaged`: how many others can't, so nobody knows which pieces they use. */
+export async function readDownloads(db: DownloadsDb): Promise<{ rows: Download[]; damaged: number }> {
   const read = (await db.downloads.toArray()).map((row) => downloadSchema.safeParse(row));
-  return { rows: read.flatMap((r) => (r.success ? [r.data] : [])), damaged: read.some((r) => !r.success) };
+  return { rows: read.flatMap((r) => (r.success ? [r.data] : [])), damaged: read.filter((r) => !r.success).length };
 }
 export async function readDownload(db: DownloadsDb, osmId: number): Promise<Download | undefined> {
   return downloadSchema.safeParse(await db.downloads.get(osmId)).data;

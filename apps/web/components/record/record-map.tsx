@@ -1,14 +1,17 @@
 "use client";
 import { ACTIVE_REGION, bbox, type Position } from "@trailaroo/core/client";
 import type { FollowTrail } from "@trailaroo/core/navigation";
+import { ot } from "@trailaroo/core/offline-i18n";
 import { rt } from "@trailaroo/core/record-i18n";
 import type { Fix, Gap, Point, Span } from "@trailaroo/core/recording";
 import type { FeatureCollection } from "geojson";
 import maplibregl, { type FilterSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useEffect, useRef, useState } from "react";
+import { canDownload } from "@/lib/downloads/index-store";
 import { watchForMap } from "@/lib/downloads/watch-for-map";
 import { gapLines, trackLines } from "@/lib/recorder/track-lines";
+import { useHeld } from "../downloads/use-held";
 import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "../map/basemap";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -101,6 +104,10 @@ export default function RecordMap(props: Props) {
   const [offline, setOffline] = useState(false); // no signal, and no map to show here
   const pushedAt = useRef(0);
   const { points, pauses, gaps, trail, here, followMe, back, point, heading, frame, onPick } = props;
+  const download = useHeld(trail?.slug ?? "");
+  const [canKeep] = useState(canDownload); // once: it writes to the phone, and this is drawn at every fix
+  /** The trail being followed isn't on the phone and could be. Not said about a hike that's finished (`fit`). */
+  const couldDownload = trail && !props.fit && !download && canKeep;
 
   // The map is created once per mount; later props go in through setData.
   useEffect(() => {
@@ -228,7 +235,7 @@ export default function RecordMap(props: Props) {
   return (
     <>
       <section ref={el} className="map-canvas" aria-label={props.label ?? rt("record.map.label")} tabIndex={-1} data-picking={onPick ? "" : undefined} />
-      {(offline || !ready) && <p className="map-status" role="status">{rt(offline ? "map.offline" : "map.loading")}</p>}
+      {(offline || !ready) && <p className="map-status" role="status">{!offline ? rt("map.loading") : couldDownload ? rt("map.offline") : ot("map.offlineShort")}</p>}
     </>
   );
 }

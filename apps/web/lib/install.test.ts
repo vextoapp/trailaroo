@@ -28,3 +28,62 @@ describe("isIosBrowser", () => {
     expect(isIosBrowser()).toBe(false);
   });
 });
+
+describe("onInstallable", () => {
+  /** What Chrome sends when the app can be installed. */
+  const offer = () => Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt: vi.fn(async () => ({ outcome: "accepted" })) });
+  async function load() {
+    vi.resetModules();
+    const win = new EventTarget();
+    vi.stubGlobal("window", win);
+    return { win, ...(await import("./install")) };
+  }
+
+  it("holds an offer made before anyone asked, and keeps the browser's own from showing", async () => {
+    const { win, onInstallable } = await load();
+    const event = offer();
+    win.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    const heard = vi.fn();
+    onInstallable(heard);
+    expect(heard).toHaveBeenCalledOnce();
+    await heard.mock.calls[0]?.[0]();
+    expect(event.prompt).toHaveBeenCalledOnce();
+  });
+  it("says so when the offer comes later, until it's told to stop", async () => {
+    const { win, onInstallable } = await load();
+    const heard = vi.fn();
+    const stop = onInstallable(heard);
+    expect(heard).not.toHaveBeenCalled();
+    win.dispatchEvent(offer());
+    expect(heard).toHaveBeenCalledOnce();
+    stop();
+    win.dispatchEvent(offer());
+    expect(heard).toHaveBeenCalledOnce();
+  });
+  it("uses each offer once, and forgets it once the app is installed", async () => {
+    const { win, onInstallable } = await load();
+    const event = offer();
+    const heard = vi.fn();
+    win.dispatchEvent(event);
+    onInstallable(heard)();
+    const prompt = heard.mock.calls[0]?.[0];
+    await prompt();
+    await prompt();
+    expect(event.prompt).toHaveBeenCalledOnce();
+    win.dispatchEvent(offer());
+    win.dispatchEvent(new Event("appinstalled"));
+    const later = vi.fn();
+    onInstallable(later);
+    expect(later).not.toHaveBeenCalled();
+  });
+  it("takes the offer back from those who have it once the app is installed", async () => {
+    const { win, onInstallable } = await load();
+    const heard = vi.fn();
+    onInstallable(heard);
+    win.dispatchEvent(offer());
+    win.dispatchEvent(new Event("appinstalled"));
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(heard.mock.calls[1]?.[0]).toBeUndefined();
+  });
+});

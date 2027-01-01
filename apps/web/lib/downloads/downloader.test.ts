@@ -3,6 +3,7 @@ import type { Position } from "@trailaroo/core/client";
 import { CORRIDOR_M, type Tile, tilesAround } from "@trailaroo/core/tile-cover";
 import Dexie from "dexie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearMark, setClearMark } from "./clear-mark";
 import { type Download, type DownloadsDb, headerKey, MAX_ZOOM, type MapFile, openDownloads, tileKey } from "./db";
 import { createDownloads } from "./downloader";
 import { type DownloadState, type Entry, entries, hasDownloads, subscribe } from "./index-store";
@@ -125,7 +126,7 @@ let n = 0;
 let db: DownloadsDb;
 let free: number;
 let locks: ReturnType<typeof lockManager>;
-let nav: { onLine: boolean; serviceWorker: EventTarget & { ready: Promise<unknown>; getRegistration: () => Promise<unknown> } };
+let nav: { onLine: boolean; serviceWorker: EventTarget & { controller?: EventTarget & { state: string }; ready: Promise<unknown>; getRegistration: () => Promise<unknown> } };
 let updated: ReturnType<typeof vi.fn<() => void>>;
 let persist: ReturnType<typeof vi.fn<() => boolean>>;
 let states: DownloadState[];
@@ -820,10 +821,171 @@ describe("clearing everything once the account is deleted", () => {
     await expectWhole("near-1");
   });
 
+  it("clears a trail downloaded while the phone's clock was ahead, and keeps one downloaded since", async () => {
+    await tabAt(9000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("far-3");
+    await tabAt(4000).clearMarked();
+    expect(entries().map((e) => e.slug)).toEqual(["far-3"]);
+    await expectWhole("far-3");
+    expect(await storedTiles()).toEqual(keysOf("far-3", "v1"));
+  });
+
+  it("nor one from a clock that was ahead, asked for again before it was cleared", async () => {
+    await tabAt(9000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("near-1");
+    await tabAt(4000).clearMarked();
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1");
+  });
+
+  it("clears what had no room to begin before the account was deleted, and keeps what's been asked for since", async () => {
+    let at = 1000;
+    const downloads = createDownloads({ db, map, locks, now: () => at, storage: { estimate: async () => ({ quota: 1000 * MB, usage: 0 }), persist: async () => true } });
+    vi.spyOn(db.downloads, "put").mockImplementation((() => { throw new DOMException("full", "QuotaExceededError"); }) as never);
+    await downloads.add("near-1");
+    localStorage.setItem(MARK, "2000");
+    at = 3000;
+    await downloads.add("far-3");
+    expect(entries().map((e) => e.state)).toEqual(["no-room", "no-room"]);
+    await downloads.clearMarked();
+    expect(entries()).toEqual([{ osmId: 3, slug: "far-3", state: "no-room" }]);
+  });
+
+  it("keeps a trail downloaded since, though the clock was put back afterwards", async () => {
+    await tabAt(1000).add("near-1");
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("far-3");
+    await tabAt(2500).add("far-3"); // still the same download, not a fresh one
+    expect((await row(3))?.addedAt).toBe(3000);
+    await tabAt(2500).clearMarked();
+    expect(entries().map((e) => e.slug)).toEqual(["far-3"]);
+    await expectWhole("far-3");
+  });
+
+  it("keeps a note that a trail asked for since had no room, though the clock was put back afterwards", async () => {
+    let at = 3000;
+    const downloads = createDownloads({ db, map, locks, now: () => at, storage: { estimate: async () => ({ quota: 1000 * MB, usage: 0 }), persist: async () => true } });
+    localStorage.setItem(MARK, "2000");
+    vi.spyOn(db.downloads, "put").mockImplementation((() => { throw new DOMException("full", "QuotaExceededError"); }) as never);
+    await downloads.add("far-3");
+    at = 2500;
+    await downloads.clearMarked();
+    expect(entries()).toEqual([{ osmId: 3, slug: "far-3", state: "no-room" }]);
+  });
+
+  it.each([["later", 4000], ["earlier, by a clock put back", 1500]])("clears a trail downloaded between two deletions, the second dated %s, and keeps one from after both", async (_, second) => {
+    localStorage.setItem(MARK, "2000"); // still waits when the second account is deleted
+    await tabAt(3000).add("near-1");
+    localStorage.setItem(MARK, String(second));
+    await tabAt(second + 100).add("far-3");
+    await tabAt(second + 200).clearMarked();
+    expect(entries().map((e) => e.slug)).toEqual(["far-3"]);
+    await expectWhole("far-3");
+    expect(localStorage.getItem(MARK)).toBeNull();
+  });
+
+  it.each([["later", 4000], ["earlier, by a clock put back", 1500]])("a deletion after the first was dealt with, dated %s, clears what was kept then", async (_, second) => {
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("near-1");
+    await tabAt(3100).clearMarked();
+    expect(entry(1)?.state).toBe("ready");
+    localStorage.setItem(MARK, String(second));
+    await tabAt(second + 100).clearMarked();
+    expect(entries()).toEqual([]);
+    await expectNothingKept();
+  });
+
+  // The second deletion's mark may be dated earlier than the first's 2000, by a clock put back.
+  it.each([4000, 1500])("a tab that's late to clear for the first deletion keeps a trail downloaded since the second, at %s", async (second) => {
+    localStorage.setItem(MARK, String(second));
+    await tabAt(5000).add("far-3");
+    await tabAt(5100).clearMarked(); // the second's own
+    await expectWhole("far-3");
+    expect(localStorage.getItem(MARK)).toBeNull();
+    await tabAt(5200).clearMarked(); // the first's, late
+    await expectWhole("far-3");
+  });
+
+  it("clears for a deletion whose mark couldn't be kept, once the one before was dealt with", async () => {
+    localStorage.setItem(MARK, "2000");
+    await tabAt(3000).add("near-1");
+    await tabAt(3100).clearMarked();
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    setClearMark(4000);
+    full.mockRestore();
+    await tabAt(4100).clearMarked();
+    expect(entries()).toEqual([]);
+    await expectNothingKept();
+  });
+
+  describe("when the second deletion's mark can't be written while the first still waits", () => {
+    /** The first deletion's mark waits, a trail is downloaded, and storage is full when the second deletion comes. */
+    async function secondUnwritten(removeToo = false) {
+      localStorage.setItem(MARK, "2000");
+      await tabAt(3000).add("near-1");
+      const set = localStorage.setItem.bind(localStorage);
+      const full = vi.spyOn(localStorage, "setItem").mockImplementation((key: string, value: string) => {
+        if (key === MARK && (removeToo || localStorage.getItem(MARK))) throw new DOMException("full", "QuotaExceededError");
+        set(key, value);
+      });
+      setClearMark(4000);
+      return full;
+    }
+
+    it("clears what was downloaded between them", async () => {
+      await secondUnwritten(true);
+      await tabAt(4100).clearMarked();
+      await tabAt(4200).clearMarked(); // upkeep
+      expect(entries()).toEqual([]);
+      await expectNothingKept();
+      expect(clearMark()).toBeUndefined();
+    });
+
+    it.each([["there's room once the first is gone", false], ["there's never room", true]])("upkeep clears it when the first try fails, if %s", async (_, never) => {
+      await secondUnwritten(never);
+      const fault = vi.spyOn(db.downloads, "filter").mockImplementation(() => { throw new Error("storage failed"); });
+      await expect(tabAt(4100).clearMarked()).rejects.toThrow("storage failed");
+      fault.mockRestore();
+      await tabAt(4150).add("far-3"); // the next person's
+      await tabAt(4200).clearMarked();
+      expect(entries().map((e) => e.slug)).toEqual(["far-3"]);
+      await expectWhole("far-3");
+      expect(clearMark()).toBeUndefined();
+    });
+
+    /** What this tab hears when another writes its mark. */
+    const otherTabMarks = (at: number) => {
+      localStorage.setItem(MARK, String(at));
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: MARK, newValue: String(at) }));
+    };
+
+    // The later one may be dated earlier than this tab's 4000, by a clock put back.
+    it.each([6000, 3000])("goes by another tab's later mark after that, and keeps what was downloaded since, at %s", async (later) => {
+      (await secondUnwritten(true)).mockRestore();
+      otherTabMarks(later);
+      await tabAt(7000).add("far-3");
+      localStorage.removeItem(MARK); // the other tab has cleared for it
+      expect(clearMark()).toBeUndefined();
+      await tabAt(7200).clearMarked(); // upkeep here
+      await expectWhole("far-3");
+    });
+
+    it("isn't put off by word of an earlier mark that comes late", async () => {
+      (await secondUnwritten(true)).mockRestore();
+      window.dispatchEvent(Object.assign(new Event("storage"), { key: MARK, newValue: "2000" }));
+      expect(clearMark()).toBe(4000);
+      await tabAt(4200).clearMarked();
+      expect(entries()).toEqual([]);
+      await expectNothingKept();
+    });
+  });
+
   it("stops one that's downloading", async () => {
     const downloads = tabAt(1000);
     let cleared: Promise<void> | undefined;
-    before = () => { if (!cleared && askedTiles().length > 5) cleared = downloads.clearMarked(2000); };
+    before = () => { if (cleared || askedTiles().length <= 5) return; localStorage.setItem(MARK, "2000"); cleared = downloads.clearMarked(); };
     await downloads.add("near-1");
     await cleared;
     expect(entries()).toEqual([]);
@@ -1093,6 +1255,49 @@ describe("the app's release", () => {
 });
 
 describe("a release that takes over during a run", () => {
+  /** A service worker as the page sees it. `finish`: it has cleared the old release's files. */
+  function takeOver() {
+    const worker = Object.assign(new EventTarget(), { state: "activating" });
+    const old = [...store(PRECACHE).files];
+    build = "release-two";
+    install(build);
+    for (const [url, body] of old) store(PRECACHE).files.set(url, body);
+    nav.serviceWorker.controller = worker;
+    nav.serviceWorker.dispatchEvent(new Event("controllerchange"));
+    return () => {
+      install(build);
+      worker.state = "activated";
+      worker.dispatchEvent(new Event("statechange"));
+    };
+  }
+
+  it("and has yet to clear the old one's files: a download that waits for it, and one asked for then, carry on once it has", async () => {
+    build = "release-two";
+    await tab().add("near-1");
+    expect(entry(1)?.state).toBe("paused");
+    const finish = takeOver();
+    const added = tab().add("far-3");
+    await idle();
+    finish();
+    await added;
+    await vi.waitFor(() => expect(entry(1)?.state).toBe("ready"));
+    await expectWhole("near-1");
+    await expectWhole("far-3");
+  });
+
+  it("while a page is fetched, with the old one's files still there: it carries on once they've gone", async () => {
+    let finish = () => {};
+    before = (what) => {
+      if (what === "/trails/near-1" && build !== "release-two") finish = takeOver();
+    };
+    const added = tab().add("near-1");
+    await idle();
+    finish();
+    await added;
+    expect(entry(1)?.state).toBe("ready");
+    await expectWhole("near-1");
+  });
+
   it("between fetching the page and finding the mismatch: it tries again at once", async () => {
     const read = store(PRECACHE).keys;
     before = (what) => {
@@ -1263,6 +1468,35 @@ describe("cut off by the phone closing the app", () => {
     expect((await storedTiles()).length).toBeGreaterThan(0);
     await tab().resume();
     await expectNothingKept();
+  });
+
+  it.each([["finished", "ready"], ["lost signal", "paused"], ["was updated", "ready"]])("one that %s while the phone's database couldn't be read for a moment says how it ended", async (how, state) => {
+    const downloads = tab();
+    if (how === "was updated") {
+      await downloads.add("near-1");
+      version = "v2";
+    }
+    if (how === "lost signal") before = afterTiles(20, noSignal);
+    const read = db.downloads.toCollection.bind(db.downloads);
+    let failing = false;
+    vi.spyOn(db.downloads, "toCollection").mockImplementation((() => {
+      if (failing) throw new Error("storage failed");
+      return read();
+    }) as never);
+    // The last read of a run is the one just before the lock is given up.
+    const real = locks.request;
+    locks.request = (name, fn) => real(name, () => {
+      const drop = db.tiles.bulkDelete.bind(db.tiles);
+      vi.spyOn(db.tiles, "bulkDelete").mockImplementationOnce(((keys: string[]) => {
+        failing = true;
+        setTimeout(() => { failing = false; }, 1500);
+        return drop(keys);
+      }) as never);
+      return fn();
+    });
+    const d = await row(1);
+    await through<unknown>(d ? downloads.run(d, { map: true }) : downloads.add("near-1"));
+    expect(entry(1)?.state).toBe(state);
   });
 
   it("the list no longer says downloading once the app has looked", async () => {

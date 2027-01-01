@@ -58,6 +58,14 @@ describe("naming the account from an answer that took a while", () => {
     expect(s.sessionEpoch()).not.toBe(epoch);
     expect(s.lastAccount()).toBe("account-b");
   });
+  it("has the cookie in place before other tabs hear of a sign-in or a sign-out, since they look at it then", async () => {
+    const s = await load();
+    const heard: string[] = [];
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, removeItem: (k: string) => kept.delete(k), setItem: (k: string, v: string) => { if (k === "ta-session") heard.push(document.cookie.split(";")[0] ?? ""); kept.set(k, v); } });
+    s.markSignedIn(false);
+    s.markSignedIn(true, "account-a");
+    expect(heard).toEqual(["ta_signed_in=", "ta_signed_in=1"]);
+  });
   it("ignores it when someone else has signed in since", async () => {
     const s = await load();
     s.markSignedIn(true);

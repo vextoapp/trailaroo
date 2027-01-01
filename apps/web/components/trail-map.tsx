@@ -3,16 +3,19 @@ import type { Poi, SurfaceKind } from "@trailaroo/core";
 import type { ApiCondition } from "@trailaroo/core/api";
 import { formatDistance, type Position, type Steepness, t } from "@trailaroo/core/client";
 import { type WaterStatus, waterStatus } from "@trailaroo/core/community-conditions";
+import { ot } from "@trailaroo/core/offline-i18n";
 import type { FeatureCollection } from "geojson";
 import maplibregl, { type ExpressionSpecification, type LayerSpecification, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useRouter } from "next/navigation";
 import { type MouseEvent, type Ref, useEffect, useMemo, useRef, useState } from "react";
+import { canDownload } from "@/lib/downloads/index-store";
 import { WAIT_MS } from "@/lib/downloads/stored-tiles";
 import type { BBox } from "@/lib/location";
 import { CONDITIONS_EVENT, HIGHLIGHT_EVENT, type SharedConditions, sharedConditions } from "@/lib/map-events";
 import { SURFACE_COLOUR } from "@/lib/surface-colours";
 import { TILES_URL } from "@/lib/tiles";
+import { useHeld } from "./downloads/use-held";
 import { SCRUB_EVENT } from "./elevation-profile";
 import type { Photo } from "./home-photos";
 import { basemapStyle, cssVar, ensureProtocol, REGION_LIMIT, retryWhenBack, storedAt } from "./map/basemap";
@@ -251,6 +254,7 @@ export default function TrailMap(props: Props) {
   const [colour, setColour] = useState<RouteColour>("plain");
   const colourNow = useRef(colour);
   colourNow.current = colour;
+  const download = useHeld(props.mode === "one" ? props.slug : "");
   // Trail page: what hikers last reported at each water point, from the page's copy until the Conditions list shares
   // a fresh one. Expiry is checked here, in the browser, so a cached page never shows a report past its time.
   const [conditions, setConditions] = useState<ApiCondition[]>(() => (props.mode === "one" ? (sharedConditions(props.slug) ?? props.conditions) : []));
@@ -514,7 +518,12 @@ export default function TrailMap(props: Props) {
     if (p.mode !== "one") return;
     mapRef.current?.getSource<maplibregl.GeoJSONSource>("pois")?.setData(poisFC(p.pois, water));
   }, [water]);
-  // And drop a mark when its report expires, even if the page stays open.
+  // And drop a mark when its report expires, even if the page stays open, or the phone has slept (timers stop then).
+  useEffect(() => {
+    const look = () => setNow(Date.now());
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, []);
   useEffect(() => {
     const next = Math.min(...conditions.map((r) => (r.kind === "water" && r.expiresAt ? Date.parse(r.expiresAt) : Infinity)).filter((t) => t > now));
     if (!Number.isFinite(next)) return;
@@ -680,7 +689,7 @@ export default function TrailMap(props: Props) {
           <button type="button" className="btn" onClick={searchArea}>{t("map.searchArea")}</button>
         </div>
       )}
-      {!ready && <p className="map-status" aria-hidden={!offline}>{t(offline ? "map.offline" : "map.loading")}</p>}
+      {!ready && <p className="map-status" aria-hidden={!offline}>{!offline ? t("map.loading") : props.mode === "one" && !download && canDownload() ? t("map.offline") : ot("map.offlineShort")}</p>}
     </>
   );
 }

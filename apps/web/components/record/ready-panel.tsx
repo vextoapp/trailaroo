@@ -1,11 +1,15 @@
 "use client";
 import { formatDistance } from "@trailaroo/core/client";
 import type { FollowTrail } from "@trailaroo/core/navigation";
+import { ot } from "@trailaroo/core/offline-i18n";
 import { rt } from "@trailaroo/core/record-i18n";
 import { ACTIVITIES, type Activity, presetFor, type RecordFamily } from "@trailaroo/core/recording";
 import Link from "next/link";
 import { useId, useState } from "react";
+import DownloadStateBox from "@/components/downloads/download-state";
+import { useHeld, useOnline, type useStart } from "@/components/downloads/use-held";
 import { Icon } from "@/components/icon";
+import { canDownload, worksOffline } from "@/lib/downloads/index-store";
 import { wakeLockSupported } from "@/lib/recorder/wake-lock";
 
 export type StartOptions = { activity: Activity; batterySaver: boolean; autoPauseOn: boolean; offRouteOn: boolean };
@@ -34,8 +38,33 @@ function Switch({ label, help, checked, onChange }: { label: string; help: strin
   );
 }
 
+/** Whether the map works offline, before they go. It never stops anyone recording. */
+function MapRow({ slug, starter }: { slug: string; starter: ReturnType<typeof useStart> }) {
+  const [canKeep] = useState(canDownload); // also false when the browser's small storage is full
+  const held = useHeld(slug);
+  const online = useOnline();
+  const begun = held || starter.asked || starter.lost;
+  return (
+    <li>
+      <div className="row">
+        <span className="lead"><Icon id="i-map" /></span>
+        <div className="grow">
+          <span className="meta">{rt("record.follow.map")}</span>
+          {canKeep || held ? (
+            <DownloadStateBox slug={slug} starter={starter} onRecord>
+              {!worksOffline(held) && !(online && begun) && <p className="meta">{rt("record.follow.needsSignal")}</p>}
+            </DownloadStateBox>
+          ) : (
+            <p className="meta">{ot("map.offlineShort")}</p>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
 /** Before starting: pick the activity, check the switches, start (docs/mockups/record.html, "Before"). */
-export function ReadyPanel({ trail, loading, failed, onRetry, starting, keepOpenSeen, onStart }: { trail?: FollowTrail; /** The trail to follow is still loading, or couldn't be loaded. */ loading: boolean; failed: boolean; onRetry: () => void; starting: boolean; keepOpenSeen: boolean; onStart: (o: StartOptions) => void }) {
+export function ReadyPanel({ trail, download, loading, failed, onRetry, starting, keepOpenSeen, onStart }: { trail?: FollowTrail; /** The trail's download. */ download: ReturnType<typeof useStart>; /** The trail to follow is still loading, or couldn't be loaded. */ loading: boolean; failed: boolean; onRetry: () => void; starting: boolean; keepOpenSeen: boolean; onStart: (o: StartOptions) => void }) {
   const [activity, setActivity] = useState<Activity>(DEFAULT_ACTIVITY);
   const [flags, setFlags] = useState(() => ({ batterySaver: false, ...defaultsFor(DEFAULT_ACTIVITY) }));
   const preset = presetFor(activity);
@@ -99,6 +128,7 @@ export function ReadyPanel({ trail, loading, failed, onRetry, starting, keepOpen
             <span className="end">{trail ? rt("record.follow.change") : rt("record.follow.find")}</span>
           </Link>
         </li>
+        {trail && <MapRow key={trail.slug} slug={trail.slug} starter={download} />}
       </ul>
 
       {!keepOpenSeen && (

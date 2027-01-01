@@ -230,6 +230,18 @@ describe("check", () => {
     expect(asked).toEqual([]);
   });
 
+  it("with Data Saver on it stays broken too, and is repaired once that's off", async () => {
+    const { check } = await withDownloads("near-1");
+    Object.assign(nav, { connection: { saveData: true } });
+    await db.tiles.delete(lostTile());
+    await check();
+    expect(entry(1)?.state).toBe("broken");
+    expect(asked).toEqual([]);
+    Object.assign(nav, { connection: { saveData: false } });
+    await check();
+    expect(entry(1)?.state).toBe("ready");
+  });
+
   it.each([
     ["the page", () => store(PAGES).delete("/trails/near-1")],
     ["an app file", () => store(APP_FILES).delete(chunk("release-one"))],

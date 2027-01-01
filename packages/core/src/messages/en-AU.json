@@ -35,7 +35,7 @@
   "og.creditElevation": "Elevation © Mapterhorn",
   "og.creditCapad": "Park name: CAPAD, CC BY 4.0",
   "map.loading": "Loading map…",
-  "map.offline": "The map needs a connection.",
+  "map.offline": "The map needs a connection. Download the trail to use its map offline.",
   "explore.mapLabel": "Map of {count} near {area}, grouped into numbered clusters when zoomed out. The list shows the same trails as text.",
   "offline.title": "You're offline",
   "offline.body": "This page hasn't been saved on this device yet. Pages you've opened before still work. Try again when you have signal.",
@@ -243,6 +243,7 @@
   "save.save": "Save {name}",
   "save.saved": "Saved: {name}. Change lists",
   "save.label": "Save",
+  "dl.ready": "Works offline",
   "privacy.title": "Privacy",
   "privacy.link": "Privacy",
   "privacy.linkMeta": "What we count and keep, and what stays on this device",
@@ -254,5 +255,5 @@
   "privacy.account": "Your account",
   "privacy.accountBody": "Browsing never needs an account. If you sign in, we keep your email address, name, handle and what you post. You can download all of it or delete your account from the You tab. If you sign in with Google, we ask it for your basic profile and email address, and keep your name, email address and a link to your profile picture. Google knows you signed in here, but we never see your Google password. When you delete your account, your reviews, photos, reports and lists come down straight away, and your account details are removed about 30 days later. Trail descriptions you helped write stay, without your name. Before a review, report or photo goes live, its text and the photo (with location and camera data removed) are checked for spam and abuse by Cloudflare Workers AI, which doesn't keep it, or by Anthropic's Claude, which keeps it for up to 30 days. Nothing else about you is sent.",
   "privacy.device": "On this device",
-  "privacy.deviceBody": "Your theme and the trails you viewed recently are kept on this device, not on our servers. Anything you post while offline waits on this device until it sends. Signing in sets a cookie that only keeps you signed in."
+  "privacy.deviceBody": "Your theme and the trails you viewed recently are kept on this device, not on our servers. Anything you post while offline waits on this device until it sends. Trails you download stay on this device too, even if you sign out. Signing in sets a cookie that only keeps you signed in."
 }

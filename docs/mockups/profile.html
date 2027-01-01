@@ -25,10 +25,11 @@
   .wait-row { flex-wrap: wrap; }
   .wait-row > .grow { flex-basis: 15rem; }
   body:not([data-wait="choose"]) .wait-choose, body:not([data-wait="other"]) .wait-other { display: none; }
+  body[data-store="many"] [data-store-in]:not([data-store-in="many"]), body[data-store="one"] [data-store-in]:not([data-store-in="one"]), body[data-store="empty"] [data-store-in]:not([data-store-in="empty"]), body[data-store="loading"] [data-store-in]:not([data-store-in="loading"]), body[data-store="slow"] [data-store-in]:not([data-store-in="slow"]), body[data-store="unreadable"] [data-store-in]:not([data-store-in="unreadable"]), body[data-store="cannot"] [data-store-in]:not([data-store-in="cannot"]) { display: none; }
   .log-note { margin-top: var(--space-2); }
 </style>
 </head>
-<body data-screen="profile">
+<body data-screen="profile" data-store="many">
 <a class="skip" href="#main">Skip to content</a>
 <nav class="nav" aria-label="Main"></nav>
 <main id="main" class="main">
@@ -46,6 +47,16 @@
       <button type="button" data-set="wait=none" aria-pressed="true">Nothing</button>
       <button type="button" data-set="wait=choose" aria-pressed="false">Needs you</button>
       <button type="button" data-set="wait=other" aria-pressed="false">Another account's</button>
+    </div>
+    <span class="meta">Offline storage:</span>
+    <div class="segmented" role="group" aria-label="Offline storage state" style="flex-wrap: wrap; border-radius: var(--radius-m)">
+      <button type="button" data-set="store=many" aria-pressed="true">Downloads</button>
+      <button type="button" data-set="store=one" aria-pressed="false">One</button>
+      <button type="button" data-set="store=empty" aria-pressed="false">None yet</button>
+      <button type="button" data-set="store=loading" aria-pressed="false">Loading</button>
+      <button type="button" data-set="store=slow" aria-pressed="false">Slow</button>
+      <button type="button" data-set="store=unreadable" aria-pressed="false">Phone unreadable</button>
+      <button type="button" data-set="store=cannot" aria-pressed="false">Private window</button>
     </div>
   </div>
   <div class="profile-head">
@@ -149,7 +160,7 @@
           <li><a class="row" href="moderation.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#i-shield"/></svg><span class="grow"><strong>Moderation</strong><span class="meta">Stewards and staff only. 4 waiting.</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
           <li><button type="button" class="row"><span class="grow"><strong>Sign out</strong></span></button></li>
           <li><a class="row" href="#"><span class="grow"><strong>Notifications</strong><span class="meta">Condition alerts and replies by push, weekly summary by email</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
-          <li><a class="row" href="saved.html#downloads"><span class="grow"><strong>Offline storage</strong><span class="meta">24 MB in 3 downloads</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
+          <li><a class="row" href="saved.html#downloads"><span class="grow"><strong>Offline storage</strong><span class="meta"><span data-store-in="many">24 MB in 3 downloads</span><span data-store-in="one">6.4 MB in 1 download</span><span data-store-in="empty">None yet</span><span data-store-in="loading">Loading your downloads…</span><span data-store-in="slow">Your downloads are taking a while to load. They'll show here.</span><span data-store-in="unreadable">Couldn't read the downloads on this phone. Close the app and open it again.</span><span data-store-in="cannot">This browser can't keep downloads. It may be a private window, or storage may be blocked.</span></span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
           <li><a class="row" href="#"><span class="grow"><strong>Connected apps and devices</strong><span class="meta">Garmin, Strava, Apple Health or Health Connect. Import files from any watch.</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
           <li><a class="row" href="#"><span class="grow"><strong>OpenStreetMap account</strong><span class="meta">Connect to send trail fixes to OpenStreetMap as you</span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li>
         </ul>
@@ -194,6 +205,10 @@
       </section>
     </div>
   </div>
+  <section class="section" aria-labelledby="out-h">
+    <h2 id="out-h" class="demo-label">Signed out, or with no signal: Offline storage is still here, on its own under the logbook</h2>
+    <ul class="rows"><li><a class="row" href="saved.html#downloads"><span class="grow"><strong>Offline storage</strong><span class="meta"><span data-store-in="many">24 MB in 3 downloads</span><span data-store-in="one">6.4 MB in 1 download</span><span data-store-in="empty">None yet</span><span data-store-in="loading">Loading your downloads…</span><span data-store-in="slow">Your downloads are taking a while to load. They'll show here.</span><span data-store-in="unreadable">Couldn't read the downloads on this phone. Close the app and open it again.</span><span data-store-in="cannot">This browser can't keep downloads. It may be a private window, or storage may be blocked.</span></span></span><svg class="icon" aria-hidden="true"><use href="icons.svg#i-chevron"/></svg></a></li></ul>
+  </section>
   <p class="sample-note">Sample data.</p>
 </main>
 </body>

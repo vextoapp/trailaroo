@@ -26,6 +26,7 @@
     "./recording": "./src/recording.ts",
     "./recording-schemas": "./src/recording-schemas.ts",
     "./record-i18n": "./src/record-i18n.ts",
+    "./offline-i18n": "./src/offline-i18n.ts",
     "./navigation": "./src/navigation.ts",
     "./following": "./src/following.ts",
     "./geo": "./src/geo.ts",

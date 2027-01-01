@@ -249,9 +249,14 @@ test("weather loads when scrolled to", async ({ page }) => {
   await page.waitForTimeout(500);
   expect(asked).toEqual([]);
 
+  const answer = page.waitForResponse((r) => new URL(r.url()).pathname.startsWith("/weather/"));
   await scrollToWeather(page);
   const w = weather(page);
-  await expect(w.getByRole("list", { name: "Forecast for the next 7 days" }).getByRole("listitem")).toHaveCount(7);
+  // The server keeps a forecast for an hour. One it fetched before midnight in Canberra starts with a day that's over, which isn't shown.
+  const { fetchedAt } = z.object({ fetchedAt: z.number() }).parse(await (await answer).json());
+  const day = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(ms);
+  const days = day(fetchedAt * 1000) < day(Date.now()) ? 6 : 7;
+  await expect(w.getByRole("list", { name: "Forecast for the next 7 days" }).getByRole("listitem")).toHaveCount(days);
   for (const text of [/^UV \d+, [a-z ]+$/, /^Wind \d+ km\/h (N|NE|E|SE|S|SW|W|NW)$/, /^Rain chance \d+%$/, /^Rain in the last 72 hours: \d+(\.\d)? mm$/, /^Sunrise \d+:\d\d am, sunset \d+:\d\d pm$/]) {
     await expect(w.getByText(text)).toBeVisible();
   }
@@ -351,4 +356,119 @@ test("no sideways scroll on a 320px phone", async ({ page }) => {
     const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
     expect(scroll, url).toBeLessThanOrEqual(client);
   }
+});
+
+// Each part of the page that loads by itself: something only its code has, and what shows once it's here.
+for (const [part, marker, loaded] of [
+  ["the conditions", 'vote-${', (page: Page) => section(page, "Reports from hikers").getByRole("button", { name: "Report conditions" })],
+  ["the reviews", '"review-q"', (page: Page) => section(page, "Reviews").getByRole("button", { name: "Write a review" })],
+  ["the weather", '"weather.retry"', (page: Page) => page.locator("#wx-h ~ div .weather .meta").first()],
+  ["the map", '"map-modes"', (page: Page) => page.locator(".trail-map .map-canvas")],
+] as const) {
+  test(`signal lost before the code for ${part} is here leaves the page up, and it loads once there's signal`, async ({ page, context }) => {
+    let lost = true;
+    await context.route("**/_next/static/chunks/*.js", async (route) => {
+      const res = await route.fetch();
+      if (!lost || !(await res.text()).includes(marker)) return route.fulfill({ response: res });
+      return route.abort("internetdisconnected");
+    });
+    const failed = page.waitForEvent("console", (m) => m.type() === "error" && m.text().includes("Failed to load chunk")); // after its own few tries
+    await page.goto(fixtureUrl);
+    await page.locator({ "the conditions": "#cond-h", "the reviews": "#reviews", "the weather": "#wx-h", "the map": ".trail-map" }[part]).scrollIntoViewIfNeeded();
+    await failed;
+    await expect(page.getByText("Something went wrong")).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    lost = false;
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await expect(loaded(page)).toBeVisible({ timeout: 10_000 });
+    await context.unrouteAll({ behavior: "ignoreErrors" });
+  });
+}
+
+// Weak signal: requests fail, but the phone never says it's offline, so nothing says when it's back.
+for (const [part, marker, loaded] of [
+  ["the weather", '"weather.retry"', (page: Page) => page.locator("#wx-h ~ div .weather .meta").first()],
+  ["the map", '"map-modes"', (page: Page) => page.locator(".trail-map .map-canvas")],
+] as const) {
+  for (const by of ["coming back to the page", "waiting"]) {
+    test(`with the phone always online, ${by} loads the code for ${part} that failed`, async ({ page, context }) => {
+      await page.clock.install();
+      let lost = true;
+      let asked = 0;
+      await context.route("**/_next/static/chunks/*.js", async (route) => {
+        const res = await route.fetch();
+        if (!(await res.text()).includes(marker)) return route.fulfill({ response: res });
+        if (!route.request().serviceWorker()) asked++; // the page's own: the service worker stores the same files as it's set up
+        return lost ? route.abort("timedout") : route.fulfill({ response: res });
+      });
+      const online: boolean[] = [];
+      await page.exposeFunction("sawSignal", () => online.push(true));
+      await page.addInitScript(() => addEventListener("online", () => (window as unknown as { sawSignal: () => void }).sawSignal()));
+      const failed = () => page.waitForEvent("console", (m) => m.type() === "error" && m.text().includes("Failed to load chunk"));
+      const first = failed();
+      await page.goto(fixtureUrl);
+      await page.locator(part === "the map" ? ".trail-map" : "#wx-h").scrollIntoViewIfNeeded();
+      await page.clock.runFor(1000); // the loader's own second ask
+      await first;
+      if (by === "waiting") {
+        const before = asked;
+        await page.clock.runFor(8000);
+        expect(asked).toBe(before); // not at once
+        const second = failed();
+        await page.clock.runFor(4000);
+        await second;
+        lost = false;
+        await page.clock.runFor(60_000);
+      } else {
+        lost = false;
+        await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+      }
+      await expect(loaded(page)).toBeVisible({ timeout: 10_000 });
+      expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+      expect(online).toEqual([]);
+      await context.unrouteAll({ behavior: "ignoreErrors" });
+    });
+  }
+}
+
+test("the weather whose code can't load says so, and Try again asks for it", async ({ page, context }) => {
+  await page.clock.install();
+  let lost = true;
+  await context.route("**/_next/static/chunks/*.js", async (route) => {
+    const res = await route.fetch();
+    if (!(await res.text()).includes('"weather.retry"')) return route.fulfill({ response: res });
+    return lost ? route.fulfill({ status: 404 }) : route.fulfill({ response: res }); // as for a file a new release took away
+  });
+  let failures = 0;
+  page.on("console", (m) => { if (m.type() === "error" && m.text().includes("Failed to load chunk")) failures++; });
+  /** Moves the clock on until it has failed `n` times: each try asks twice, a moment apart. */
+  const failed = (n: number, step = 1000) => expect.poll(async () => { await page.clock.runFor(step); return failures; }, { intervals: [100] }).toBe(n);
+  await page.goto(fixtureUrl);
+  await page.locator("#wx-h").scrollIntoViewIfNeeded();
+  await failed(1);
+  const weather = page.locator("section", { has: page.locator("#wx-h") });
+  await expect(weather.getByRole("status")).toHaveText("Weather isn't available right now.");
+  const again = weather.getByRole("button", { name: "Try again" });
+  expect(await seriousViolations(page)).toEqual([]);
+  await again.focus();
+  await page.keyboard.press("Enter");
+  await expect(weather.getByRole("status")).toHaveText("Loading the forecast…");
+  await failed(2);
+  await expect(weather.getByRole("status")).toHaveText("Weather isn't available right now.");
+  await expect(again).toBeFocused();
+  // Left alone, it asks a few more times and then stops.
+  await failed(6, 10_000);
+  for (let i = 0; i < 10; i++) {
+    await page.clock.runFor(120_000);
+    await page.waitForLoadState("networkidle");
+  }
+  expect(failures).toBe(6);
+  await expect(again).toBeFocused();
+  lost = false;
+  await page.keyboard.press("Enter");
+  await expect(weather.locator(".weather .meta").first()).toBeVisible();
+  await expect(again).toHaveCount(0);
+  await expect(page.locator("#wx-h")).toBeFocused();
+  await context.unrouteAll({ behavior: "ignoreErrors" });
 });
