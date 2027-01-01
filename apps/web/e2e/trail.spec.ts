@@ -399,7 +399,7 @@ for (const [part, marker, loaded] of [
       await context.route("**/_next/static/chunks/*.js", async (route) => {
         const res = await route.fetch();
         if (!(await res.text()).includes(marker)) return route.fulfill({ response: res });
-        asked++;
+        if (!route.request().serviceWorker()) asked++; // the page's own: the service worker stores the same files as it's set up
         return lost ? route.abort("timedout") : route.fulfill({ response: res });
       });
       const online: boolean[] = [];
