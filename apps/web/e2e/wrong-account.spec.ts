@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import * as z from "zod/mini";
 import { newEmail, signInByEmail } from "./auth";
 import { ACT_SLUG } from "./fixtures";
 
@@ -6,8 +7,8 @@ import { ACT_SLUG } from "./fixtures";
 // to the API. The app asks who is signed in and then sends, so someone else can sign in (an emailed link in another
 // tab) in between. Only the API can catch that.
 
-const handle = async (page: Page) => ((await (await page.request.get("/v1/me")).json()) as { handle?: string }).handle;
-const savedTrails = async (page: Page) => (await (await page.request.get("/v1/me/saved")).json()) as string[];
+const handle = async (page: Page) => z.object({ handle: z.string() }).parse(await (await page.request.get("/v1/me")).json()).handle;
+const savedTrails = async (page: Page) => z.array(z.string()).parse(await (await page.request.get("/v1/me/saved")).json());
 
 test("a save made just as someone else signs in waits for its owner, and never reaches the other account", async ({ page, context, browser }) => {
   const owner = newEmail("owner");
