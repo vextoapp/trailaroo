@@ -116,6 +116,9 @@ test("a trail page in a browser that can't show maps keeps everything else", asy
   await noFault(page);
   await expect(page.getByText("Route in words", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "3D flyover" })).toHaveCount(0);
+  // No room is kept for the buttons that aren't there.
+  const spare = await page.evaluate(() => (document.querySelector(".trail-map")?.getBoundingClientRect().bottom ?? 0) - (document.querySelector(".no-map")?.getBoundingClientRect().bottom ?? 0));
+  expect(spare).toBeLessThan(1);
   expect(await serious(page)).toEqual([]);
 });
 
