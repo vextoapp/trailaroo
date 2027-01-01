@@ -88,8 +88,8 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
    * entry stays, to tell its owner (cancelledDeletions).
    */
   async function cancelDeletion(key: string): Promise<void> {
-    await db.outbox.where("key").equals(key).and((e) => e.state === "queued").modify({ state: "failed", error: WRONG_ACCOUNT });
-    emit({ type: "failed", key, status: 409, error: WRONG_ACCOUNT });
+    const cancelled = await db.outbox.where("key").equals(key).and((e) => e.state === "queued").modify({ state: "failed", error: WRONG_ACCOUNT });
+    if (cancelled) emit({ type: "failed", key, status: 409, error: WRONG_ACCOUNT });
   }
 
   /**
@@ -119,6 +119,13 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
     if (res.ok) {
       await db.outbox.delete(entry.key);
       emit({ type: "sent", key: entry.key, status: res.status, body });
+      // Asked for twice, it's done once: the other would only be refused, and then look as if it hadn't been done.
+      if (isAccountDelete(entry))
+        for (const e of await db.outbox.toArray())
+          if (isAccountDelete(e) && e.owner === entry.owner) {
+            await db.outbox.delete(e.key);
+            emit({ type: "sent", key: e.key, status: res.status, body });
+          }
       return "next";
     }
     const wrongAccount = res.status === 409 && (body as { error?: string } | null)?.error === WRONG_ACCOUNT;

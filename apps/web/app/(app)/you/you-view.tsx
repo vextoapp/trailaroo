@@ -133,7 +133,7 @@ export function YouView() {
       )}
       {state.kind === "signed-in" && (
         <>
-          <DeletionCancelled account={state.me.id} />
+          <DeletionCancelled key={state.me.id} account={state.me.id} />
           <div className="profile-head">
             <span className="avatar l" aria-hidden="true">{initials(state.me.name)}</span>
             <div className="who">

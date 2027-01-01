@@ -13,21 +13,24 @@ export function DeletionCancelled({ account }: { account: string }) {
 
   useEffect(() => {
     let live = true;
+    let latest = 0;
     const look = async () => {
+      const mine = ++latest;
       // The page can still be this account's when someone else has signed in in another tab.
-      const mine = (await logbookAccount()) === account;
-      const at = mine ? cancelledDeletions(await outbox().entries(), account).at(-1)?.createdAt : undefined;
-      if (live) setAskedAt(at);
+      const theirs = (await logbookAccount()) === account;
+      const at = theirs ? cancelledDeletions(await outbox().entries(), account).at(-1)?.createdAt : undefined;
+      if (live && mine === latest) setAskedAt(at);
     };
     const update = () => void look().catch((e) => console.error("cancelled deletion:", e));
     update();
-    const off = onSessionChange(() => {
+    const changed = () => {
       setAskedAt(undefined);
       update();
-    });
+    };
+    const offs = [outbox().subscribe(update), onSessionChange(changed)];
     return () => {
       live = false;
-      off();
+      for (const off of offs) off();
     };
   }, [account]);
 

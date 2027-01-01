@@ -198,6 +198,23 @@ describe("a write is only ever sent under the account it was written in", () => 
     });
   });
 
+  it("asked for twice with no signal, deleting an account is done once, and nobody is told it wasn't", async () => {
+    const { outbox } = await import("./outbox");
+    session = "no signal";
+    const keys = [];
+    for (let i = 0; i < 2; i++) keys.push(await outbox().enqueue({ method: "DELETE", path: "/v1/me", owner: "account-a" }));
+    await idle();
+    const done: string[] = [];
+    outbox().subscribe((e) => e.type === "sent" && done.push(e.key));
+    session = "account-a";
+    await online();
+    expect(sent).toEqual([{ path: "/v1/me", as: "account-a" }]);
+    expect(done.sort()).toEqual(keys.sort());
+    signInElsewhere("account-b");
+    await online();
+    expect(await waiting()).toEqual([]);
+  });
+
   it("a request to delete an account still goes once there's signal, if nobody else signed in", async () => {
     const { outbox } = await import("./outbox");
     const before = session;

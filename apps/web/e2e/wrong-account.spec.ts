@@ -90,6 +90,7 @@ test("deleting an account just as someone else signs in deletes neither, says so
   expect(await serious(page)).toEqual([]);
   await sheet.locator(".sheet-foot").getByRole("button", { name: "Close" }).click();
   await expect(page.getByText(`@${names[1]}`)).toBeVisible(); // whoever is signed in now
+  await expect(page.locator("#you-h")).toBeFocused();
   expect(await handle(otherPage)).toBe(names[1]);
 
   const later = deletes(page);
@@ -106,6 +107,18 @@ test("deleting an account just as someone else signs in deletes neither, says so
 
 test.describe("with the request held back", () => {
   test.use({ serviceWorkers: "block" }); // one that takes over just then lets the request past the test's block
+  test("a sheet still waiting for an answer says so when someone else signs in in another tab", async ({ page, context, browser }) => {
+    const { other } = await two(page, browser);
+    await context.route("**/v1/me", (route) => (route.request().method() === "DELETE" ? route.abort() : route.continue()));
+    await ask(page);
+    await expect(page.getByText("No answer yet.")).toBeVisible({ timeout: 15_000 });
+    await context.addCookies(await other.cookies());
+    const tab = await context.newPage();
+    await tab.goto("/you?signed-in=1");
+    await expect(page.getByRole("dialog", { name: "Your account wasn't deleted" }).getByRole("alert")).toHaveText(REFUSED);
+    await other.close();
+  });
+
   test("a deletion cancelled after its sheet closed is told to its owner only, until they say OK", async ({ page, context, browser }) => {
     const { owner, other, names } = await two(page, browser);
     await context.route("**/v1/me", (route) => (route.request().method() === "DELETE" ? route.abort() : route.continue())); // weak signal

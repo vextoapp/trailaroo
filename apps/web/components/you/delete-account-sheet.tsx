@@ -36,7 +36,8 @@ export default function DeleteAccountSheet({ account, onClose, onDeleted, onCanc
     setBusy(false);
     if (res === "queued") return setError("delete.queued");
     if (res.ok) return onDeleted(); // the outbox has the phone's downloads cleared, however late the answer
-    if (res.error !== "wrong_account") setError("delete.failed"); // that one is told above
+    if (res.error === "wrong_account") return setCancelled(true);
+    setError("delete.failed");
   };
 
   if (cancelled) {
@@ -45,7 +46,7 @@ export default function DeleteAccountSheet({ account, onClose, onDeleted, onCanc
       onCancelled();
     };
     return (
-      <Sheet open onClose={done} title={ct("delete.cancelled.title")} foot={<button ref={close} type="button" className="btn btn-primary" onClick={done}>{ct("delete.cancelled.close")}</button>}>
+      <Sheet open onClose={done} title={ct("delete.cancelled.title")} foot={<button ref={close} type="button" className="btn btn-primary" onClick={(e) => e.currentTarget.closest("dialog")?.close()}>{ct("delete.cancelled.close")}</button>}>
         <p role="alert">{ct("delete.cancelled.body")}</p>
       </Sheet>
     );
