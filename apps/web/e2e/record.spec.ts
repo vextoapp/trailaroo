@@ -91,17 +91,19 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
     Geolocation.prototype.watchPosition = function (given, ...rest) {
       return watch.call(this, (p) => {
         sessionStorage.setItem("given", String(Number(sessionStorage.getItem("given")) + 1)); // it outlives the page
+        sessionStorage.setItem("givenLast", `${p.coords.longitude},${p.coords.latitude}`);
         given(p);
       }, ...rest);
     };
   });
+  const arrived = (at: Position) => expect.poll(() => page.evaluate(() => sessionStorage.getItem("givenLast")), { intervals: [5, 10, 20, 50] }).toBe(at.join());
   await startGps(context, page, first[0] as Position);
   await page.goto("/record");
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(distanceStat(page)).toHaveText("0 m");
 
   // A brisk 3 m/s keeps the fix count (and CI time) down; hiking still keeps every fix at that speed.
-  await walk(context, page, first, { speedMps: 3 });
+  await walk(context, page, first, { speedMps: 3, arrived });
   // Stats refresh at most every 5 s of page time: let one go by.
   await page.clock.runFor(6000);
   await expect.poll(() => metres(page)).toBeGreaterThanOrEqual(190);
@@ -114,7 +116,7 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
   // The recorder carries on by itself.
   await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Start recording" })).toHaveCount(0);
-  await walk(context, page, second, { speedMps: 3 });
+  await walk(context, page, second, { speedMps: 3, arrived });
   await page.clock.runFor(6000);
   // The app's own distance: both stretches, not the 100 m moved while away.
   expect(await metres(page)).toBeGreaterThan(285);
