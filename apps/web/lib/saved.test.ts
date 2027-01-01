@@ -23,9 +23,13 @@ describe("whose saved trails they are, when the session marker can't be written"
     expect(isSaved("a-walk")).toBe(false);
 
     setSaved("b-walk", true);
+    const mine = window;
     vi.resetModules();
+    vi.stubGlobal("window", new EventTarget()); // the other tab's own
     const other = await import("./signed-in");
     other.markSignedIn(true);
+    expect(isSaved("b-walk")).toBe(true); // nothing has told this tab yet
+    vi.stubGlobal("window", mine);
     await vi.waitFor(() => expect(isSaved("b-walk")).toBe(false));
   });
 });

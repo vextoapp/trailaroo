@@ -362,7 +362,7 @@ test("no sideways scroll on a 320px phone", async ({ page }) => {
 for (const [part, marker, loaded] of [
   ["the conditions", 'vote-${', (page: Page) => section(page, "Reports from hikers").getByRole("button", { name: "Report conditions" })],
   ["the reviews", '"review-q"', (page: Page) => section(page, "Reviews").getByRole("button", { name: "Write a review" })],
-  ["the weather", '"weather.retry"', (page: Page) => page.locator("#wx-h ~ div .weather").first()],
+  ["the weather", '"weather.retry"', (page: Page) => page.locator("#wx-h ~ div .weather .meta").first()],
   ["the map", '"map-modes"', (page: Page) => page.locator(".trail-map .map-canvas")],
 ] as const) {
   test(`signal lost before the code for ${part} is here leaves the page up, and it loads once there's signal`, async ({ page, context }) => {
