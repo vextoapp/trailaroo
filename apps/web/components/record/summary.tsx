@@ -90,7 +90,7 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
   const router = useRouter();
   const loaded = useMemo(() => (source.kind === "local" ? localHike(source.recording, source.points) : serverHike(source.activity)), [source]);
   const { id } = loaded;
-  const map = useRecordMap();
+  const map = useRecordMap(loaded.points.length > 1); // fewer draw no map
   const repair = useGapRepair(source);
   const { answer } = repair;
   // The same points as loaded, so the map stays where the hiker left it.

@@ -12,19 +12,20 @@ const load = () => import("./trail-map");
 export function LazyMap(props: ComponentProps<Awaited<ReturnType<typeof load>>["default"]>) {
   const { Shown: TrailMap, why, failures, again, onCannot } = useMapCode(load);
   const asked = useRef(false);
-  const left = useRef(false);
+  /** Whether the page is still up with its map missing for want of its code. */
+  const missing = useRef(false);
   useEffect(() => {
-    left.current = false;
+    missing.current = why === "failed" || why === "loading";
     return () => {
-      left.current = true;
+      missing.current = false;
     };
-  }, []);
+  }, [why]);
   // After a new release an open page asks for files that are gone, and only a fresh page knows the new ones. Never
   // while a hike is recording (it would leave a gap in the track), nor over a sheet someone is filling in.
   useEffect(() => {
     if (!failures || !asked.current) return;
     asked.current = false;
-    void reloadIfAnswered(() => !left.current && !isRecording() && !document.querySelector("dialog[open]"));
+    void reloadIfAnswered(() => missing.current && !isRecording() && !document.querySelector("dialog[open]"));
   }, [failures]);
   if (why) return <NoMap why={why} rest={t(props.mode === "one" ? "map.routeInWords" : "map.inList")} onAgain={() => { asked.current = true; again(); }} />;
   return TrailMap && <TrailMap {...props} onCannot={onCannot} />;

@@ -107,6 +107,25 @@ test("a live map whose code didn't load says so, recording carries on, and Try a
   await context.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+test("the map's buttons wait for the map", async ({ page, context }) => {
+  let send = () => {};
+  const held = new Promise<void>((done) => { send = done; });
+  await context.route("**/_next/static/chunks/*.js", async (route) => {
+    const res = await route.fetch();
+    if ((await res.text()).includes("track-casing")) await held;
+    return route.fulfill({ response: res });
+  });
+  await startGps(context, page, await trailStart(page));
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await page.clock.runFor(1000);
+  await expect(page.locator(".live-map .map-controls")).toHaveCount(0);
+  send();
+  await expect(page.locator(".live-map .map-controls")).toBeVisible();
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("a trail page in a browser that can't show maps keeps everything else", async ({ page }) => {
   await noWebGL(page);
   await page.goto(`/trails/${FIXTURE_SLUG}`);
@@ -205,6 +224,38 @@ for (const [when, block] of [["while a hike is recording", false], ["while a hik
     await context.unrouteAll({ behavior: "ignoreErrors" });
   });
 }
+
+test("a map that came after all isn't lost to a reload", async ({ page, context }) => {
+  await page.clock.install();
+  const code = await loseMapCode(context, '"map-modes"');
+  await page.goto(`/trails/${FIXTURE_SLUG}`);
+  const box = page.locator(".trail-map");
+  await box.scrollIntoViewIfNeeded();
+  await page.clock.runFor(3000);
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  await context.route(`**/trails/${FIXTURE_SLUG}`, async (route) => {
+    if (route.request().method() === "HEAD") await held;
+    return route.continue();
+  });
+  const asked = page.waitForRequest((r) => r.method() === "HEAD");
+  await box.getByRole("button", { name: "Try again" }).click();
+  await page.clock.runFor(3000);
+  await asked;
+  code.back();
+  await box.getByRole("button", { name: "Try again" }).click();
+  await page.clock.runFor(3000);
+  await expect(box.locator(".map-canvas")).toBeVisible();
+  let loads = 0;
+  page.on("load", () => loads++);
+  const answered = page.waitForResponse((r) => r.request().method() === "HEAD");
+  answer();
+  await answered;
+  await page.clock.runFor(1000);
+  await expect(box.locator(".map-canvas")).toBeVisible();
+  expect(loads).toBe(0);
+  await context.unrouteAll({ behavior: "ignoreErrors" });
+});
 
 test("leaving before the server answers Try again reloads nothing", async ({ page, context }) => {
   await page.clock.install();

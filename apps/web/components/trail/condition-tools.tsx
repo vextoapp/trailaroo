@@ -36,12 +36,17 @@ export default function ConditionTools({ slug, trailName, waterPoints, initial }
 
   // Bumped when the list unmounts or the trail changes, so a fetch still in flight never shares another trail's copy.
   const generation = useRef(0);
+  // Answers can come out of order on weak signal: one asked for before the list on screen is too old.
+  const asked = useRef(0);
+  const shown = useRef(0);
   const refresh = useCallback(async () => {
     const mine = generation.current;
+    const turn = ++asked.current;
     const res = await fetch(`/v1/trails/${slug}/conditions`, { cache: "no-store" }).catch(() => undefined);
     if (!res?.ok) return;
     const parsed = apiConditionListSchema.safeParse(await res.json());
-    if (parsed.success && mine === generation.current) {
+    if (parsed.success && mine === generation.current && turn > shown.current) {
+      shown.current = turn;
       setReports(parsed.data);
       shareConditions(slug, parsed.data);
       setNow(Date.now());

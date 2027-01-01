@@ -156,7 +156,7 @@
   .no-map p { max-width: 36ch; }
   /* Reports from hikers: some, none, or none in a copy kept on the phone. */
   body:not([data-reports="none"]) .reports-none, body:not([data-reports="kept"]) .reports-kept { display: none; }
-  body:is([data-reports="none"], [data-reports="kept"]) .notice.community { display: none; }
+  body:is([data-reports="none"], [data-reports="kept"]) :is(.notice.community, a[href="#report-water"], .legend:has(a[href="#report-water"])) { display: none; }
   body[data-weather="old"] .wx-computed, body[data-weather="error"] .wx-computed, body[data-weather="error"] .wx-card { display: none; }
 </style>
 </head>

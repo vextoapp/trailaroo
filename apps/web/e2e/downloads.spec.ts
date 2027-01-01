@@ -3715,6 +3715,30 @@ test("with weak signal the phone never notices, the reports are asked for again"
   await answered;
 });
 
+test("an answer that took long never takes away the newer reports", async ({ page, context }) => {
+  await page.clock.install();
+  let answerFirst = () => {};
+  const first = new Promise<void>((done) => { answerFirst = done; });
+  let asked = 0;
+  const muddy = { id: "r1", kind: "condition", type: "muddy", note: null, waterPoi: null, author: "Sam", createdAt: new Date().toISOString(), expiresAt: null, unconfirmed: false, disputed: false, confirmations: 0, mine: false, state: "live" };
+  await context.route("**/v1/trails/*/conditions", async (route) => {
+    if (++asked > 1) return route.fulfill({ json: [muddy] });
+    await first;
+    return route.fulfill({ json: [] });
+  });
+  await page.goto(NO_REPORTS);
+  await page.locator("#cond-h").scrollIntoViewIfNeeded();
+  await expect(toolsHere(page)).toBeVisible();
+  await expect.poll(() => asked).toBe(1);
+  await page.clock.runFor(31_000);
+  await expect(reportsHere(page).filter({ hasText: "muddy" }).first()).toBeVisible();
+  const late = page.waitForEvent("requestfinished", (r) => r.url().endsWith("/conditions"));
+  answerFirst();
+  await late;
+  await page.clock.runFor(1000);
+  await expect(reportsHere(page).filter({ hasText: "muddy" }).first()).toBeVisible();
+});
+
 for (const [when, tools, by] of [
   ["before its code is here, as time passes", false, "time"],
   ["when only the page's own copy could be had, as time passes", true, "time"],

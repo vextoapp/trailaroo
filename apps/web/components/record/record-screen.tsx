@@ -421,7 +421,7 @@ export default function RecordScreen() {
               back={ways.lines} point={ways.point} heading={ways.heading} frame={frame} onPick={ways.picking ? ways.pick : undefined} onCannot={map.onCannot}
             />
           )}
-          {map.why ? <NoMap why={map.why} rest={rt("record.map.without")} onAgain={map.again} /> : (
+          {map.why ? <NoMap why={map.why} rest={rt("record.map.without")} onAgain={map.again} /> : onMap && (
             <div className="map-controls">
               <button type="button" className="btn btn-icon" aria-pressed={follow} aria-label={rt("record.map.centre")} onClick={() => setFollow(true)}>
                 <Icon id="i-locate" />
