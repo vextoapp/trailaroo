@@ -1276,6 +1276,20 @@ const LISTS_END = {
   },
 } satisfies Record<string, (page: Page, lists: Awaited<ReturnType<typeof hold>>) => Promise<void>>;
 
+test("a download can still be deleted in the Save sheet when nothing says whether the trail is saved", async ({ page, context }) => {
+  await serveMap(context);
+  await openSignedIn(page, "unknown");
+  await context.route("**/v1/me/saved", (route) => route.abort("connectionreset"));
+  await page.reload();
+  const lists = await hold(context, /\/v1\/me\/lists\?/, true);
+  await save(page);
+  await lists.asked;
+  await (await makeList(page)).uncheck(); // making it began the download
+  await lists.answer();
+  await expect(sheetBox(page).getByRole("button", { name: "Delete download" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("[data-save]").first()).toHaveText("Save");
+});
+
 for (const [then, end] of Object.entries(LISTS_END)) {
   const closed = then === "the sheet is closed";
   const answered = then === "the lists answer";
@@ -1288,9 +1302,12 @@ for (const [then, end] of Object.entries(LISTS_END)) {
     const sent = saves(context);
     await save(page);
     await lists.asked;
-    await (await makeList(page)).uncheck();
+    const made = await makeList(page);
+    const taken = page.waitForResponse((r) => r.request().method() === "DELETE" && r.url().includes("/v1/lists/") && r.ok());
+    await made.uncheck();
     await expect(sheet(page)).toHaveAccessibleName(`Save ${NAME}`);
     await end(page, lists);
+    await taken;
     await settle(page);
     expect(sent.map((s) => s.split(" ")[0])).toEqual(["PUT", "DELETE"]); // its own list, and nothing since
     expect(await savedOnServer(page)).toEqual([]);
@@ -2903,15 +2920,17 @@ test("a slow answer about the lists never replaces a newer one", async ({ page, 
   let go = () => {};
   const held = new Promise<void>((done) => { go = done; });
   let asked = 0;
+  let has = () => {};
+  const answered = new Promise<void>((done) => { has = done; });
   await context.route("**/v1/me/lists", async (route) => {
     if (++asked > 1) return route.fallback();
     const old = await route.fetch();
+    has();
     await held;
     await route.fulfill({ response: old });
   });
   await page.goto("/saved");
-  await expect.poll(() => asked).toBe(1);
-  await page.waitForTimeout(500); // the first answer is from before the next save
+  await answered; // from before the next save
   await saveElsewhere(page, [FIXTURE_SLUG]);
   await comeBack(page);
   const favs = page.getByRole("link", { name: /^Favourites/ });
@@ -2979,13 +2998,29 @@ test("someone else signing in never sees the first person's trails, even if thei
   await page.goto("/saved");
   await expect(elsewhere(page)).toContainText(NAME);
   await context.route("**/v1/me/saved", (route) => route.fulfill({ status: 503 }));
+  // A slow phone: this page hears of the new session, and shows it, before the other tab has done anything more.
+  let hear = () => {};
+  let heard = new Promise<void>((done) => { hear = done; });
+  await page.exposeFunction("heardSession", () => hear());
+  await page.evaluate(() => window.addEventListener("storage", (e) => { if (e.key === "ta-session") (window as unknown as { heardSession: () => void }).heardSession(); }));
+  const shown: { signedIn: boolean; words: string }[] = [];
+  await context.route("**/e2e-heard", async (route) => {
+    await heard;
+    heard = new Promise<void>((done) => { hear = done; });
+    await settle(page);
+    const signedIn = (await context.cookies()).some((c) => c.name === "ta_signed_in");
+    shown.push({ signedIn, words: (await elsewhere(page).count()) ? await elsewhere(page).innerText() : "" });
+    await route.fulfill({ status: 200, body: "" });
+  });
   const other = await context.newPage();
-  // A slow phone: this page hears of the new session well before the other tab has done anything more.
   await other.addInitScript(() => {
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
       set.call(this, key, value);
-      if (key === "ta-session") for (const until = Date.now() + 500; Date.now() < until; );
+      if (key !== "ta-session") return;
+      const wait = new XMLHttpRequest();
+      wait.open("POST", "/e2e-heard", false); // holds this tab until it's answered
+      wait.send();
     };
   });
   await other.goto("/you");
@@ -2995,6 +3030,8 @@ test("someone else signing in never sees the first person's trails, even if thei
   await signInByEmail(other, newEmail("dl-second"));
   await expect(elsewhere(page)).toContainText("Couldn't load your saved trails.");
   await expect(elsewhere(page)).not.toContainText(NAME);
+  expect(new Set(shown.map((s) => s.signedIn))).toEqual(new Set([false, true]));
+  for (const { signedIn, words } of shown) expect(words).toEqual(signedIn ? expect.stringContaining("Couldn't load your saved trails.") : "");
 });
 
 test("a damaged download is said to be there, and Delete all frees its space", async ({ page, context }) => {

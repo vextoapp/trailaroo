@@ -63,6 +63,8 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
   /** All the lists are here, not just those made here. */
   const [known, setKnown] = useState(false);
   const allHere = useRef(false);
+  /** They won't be. */
+  const [lost, setLost] = useState(false);
   /** The lists unticked here. Before all of them are here that's a choice not to save it: Favourites isn't added. */
   const [unticked, setUnticked] = useState<readonly string[]>([]);
   const refused = useRef(false);
@@ -104,6 +106,7 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
       .catch(() => {
         if (!wanted()) return;
         waiting.current = false;
+        setLost(true);
         if (refused.current) return;
         saveUnseen();
         setOffline(true);
@@ -120,8 +123,8 @@ export default function SaveSheet({ slug, name, onClose }: { slug: string; name:
     onClose();
   };
 
-  /** In any list, once that's known. */
-  const saved = lists?.some((l) => l.contains) || (known ? false : offline || (lists && wasSaved()));
+  /** In any list, once that's known. If nothing can say, it isn't, as on the button. */
+  const saved = lists?.some((l) => l.contains) || (known ? false : offline || (lists && (wasSaved() ?? (lost ? false : undefined))));
   const fav = lists?.find((l) => l.system === "favourites");
   // Until the lists load, opening the sheet has just saved it.
   const inFavourites = known ? fav?.contains : offline || !unticked.length;
