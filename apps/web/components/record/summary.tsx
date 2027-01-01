@@ -4,13 +4,13 @@ import { DEFAULT_LOCALE, distanceM, formatClimb, formatDistance, resampleProfile
 import { rt } from "@trailaroo/core/record-i18n";
 import { ACTIVITIES, type Activity, estimatedM, type Point, pieces, presetFor, type RecordFamily, type Span, splits } from "@trailaroo/core/recording";
 import { liveQuery } from "dexie";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ElevationProfile } from "@/components/elevation-profile";
 import { Sheet } from "@/components/explore/sheet";
 import { Icon } from "@/components/icon";
+import { NoMap } from "@/components/no-map";
 import { signedInAccount } from "@/lib/account";
 import { outbox } from "@/lib/outbox";
 import type { Recording } from "@/lib/recorder/db";
@@ -23,8 +23,7 @@ import { piecesLeft } from "@/lib/recorder/upload";
 import { isSignedIn } from "@/lib/signed-in";
 import { GapRepairChips, useGapRepair } from "./gap-repair";
 import { SplitsTable } from "./splits-table";
-
-const RecordMap = dynamic(() => import("./record-map"), { ssr: false });
+import { useRecordMap } from "./use-record-map";
 
 const FAMILIES: RecordFamily[] = ["foot", "technical", "bike", "vehicle", "snow", "water"];
 
@@ -91,6 +90,7 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
   const router = useRouter();
   const loaded = useMemo(() => (source.kind === "local" ? localHike(source.recording, source.points) : serverHike(source.activity)), [source]);
   const { id } = loaded;
+  const map = useRecordMap();
   const repair = useGapRepair(source);
   const { answer } = repair;
   // The same points as loaded, so the map stays where the hiker left it.
@@ -211,7 +211,8 @@ export function Summary({ source, uploadState, onRecordAnother }: { source: Sour
           <section aria-labelledby="map-h">
             <h2 id="map-h" className="visually-hidden">{rt("summary.map")}</h2>
             <div className="map live-map summary-map">
-              <RecordMap trail={repair.trail} points={hike.points} pauses={hike.pauses} gaps={repair.gaps} followMe={false} fit label={rt("summary.map.label")} />
+              {map.why && <NoMap why={map.why} onAgain={map.again} />}
+              {map.Shown && <map.Shown trail={repair.trail} points={hike.points} pauses={hike.pauses} gaps={repair.gaps} followMe={false} fit label={rt("summary.map.label")} onCannot={map.onCannot} />}
             </div>
           </section>
         )}

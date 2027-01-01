@@ -81,7 +81,7 @@ export function wayText(way: Way, heading?: number): string {
   return heading === undefined ? rt("record.back.meta", o) : rt("record.back.metaWhere", { ...o, where: whereText(way.bearing, heading) });
 }
 
-function Row({ icon, label, way, heading, pressed, onPress }: { icon: string; label: string; way: Way; heading?: number; pressed: boolean; onPress: () => void }) {
+function Row({ icon, label, way, heading, pressed, onMap, onPress }: { icon: string; label: string; way: Way; heading?: number; pressed: boolean; onMap: boolean; onPress: () => void }) {
   return (
     <li>
       <button type="button" className="row" aria-pressed={pressed} onClick={onPress}>
@@ -90,7 +90,7 @@ function Row({ icon, label, way, heading, pressed, onPress }: { icon: string; la
           <strong>{label}</strong>
           <span className="meta">{wayText(way, heading)}</span>
         </span>
-        {pressed && <span className="end">{rt("record.back.shown")}</span>}
+        {pressed && onMap && <span className="end">{rt("record.back.shown")}</span>}
       </button>
     </li>
   );
@@ -100,7 +100,7 @@ function Row({ icon, label, way, heading, pressed, onPress }: { icon: string; la
  * The ways back as rows: each always says its distance and bearing; pressing one draws its line on the map. The one to
  * the trail is drawn all the time they're off it, so it always shows as pressed, and pressing it brings it into view.
  */
-export function RouteBack({ ways: w, onShow }: { ways: Ways; onShow: (way: Way) => void }) {
+export function RouteBack({ ways: w, onMap, onShow }: { ways: Ways; /** There's a map to draw them on. */ onMap: boolean; onShow: (way: Way) => void }) {
   const press = (t: Target) => () => {
     const way = w.ways[t];
     if (way && (t === "trail" || w.shown !== t)) onShow(way);
@@ -110,9 +110,9 @@ export function RouteBack({ ways: w, onShow }: { ways: Ways; onShow: (way: Way) 
   if (!trail && !start && !point) return null;
   return (
     <ul className="rows back">
-      {trail && <Row icon="i-route" label={rt("record.back.trail")} way={trail} heading={w.heading} pressed onPress={press("trail")} />}
-      {start && <Row icon="i-flag" label={rt("record.back.start")} way={start} heading={w.heading} pressed={w.shown === "start"} onPress={press("start")} />}
-      {point && <Row icon="i-pin" label={rt("record.back.point")} way={point} heading={w.heading} pressed={w.shown === "point"} onPress={press("point")} />}
+      {trail && <Row icon="i-route" label={rt("record.back.trail")} way={trail} heading={w.heading} onMap={onMap} pressed onPress={press("trail")} />}
+      {start && <Row icon="i-flag" label={rt("record.back.start")} way={start} heading={w.heading} onMap={onMap} pressed={w.shown === "start"} onPress={press("start")} />}
+      {point && <Row icon="i-pin" label={rt("record.back.point")} way={point} heading={w.heading} onMap={onMap} pressed={w.shown === "point"} onPress={press("point")} />}
     </ul>
   );
 }
