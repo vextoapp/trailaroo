@@ -1,0 +1,47 @@
+"use client";
+import { ct } from "@trailaroo/core/community-i18n";
+import { useEffect, useState } from "react";
+import { Icon } from "@/components/icon";
+import { cancelledDeletions, forgetCancelledDeletions, outbox } from "@/lib/outbox";
+import { dayText } from "@/lib/recorder/format";
+import { logbookAccount } from "@/lib/recorder/hike";
+import { onSessionChange } from "@/lib/signed-in";
+
+/** Tells `account`, and nobody else, that deleting it was cancelled after its sheet had closed (docs/mockups/profile.html). */
+export function DeletionCancelled({ account }: { account: string }) {
+  const [askedAt, setAskedAt] = useState<number>();
+
+  useEffect(() => {
+    let live = true;
+    const look = async () => {
+      // The page can still be this account's when someone else has signed in in another tab.
+      const mine = (await logbookAccount()) === account;
+      const at = mine ? cancelledDeletions(await outbox().entries(), account).at(-1)?.createdAt : undefined;
+      if (live) setAskedAt(at);
+    };
+    const update = () => void look().catch((e) => console.error("cancelled deletion:", e));
+    update();
+    const off = onSessionChange(() => {
+      setAskedAt(undefined);
+      update();
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [account]);
+
+  if (askedAt === undefined) return null;
+  const ok = async () => {
+    await forgetCancelledDeletions(account);
+    document.getElementById("you-h")?.focus(); // the button goes
+    setAskedAt(undefined);
+  };
+  return (
+    <div className="notice" data-severity="warning" role="status" style={{ marginBottom: "var(--space-4)" }}>
+      <Icon id="i-alert" />
+      <div><strong>{ct("delete.cancelled.laterTitle")}</strong> {ct("delete.cancelled.later", { day: dayText(askedAt) })}</div>
+      <div className="actions"><button type="button" className="btn" onClick={() => void ok().catch((e) => console.error("cancelled deletion:", e))}>{ct("delete.cancelled.ok")}</button></div>
+    </div>
+  );
+}

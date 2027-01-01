@@ -465,6 +465,12 @@
   "delete.deleting": "Deleting…",
   "delete.failed": "Your account wasn't deleted. Check your connection and try again.",
   "delete.done": "Your account is deleted. Thanks for hiking with us.",
+  "delete.cancelled.title": "Your account wasn't deleted",
+  "delete.cancelled.body": "Another account signed in on this phone, so your request was cancelled. To delete your account, sign in to it again and use Delete account.",
+  "delete.cancelled.close": "Close",
+  "delete.cancelled.laterTitle": "Your account wasn't deleted.",
+  "delete.cancelled.later": "You asked on {day}, but another account signed in on this phone before it went through, so the request was cancelled. If you still want to, use Delete account on this page.",
+  "delete.cancelled.ok": "OK",
   "delete.offline": "You're offline. Connect to the internet to delete your account.",
   "delete.queued": "No answer yet. Your request is saved on this phone and your account is deleted as soon as it gets through."
 }

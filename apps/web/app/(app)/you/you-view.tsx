@@ -19,6 +19,7 @@ const Logbook = dynamic(() => import("@/components/you/logbook").then((m) => m.L
 // If it can't load, only the row is missing, and it's tried again when signal comes back.
 const loadStorageRow = () => import("@/components/downloads/storage-row");
 const always = () => true;
+const DeletionCancelled = dynamic(() => import("@/components/you/deletion-cancelled").then((m) => m.DeletionCancelled), { ssr: false });
 const WaitingWrites = dynamic(() => import("@/components/you/waiting-writes").then((m) => m.WaitingWrites), { ssr: false });
 
 type Me = { id: string; name: string; handle: string; image: string | null; trustLevel: number; role: "member" | "steward" | "staff" };
@@ -132,6 +133,7 @@ export function YouView() {
       )}
       {state.kind === "signed-in" && (
         <>
+          <DeletionCancelled account={state.me.id} />
           <div className="profile-head">
             <span className="avatar l" aria-hidden="true">{initials(state.me.name)}</span>
             <div className="who">
@@ -216,6 +218,11 @@ export function YouView() {
         <DeleteAccountSheet
           account={state.me.id}
           onClose={() => setSheet(undefined)}
+          onCancelled={() => {
+            setSheet(undefined);
+            document.getElementById("you-h")?.focus();
+            void load();
+          }}
           onDeleted={() => {
             setSheet(undefined);
             void import("@/lib/outbox").then((m) => m.dropWritesOf(state.me.id)).catch(() => {});

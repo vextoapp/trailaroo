@@ -53,6 +53,12 @@ export const inSession = (e: OutboxEntry, epoch: string): boolean =>
   e.session !== undefined ? e.session === epoch : !isAccountDelete(e) && e.createdAt >= Number.parseFloat(epoch);
 export const isAccountDelete = (e: OutboxEntry): boolean => e.method === "DELETE" && e.path === "/v1/me";
 
+/** The API's code when the session isn't the account a write named. */
+const WRONG_ACCOUNT = "wrong_account";
+/** `owner`'s requests to delete their account that were cancelled, as another account had signed in. */
+export const cancelledDeletions = (entries: OutboxEntry[], owner: string): OutboxEntry[] =>
+  entries.filter((e) => isAccountDelete(e) && e.owner === owner && e.error === WRONG_ACCOUNT);
+
 /**
  * `autoFlush: false` lets tests decide when sending happens. `account` is who is signed in now: only their writes are
  * sent. `onAccountDeleted` runs as soon as the API says so, however late. `by` says who a new write is by; `epoch` changes whenever the session does (signed-in.ts), so an answer that crossed a change isn't trusted.
@@ -76,6 +82,15 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       void flush();
     }, backoffMs(attempts));
   };
+
+  /**
+   * Another account is signed in, so a request to delete this one is over: it's never done later, by surprise. Its
+   * entry stays, to tell its owner (cancelledDeletions).
+   */
+  async function cancelDeletion(key: string): Promise<void> {
+    await db.outbox.where("key").equals(key).and((e) => e.state === "queued").modify({ state: "failed", error: WRONG_ACCOUNT });
+    emit({ type: "failed", key, status: 409, error: WRONG_ACCOUNT });
+  }
 
   /**
    * "next": go on to the next entry. The others keep the order and stop. "offline": the request got no answer.
@@ -106,12 +121,14 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
       emit({ type: "sent", key: entry.key, status: res.status, body });
       return "next";
     }
+    const wrongAccount = res.status === 409 && (body as { error?: string } | null)?.error === WRONG_ACCOUNT;
+    if (wrongAccount && isAccountDelete(entry)) await cancelDeletion(entry.key);
     // The session changed while it was on its way: a refusal may be about someone else's session. It stays queued,
     // and is sent again (answered for the session it then goes under, since keys are per account).
     if (entry.owner !== undefined && epoch() !== asOf) return "next";
-    if (res.status === 409 && (body as { error?: string } | null)?.error === "wrong_account") {
+    if (wrongAccount) {
       emit({ type: "wrong-account" });
-      return "next"; // nothing was saved: it waits for its owner
+      return "next"; // nothing was saved: it waits for its owner, unless it was cancelled
     }
     if (res.status === 401) {
       emit({ type: "sign-in-needed" });
@@ -170,6 +187,10 @@ export function createOutbox({ dexie, fetch: doFetch = (...a) => fetch(...a), no
             const me = await account?.();
             const still = await db.outbox.get(entry.key); // discarded or sent (here or in another tab) since the queue was read?
             if (still?.state !== "queued") continue;
+            if (isAccountDelete(still) && still.owner !== undefined && me !== undefined && still.owner !== me) {
+              await cancelDeletion(still.key);
+              continue;
+            }
             const owned = account ? await ownedBy(still, me) : still;
             if (!owned) continue;
             result = await sendOne(owned);
@@ -253,6 +274,12 @@ export const isRecordingWrite = (e: OutboxEntry) => e.path.startsWith("/v1/activ
  */
 export async function dropRecordingWrites(box: { entries: () => Promise<OutboxEntry[]>; discard: (key: string) => Promise<void> }): Promise<void> {
   for (const e of await box.entries()) if (isRecordingWrite(e)) await box.discard(e.key);
+}
+
+/** Once its owner has been told. */
+export async function forgetCancelledDeletions(owner: string): Promise<void> {
+  const box = outbox();
+  for (const e of cancelledDeletions(await box.entries(), owner)) await box.discard(e.key);
 }
 
 /** Drops everything a deleted account still had waiting: there's no one left to send it as. */

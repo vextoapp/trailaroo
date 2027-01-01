@@ -63,7 +63,6 @@ describe("a write is only ever sent under the account it was written in", () => 
     ["a photo delete", "DELETE", "/v1/photos/p"],
     ["a favourite", "PUT", "/v1/me/favourites/x"],
     ["a list item", "PUT", "/v1/lists/l/items/x"],
-    ["deleting the account", "DELETE", "/v1/me"],
   ] as const)("%s", async (_what, method, path) => {
     const { outbox } = await import("./outbox");
     session = "no signal";
@@ -156,9 +155,58 @@ describe("a write is only ever sent under the account it was written in", () => 
   it("deletes the account the page showed, not whoever has signed in since", async () => {
     const { sendAndWait } = await import("./send");
     signInElsewhere("account-b");
-    const answer = sendAndWait({ method: "DELETE", path: "/v1/me", owner: "account-a" }, 50);
-    expect(await answer).toBe("queued");
+    expect(await sendAndWait({ method: "DELETE", path: "/v1/me", owner: "account-a" })).toEqual({ ok: false, error: "wrong_account" });
     expect(sent).toEqual([]);
+  });
+
+  describe("a request to delete an account is cancelled, never sent later, once another account is signed in", () => {
+    const cancelled = [{ owner: "account-a", state: "failed" }];
+    const backAgain = async () => {
+      signInElsewhere("account-a");
+      await online();
+      expect(sent).toEqual([]);
+      expect(await waiting()).toEqual(cancelled); // kept, to tell its owner
+    };
+    it("while it waits for signal", async () => {
+      const { outbox } = await import("./outbox");
+      session = "no signal";
+      await outbox().enqueue({ method: "DELETE", path: "/v1/me", owner: "account-a" });
+      await idle();
+      expect(await waiting()).toEqual([{ owner: "account-a", state: "queued" }]);
+      signInElsewhere("account-b");
+      await online();
+      expect(await waiting()).toEqual(cancelled);
+      await backAgain();
+    });
+    it("as it's sent, when only the API knows", async () => {
+      const { sendAndWait } = await import("./send");
+      const { sessionEpoch } = await import("./signed-in");
+      const before = sessionEpoch();
+      beforeWrite = () => { session = "account-b"; };
+      expect(await sendAndWait({ method: "DELETE", path: "/v1/me", owner: "account-a" })).toEqual({ ok: false, error: "wrong_account" });
+      await idle();
+      expect(sessionEpoch()).not.toBe(before); // the other pages ask who is signed in
+      beforeWrite = () => {};
+      await backAgain();
+    });
+    it("as it's sent, when the session's marker changes with it", async () => {
+      const { sendAndWait } = await import("./send");
+      beforeWrite = () => signInElsewhere("account-b");
+      expect(await sendAndWait({ method: "DELETE", path: "/v1/me", owner: "account-a" })).toEqual({ ok: false, error: "wrong_account" });
+      beforeWrite = () => {};
+      await backAgain();
+    });
+  });
+
+  it("a request to delete an account still goes once there's signal, if nobody else signed in", async () => {
+    const { outbox } = await import("./outbox");
+    const before = session;
+    session = "no signal";
+    await outbox().enqueue({ method: "DELETE", path: "/v1/me", owner: "account-a" });
+    await idle();
+    session = before;
+    await online();
+    expect(sent).toEqual([{ path: "/v1/me", as: "account-a" }]);
   });
 
   describe("deleting the account marks the phone's downloads to be cleared", () => {

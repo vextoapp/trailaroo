@@ -1,14 +1,32 @@
 "use client";
 import { ct } from "@trailaroo/core/community-i18n";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sheet } from "@/components/explore/sheet";
 import type { Key } from "@/lib/mod-text";
+import { cancelledDeletions, forgetCancelledDeletions, outbox } from "@/lib/outbox";
 import { sendAndWait } from "@/lib/send";
 
 /** Confirms deleting the account (docs/mockups/profile.html "Delete your account?"). */
-export default function DeleteAccountSheet({ account, onClose, onDeleted }: { /** The account on the page: someone else may have signed in in another tab since. */ account: string; onClose: () => void; onDeleted: () => void }) {
+export default function DeleteAccountSheet({ account, onClose, onDeleted, onCancelled }: { /** The account on the page: someone else may have signed in in another tab since. */ account: string; onClose: () => void; onDeleted: () => void; /** Closed after another account had signed in: the page is theirs now. */ onCancelled: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Key>();
+
+  const [cancelled, setCancelled] = useState(false);
+  const close = useRef<HTMLButtonElement>(null);
+
+  // Another account signed in, in any tab and however long after asking: the request is over, and can't be made again here.
+  useEffect(() => {
+    const openedAt = Date.now();
+    return outbox().subscribe(() => {
+      outbox().entries().then(
+        (entries) => cancelledDeletions(entries, account).some((e) => e.createdAt >= openedAt) && setCancelled(true),
+        (e) => console.error("cancelled deletion:", e),
+      );
+    });
+  }, [account]);
+  useEffect(() => {
+    if (cancelled) close.current?.focus(); // the button pressed is gone
+  }, [cancelled]);
 
   const remove = async () => {
     // Offline, nothing is queued: deleting an account shouldn't happen later by surprise.
@@ -18,8 +36,20 @@ export default function DeleteAccountSheet({ account, onClose, onDeleted }: { /*
     setBusy(false);
     if (res === "queued") return setError("delete.queued");
     if (res.ok) return onDeleted(); // the outbox has the phone's downloads cleared, however late the answer
-    setError("delete.failed");
+    if (res.error !== "wrong_account") setError("delete.failed"); // that one is told above
   };
+
+  if (cancelled) {
+    const done = () => {
+      void forgetCancelledDeletions(account).catch((e) => console.error("cancelled deletion:", e)); // they've been told
+      onCancelled();
+    };
+    return (
+      <Sheet open onClose={done} title={ct("delete.cancelled.title")} foot={<button ref={close} type="button" className="btn btn-primary" onClick={done}>{ct("delete.cancelled.close")}</button>}>
+        <p role="alert">{ct("delete.cancelled.body")}</p>
+      </Sheet>
+    );
+  }
 
   return (
     <Sheet
