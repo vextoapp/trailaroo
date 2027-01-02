@@ -154,7 +154,7 @@ export function createRecorder({
   let statsAt = Number.NEGATIVE_INFINITY;
   let stopWatch: (() => void) | undefined;
   let signalTimer: ReturnType<typeof setInterval> | undefined;
-  /** When the watch last gave us a kept fix (or when it started or the recording was last un-paused). */
+  /** When the watch last handed over a kept fix (or when it started or the recording was last un-paused). */
   let lastKeptAt = 0;
   /** Set only while this tab holds the lock. Every write checks it (owns()), so a tab that lost the lock can't write. */
   let release: (() => void) | undefined;
@@ -216,7 +216,10 @@ export function createRecorder({
     lastKeptAt = now();
     signalTimer = setInterval(() => void serial(checkSignal), SIGNAL_CHECK_MS);
     stopWatch = source.watch(
-      (f) => void serial(() => onFix(f)).catch((e) => console.error(e)),
+      (f) => {
+        const came = now();
+        void serial(() => onFix(f, came)).catch((e) => console.error(e));
+      },
       // In order with the fixes. The watch carries on; the time without fixes becomes a gap by the usual rules.
       (e) =>
         void serial(async () => {
@@ -279,7 +282,8 @@ export function createRecorder({
     return { next: { ...r, gaps }, opened: true };
   }
 
-  async function onFix(f: Fix) {
+  /** `came`: when it was handed over, which can be well after it was taken (`f.t`). */
+  async function onFix(f: Fix, came: number) {
     const r = rec;
     // A fix queued before GPS stopped (storage full, too many failed writes) is dropped: stopped stays stopped until resume().
     if (!isOpen(r) || !owns() || !stopWatch) return;
@@ -290,8 +294,9 @@ export function createRecorder({
       return;
     }
     const prev = lastFix;
-    lastKeptAt = f.t;
-    if (r.state === "paused") {
+    lastKeptAt = came;
+    // Taken during a pause, though it may come after it.
+    if (r.state === "paused" || f.t < (r.pauses.at(-1)?.to ?? 0)) {
       // Shown, not stored.
       filter = kept.state;
       lastFix = f;

@@ -10,6 +10,13 @@ export async function startGps(context: BrowserContext, page: Page, at: Position
   await context.grantPermissions(["geolocation"]);
   await context.setGeolocation({ longitude: at[0], latitude: at[1], accuracy: 5 });
   await page.clock.install();
+  // The browser says when each position was taken by the real clock, not the page's.
+  await page.addInitScript(() => {
+    const watch = Geolocation.prototype.watchPosition;
+    Geolocation.prototype.watchPosition = function (given, ...rest) {
+      return watch.call(this, (p) => given({ coords: p.coords, timestamp: Date.now(), toJSON: () => p.toJSON() }), ...rest);
+    };
+  });
 }
 
 /**

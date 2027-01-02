@@ -49,11 +49,18 @@ export const browserLocation: LocationSource = {
       onError(new LocationError("unavailable"));
       return () => {};
     }
+    // A busy phone hands fixes over late, in a bunch, so t is when each was taken. Where that can't be right (kept from
+    // before the watch, out of order, ahead of the phone's clock) it's when it came.
+    let last = Date.now();
+    const timeOf = (taken: number) => {
+      const now = Date.now();
+      last = taken > last && taken <= now ? taken : now;
+      return last;
+    };
     const id = navigator.geolocation.watchPosition(
       (p) =>
-        // t is when the browser handed the fix over, not p.timestamp, so a stale cached fix can't be filed in the past.
         onFix({
-          t: Date.now(),
+          t: timeOf(p.timestamp),
           lon: p.coords.longitude,
           lat: p.coords.latitude,
           ele: finiteOrNull(p.coords.altitude),

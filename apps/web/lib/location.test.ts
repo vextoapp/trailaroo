@@ -16,7 +16,10 @@ function stubGeolocation() {
   return { cb, clearWatch, watchPosition };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("browserLocation.watch", () => {
   it("turns NaN speed, heading and altitude into null and passes real numbers through unrounded", () => {
@@ -44,5 +47,33 @@ describe("browserLocation.watch", () => {
     expect(errors.map((e) => e.reason)).toEqual(["denied"]);
     stop();
     expect(clearWatch).toHaveBeenCalledWith(7);
+  });
+
+  describe("when each position was taken", () => {
+    /** The times given to positions that arrive at `now` and say they were taken at `taken`, for a watch begun at 100 s. */
+    function times(arrivals: { now: number; taken: number }[]) {
+      vi.useFakeTimers({ now: 100_000 });
+      const { cb } = stubGeolocation();
+      const got: number[] = [];
+      browserLocation.watch((f) => got.push(f.t), () => {});
+      for (const { now, taken } of arrivals) {
+        vi.setSystemTime(now);
+        cb.ok?.({ timestamp: taken, coords: { longitude: 149.1, latitude: -35.3, accuracy: 5, altitude: null, speed: null, heading: null } });
+      }
+      return got;
+    }
+
+    it("is the phone's own time for it, so ones that come late in a bunch keep the seconds between them", () => {
+      expect(times([{ now: 101_200, taken: 101_000 }, { now: 106_000, taken: 102_000 }, { now: 106_000, taken: 103_000 }, { now: 106_000, taken: 104_000 }]))
+        .toEqual([101_000, 102_000, 103_000, 104_000]);
+    });
+
+    it("is when it came, for one kept from before the watch began", () => {
+      expect(times([{ now: 100_300, taken: 40_000 }, { now: 101_200, taken: 101_000 }])).toEqual([100_300, 101_000]);
+    });
+
+    it("is when it came, if the phone's time for it is ahead, out of order or missing", () => {
+      expect(times([{ now: 101_000, taken: 105_000 }, { now: 102_000, taken: 100_500 }, { now: 103_000, taken: Number.NaN }])).toEqual([101_000, 102_000, 103_000]);
+    });
   });
 });

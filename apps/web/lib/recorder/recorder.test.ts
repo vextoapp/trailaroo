@@ -279,6 +279,52 @@ describe("recorder", () => {
     }
   });
 
+  it("doesn't say GPS is lost just because positions come late", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { clock, gps, r, last } = setup();
+      const rec = await r.start(START);
+      clock.now = 40_000;
+      gps.emit(fix(5000)); // taken 35 s ago, here now
+      vi.advanceTimersByTime(5000);
+      await r.points(rec.id);
+      expect(last().gpsError).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps positions taken while the page was hidden that come once it's back, and the gap ends at the first", async () => {
+    const { clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    clock.now = 1000;
+    gps.emit(fix(1000));
+    clock.now = 2000;
+    r.pageHidden();
+    clock.now = 90_000;
+    r.pageVisible();
+    for (const t of [70_000, 71_000, 72_000, 90_000]) gps.emit(fix(t));
+    expect((await r.points(rec.id)).map((p) => p.t)).toEqual([1000, 70_000, 71_000, 72_000, 90_000]);
+    expect(last().recording?.gaps).toMatchObject([{ from: 1000, to: 70_000 }]);
+  });
+
+  it("doesn't store a position taken during a pause that comes after it", async () => {
+    const { clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    clock.now = 1000;
+    gps.emit(fix(1000));
+    clock.now = 2000;
+    await r.pause();
+    clock.now = 10_000;
+    await r.unpause();
+    gps.emit(fix(9000));
+    expect(await r.points(rec.id)).toHaveLength(1);
+    expect(last().lastFix?.t).toBe(9000); // shown, as while paused
+    clock.now = 11_000;
+    gps.emit(fix(11_000));
+    expect((await r.points(rec.id)).map((p) => p.t)).toEqual([1000, 11_000]);
+  });
+
   it("says when a point can't be saved, and doesn't show a fix it couldn't keep", async () => {
     const { db, clock, gps, r, last } = setup();
     const rec = await r.start(START);

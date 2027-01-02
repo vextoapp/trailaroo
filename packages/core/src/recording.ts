@@ -27,7 +27,7 @@ const PRESETS: Record<Activity, Preset> = {
 /** The recording preset (auto-pause, glitch speed, sampling, off-route default, main stat) for an activity's family. */
 export const presetFor = (activity: Activity): Preset => PRESETS[activity];
 
-/** A raw GPS fix. `t` is epoch ms when the browser handed it over. */
+/** A raw GPS fix. `t` is epoch ms when it was taken, as far as the phone can say. */
 export type Fix = { t: number; lon: number; lat: number; ele: number | null; accuracy: number; speed: number | null; heading: number | null };
 /** A stored track point. `seq` is the phone's own sequence number. */
 export type Point = { seq: number; t: number; lon: number; lat: number; ele: number | null; accuracy: number; speed: number | null };

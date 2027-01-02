@@ -167,6 +167,28 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
   expect(walked).toBeLessThan(315);
 });
 
+test("keeps every position when the phone is busy and they come late, in a bunch", async ({ page, context }) => {
+  await startGps(context, page, [149.1, -35.3]);
+  // 20 positions a second apart, 3 m each, all handed over at once at the end.
+  await page.addInitScript(() => {
+    Geolocation.prototype.watchPosition = (given) => {
+      const began = Date.now();
+      setTimeout(() => {
+        for (let i = 1; i <= 20; i++) {
+          const coords = { longitude: 149.1, latitude: -35.3 + (i * 3) / 111_195, accuracy: 5, altitude: null, altitudeAccuracy: null, heading: null, speed: null };
+          given({ coords: { ...coords, toJSON: () => coords }, timestamp: began + i * 1000, toJSON: () => coords });
+        }
+      }, 20_500);
+      return 1;
+    };
+  });
+  await page.goto("/record");
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await expect(distanceStat(page)).toHaveText("0 m");
+  await page.clock.runFor(27_000);
+  await expect.poll(async () => (await phoneDb(page)).points.length).toBe(20);
+});
+
 test("a new fix redraws only what moved on the map, and only for a frame or two", async ({ page, context }) => {
   const path = stretch(await trailLine(page), 0, 20);
   // MapLibre hands each changed map source to its worker as an "LD" message, and then draws every tile in view again.
