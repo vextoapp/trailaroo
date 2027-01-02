@@ -51,13 +51,13 @@ const fixDistanceM = (a: { lon: number; lat: number }, b: { lon: number; lat: nu
 /**
  * Decide whether to keep a fix. The first fix waits for accuracy within 30 m or 20 s; after that, fixes not newer
  * than the last one and jumps faster than the glitch speed are dropped, and thinning keeps one in 5 where the
- * family (or battery saver) asks for it.
+ * family (or battery saver) asks for it. `came`: when it was handed over, which the 20 s go by.
  */
-export function filterFix(state: FilterState, fix: Fix, preset: Preset, batterySaver: boolean): { state: FilterState; keep: boolean } {
+export function filterFix(state: FilterState, fix: Fix, preset: Preset, batterySaver: boolean, came = fix.t): { state: FilterState; keep: boolean } {
   const every = batterySaver ? BATTERY_SAVER_EVERY : preset.keepEvery;
   if (!state.started) {
-    const firstSeenAt = state.firstSeenAt ?? fix.t;
-    if (fix.accuracy > FIRST_FIX_ACCURACY_M && fix.t - firstSeenAt < FIRST_FIX_WAIT_MS) return { state: { ...state, firstSeenAt }, keep: false };
+    const firstSeenAt = state.firstSeenAt ?? came;
+    if (fix.accuracy > FIRST_FIX_ACCURACY_M && came - firstSeenAt < FIRST_FIX_WAIT_MS) return { state: { ...state, firstSeenAt }, keep: false };
     return { state: { firstSeenAt, last: fix, started: true, sinceKept: every > 1 ? 1 : 0 }, keep: true };
   }
   const last = state.last;

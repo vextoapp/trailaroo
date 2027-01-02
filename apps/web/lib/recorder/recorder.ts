@@ -288,15 +288,16 @@ export function createRecorder({
     // A fix queued before GPS stopped (storage full, too many failed writes) is dropped: stopped stays stopped until resume().
     if (!isOpen(r) || !owns() || !stopWatch) return;
     const preset = presetFor(r.activity);
-    const kept = filterFix(filter, f, preset, r.batterySaver);
+    const kept = filterFix(filter, f, preset, r.batterySaver, came);
     if (!kept.keep) {
       filter = kept.state;
       return;
     }
     const prev = lastFix;
     lastKeptAt = came;
-    // Taken during a pause, though it may come after it.
-    if (r.state === "paused" || f.t < (r.pauses.at(-1)?.to ?? 0)) {
+    // Or taken before the last pause ended and only here now. (Here before it ended: the phone's clock was put back.)
+    const resumedAt = r.pauses.at(-1)?.to ?? 0;
+    if (r.state === "paused" || (f.t < resumedAt && came >= resumedAt)) {
       // Shown, not stored.
       filter = kept.state;
       lastFix = f;

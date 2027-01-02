@@ -169,15 +169,17 @@ test("records a walk, keeps every point after leaving the page, and shows the ga
 
 test("keeps every position when the phone is busy and they come late, in a bunch", async ({ page, context }) => {
   await startGps(context, page, [149.1, -35.3]);
-  // 20 positions a second apart, 3 m each, all handed over at once at the end.
+  // One on time, then 20 more a second apart, 3 m each, all handed over at once at the end.
   await page.addInitScript(() => {
     Geolocation.prototype.watchPosition = (given) => {
       const began = Date.now();
+      const give = (i: number) => {
+        const coords = { longitude: 149.1, latitude: -35.3 + (i * 3) / 111_195, accuracy: 5, altitude: null, altitudeAccuracy: null, heading: null, speed: null };
+        given({ coords: { ...coords, toJSON: () => coords }, timestamp: began + i * 1000, toJSON: () => coords });
+      };
+      setTimeout(() => give(0), 100);
       setTimeout(() => {
-        for (let i = 1; i <= 20; i++) {
-          const coords = { longitude: 149.1, latitude: -35.3 + (i * 3) / 111_195, accuracy: 5, altitude: null, altitudeAccuracy: null, heading: null, speed: null };
-          given({ coords: { ...coords, toJSON: () => coords }, timestamp: began + i * 1000, toJSON: () => coords });
-        }
+        for (let i = 1; i <= 20; i++) give(i);
       }, 20_500);
       return 1;
     };
@@ -186,7 +188,11 @@ test("keeps every position when the phone is busy and they come late, in a bunch
   await page.getByRole("button", { name: "Start recording" }).click();
   await expect(distanceStat(page)).toHaveText("0 m");
   await page.clock.runFor(27_000);
-  await expect.poll(async () => (await phoneDb(page)).points.length).toBe(20);
+  await expect.poll(async () => (await phoneDb(page)).points.length).toBe(21);
+  expect((await phoneDb(page)).recordings[0]?.gaps).toEqual([]);
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Finish" }).click();
+  await expect(page.locator(".big-stats .stat", { hasText: "Distance" }).locator(".value")).toHaveText(/^60\b/);
 });
 
 test("a new fix redraws only what moved on the map, and only for a frame or two", async ({ page, context }) => {

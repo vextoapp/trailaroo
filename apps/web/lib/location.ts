@@ -34,6 +34,9 @@ function reasonOf(e: GeolocationPositionError): LocationError["reason"] {
   return "unavailable";
 }
 
+const HANDOVERS = 10;
+const SAME_HANDOVER_MS = 500;
+
 export const browserLocation: LocationSource = {
   current: () =>
     new Promise((resolve, reject) => {
@@ -49,12 +52,22 @@ export const browserLocation: LocationSource = {
       onError(new LocationError("unavailable"));
       return () => {};
     }
-    // A busy phone hands fixes over late, in a bunch, so t is when each was taken. Where that can't be right (kept from
-    // before the watch, out of order, ahead of the phone's clock) it's when it came.
-    let last = Date.now();
+    // A busy phone hands fixes over late, in a bunch, so t is when each was taken, moved onto the phone's clock (pauses and
+    // Finish go by that, and it can be minutes off GPS time): `behind` is the least any fix came after its own time, the
+    // last few times some came. Not ever, as the clock can be put right during a hike; a bunch is one time.
+    // Where that can't be right (kept from before, out of order) t is when it came.
+    let last = 0;
+    const handovers: { at: number; behind: number }[] = [];
     const timeOf = (taken: number) => {
       const now = Date.now();
-      last = taken > last && taken <= now ? taken : now;
+      if (Number.isFinite(taken)) {
+        const h = handovers.at(-1);
+        if (h && Math.abs(now - h.at) < SAME_HANDOVER_MS) h.behind = Math.min(h.behind, now - taken);
+        else handovers.push({ at: now, behind: now - taken });
+        if (handovers.length > HANDOVERS) handovers.shift();
+      }
+      const t = taken + Math.min(...handovers.map((h) => h.behind));
+      last = t > last ? t : now;
       return last;
     };
     const id = navigator.geolocation.watchPosition(

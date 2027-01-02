@@ -63,17 +63,28 @@ describe("browserLocation.watch", () => {
       return got;
     }
 
-    it("is the phone's own time for it, so ones that come late in a bunch keep the seconds between them", () => {
-      expect(times([{ now: 101_200, taken: 101_000 }, { now: 106_000, taken: 102_000 }, { now: 106_000, taken: 103_000 }, { now: 106_000, taken: 104_000 }]))
-        .toEqual([101_000, 102_000, 103_000, 104_000]);
+    /** One on time, then a second apart but handed over together 10 s later. `ahead`: how far the phone's clock is ahead of GPS. */
+    const bunch = (ahead: number, delay = 200) => [
+      { now: 101_000 + delay, taken: 101_000 - ahead },
+      ...[102_000, 103_000, 104_000].map((t) => ({ now: 111_000 + delay, taken: t - ahead })),
+    ];
+
+    it.each([
+      ["the phone's clock is right", 0, 200],
+      ["its clock is 10 minutes fast", 600_000, 200],
+      ["its clock is 1.5 s fast", 1500, 200],
+      ["its clock is 3 s slow", -3000, 200],
+      ["positions always take 1.2 s to come", 0, 1200],
+    ])("keeps the seconds between ones that come late in a bunch, when %s", (_when, ahead, delay) => {
+      expect(times(bunch(ahead, delay))).toEqual([101_000, 102_000, 103_000, 104_000].map((t) => t + delay));
     });
 
-    it("is when it came, for one kept from before the watch began", () => {
-      expect(times([{ now: 100_300, taken: 40_000 }, { now: 101_200, taken: 101_000 }])).toEqual([100_300, 101_000]);
+    it("is when it came, for one kept from before the watch began, and the next ones aren't held back by it", () => {
+      expect(times([{ now: 100_300, taken: 40_000 }, { now: 101_200, taken: 101_000 }, { now: 102_200, taken: 102_000 }])).toEqual([100_300, 101_200, 102_200]);
     });
 
-    it("is when it came, if the phone's time for it is ahead, out of order or missing", () => {
-      expect(times([{ now: 101_000, taken: 105_000 }, { now: 102_000, taken: 100_500 }, { now: 103_000, taken: Number.NaN }])).toEqual([101_000, 102_000, 103_000]);
+    it("is when it came, if the phone's time for it is out of order or missing", () => {
+      expect(times([{ now: 101_000, taken: 100_900 }, { now: 102_000, taken: 100_500 }, { now: 103_000, taken: Number.NaN }])).toEqual([101_000, 102_000, 103_000]);
     });
   });
 });
