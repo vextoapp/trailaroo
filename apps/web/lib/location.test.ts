@@ -83,8 +83,21 @@ describe("browserLocation.watch", () => {
       expect(times([{ now: 100_300, taken: 40_000 }, { now: 101_200, taken: 101_000 }, { now: 102_200, taken: 102_000 }])).toEqual([100_300, 101_200, 102_200]);
     });
 
-    it("is when it came, if the phone's time for it is out of order or missing", () => {
-      expect(times([{ now: 101_000, taken: 100_900 }, { now: 102_000, taken: 100_500 }, { now: 103_000, taken: Number.NaN }])).toEqual([101_000, 102_000, 103_000]);
+    it("is when it came, if the phone's time for it is missing", () => {
+      expect(times([{ now: 101_000, taken: 100_900 }, { now: 102_000, taken: Number.NaN }])).toEqual([101_000, 102_000]);
+    });
+
+    // A time that isn't later than the last one's is how the recorder knows to drop a position.
+    it.each([
+      ["repeated", [101_000, 102_000, 102_000, 103_000, 104_000], [101_000, 102_000, 102_000, 103_000, 104_000]],
+      ["repeated from before the bunch", [101_000, 101_000, 102_000, 103_000], [101_000, 101_000, 102_000, 103_000]],
+      ["out of order", [101_000, 102_000, 103_000, 102_500, 104_000], [101_000, 102_000, 103_000, 103_000, 104_000]],
+    ])("costs only that position when one in a late bunch is %s", (_what, taken, expected) => {
+      expect(times(taken.map((t, i) => ({ now: i ? 130_000 : 101_000, taken: t })))).toEqual(expected);
+    });
+
+    it("is when it came, on a phone that keeps giving the same time", () => {
+      expect(times([1, 2, 3, 4, 5].map((i) => ({ now: 100_000 + i * 1000, taken: 50_000 })))).toEqual([101_000, 101_000, 103_000, 104_000, 105_000]);
     });
   });
 });

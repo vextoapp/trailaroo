@@ -55,19 +55,30 @@ export const browserLocation: LocationSource = {
     // A busy phone hands fixes over late, in a bunch, so t is when each was taken, moved onto the phone's clock (pauses and
     // Finish go by that, and it can be minutes off GPS time): `behind` is the least any fix came after its own time, the
     // last few times some came. Not ever, as the clock can be put right during a hike; a bunch is one time.
-    // Where that can't be right (kept from before, out of order) t is when it came.
+    // A repeated or older one gets the last t again, so the recorder drops it and not those after it in the bunch. If it
+    // goes on, the phone's times are no use, and t is when it came.
     let last = 0;
+    let stuck = false;
     const handovers: { at: number; behind: number }[] = [];
     const timeOf = (taken: number) => {
       const now = Date.now();
-      if (Number.isFinite(taken)) {
-        const h = handovers.at(-1);
-        if (h && Math.abs(now - h.at) < SAME_HANDOVER_MS) h.behind = Math.min(h.behind, now - taken);
-        else handovers.push({ at: now, behind: now - taken });
-        if (handovers.length > HANDOVERS) handovers.shift();
+      if (!Number.isFinite(taken)) {
+        last = now;
+        return last;
       }
-      const t = taken + Math.min(...handovers.map((h) => h.behind));
-      last = t > last ? t : now;
+      const h = handovers.at(-1);
+      const inBunch = h !== undefined && Math.abs(now - h.at) < SAME_HANDOVER_MS;
+      if (inBunch) h.behind = Math.min(h.behind, now - taken);
+      else handovers.push({ at: now, behind: now - taken });
+      if (handovers.length > HANDOVERS) handovers.shift();
+      const t = taken + Math.min(...handovers.map((x) => x.behind));
+      if (t > last) {
+        stuck = false;
+        last = t;
+      } else if (!inBunch) {
+        if (stuck) last = now;
+        stuck = true;
+      }
       return last;
     };
     const id = navigator.geolocation.watchPosition(

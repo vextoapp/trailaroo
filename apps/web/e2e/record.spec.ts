@@ -171,7 +171,8 @@ test("keeps every position when the phone is busy and they come late, in a bunch
   await startGps(context, page, [149.1, -35.3]);
   // One on time, then 20 more a second apart, 3 m each, all handed over at once at the end.
   await page.addInitScript(() => {
-    Geolocation.prototype.watchPosition = (given) => {
+    // On the object itself, so it wins over startGps whichever runs first.
+    navigator.geolocation.watchPosition = (given) => {
       const began = Date.now();
       const give = (i: number) => {
         const coords = { longitude: 149.1, latitude: -35.3 + (i * 3) / 111_195, accuracy: 5, altitude: null, altitudeAccuracy: null, heading: null, speed: null };
