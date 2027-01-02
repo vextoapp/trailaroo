@@ -5,7 +5,7 @@ import { type Fix, trackStats } from "@trailaroo/core/recording";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import trailFile from "../../../../packages/core/data/trails.json";
-import { LocationError, type LocationSource } from "../location";
+import { browserLocation, LocationError, type LocationSource } from "../location";
 import { openRecorderDb, type RecorderDb } from "./db";
 import { createRecorder, type LiveSnapshot, onTrail, type RecorderEvent } from "./recorder";
 
@@ -277,6 +277,114 @@ describe("recorder", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("doesn't say GPS is lost just because positions come late", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const { clock, gps, r, last } = setup();
+      const rec = await r.start(START);
+      clock.now = 40_000;
+      gps.emit(fix(5000)); // taken 35 s ago, here now
+      vi.advanceTimersByTime(5000);
+      await r.points(rec.id);
+      expect(last().gpsError).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps positions taken while the page was hidden that come once it's back, and the gap ends at the first", async () => {
+    const { clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    clock.now = 1000;
+    gps.emit(fix(1000));
+    clock.now = 2000;
+    r.pageHidden();
+    clock.now = 90_000;
+    r.pageVisible();
+    for (const t of [70_000, 71_000, 72_000, 90_000]) gps.emit(fix(t));
+    expect((await r.points(rec.id)).map((p) => p.t)).toEqual([1000, 70_000, 71_000, 72_000, 90_000]);
+    expect(last().recording?.gaps).toMatchObject([{ from: 1000, to: 70_000 }]);
+  });
+
+  it.each([["right", 0, 0], ["30 s fast", 30_000, 0], ["10 minutes fast", 600_000, 0], ["10 minutes slow", -600_000, 0], ["put forward 5 minutes on the way", 0, 300_000]])("keeps the whole walk after a long silence and a pause, and the gap's length, when the phone's clock is %s", async (_clock, aheadAtStart, putForward) => {
+    let ahead = aheadAtStart;
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000_000 });
+    let give: (p: unknown) => void = () => {};
+    vi.stubGlobal("navigator", { geolocation: { watchPosition: (ok: typeof give) => { give = ok; return 1; }, clearWatch: () => {} } });
+    try {
+      const db = openRecorderDb({ dexie: { indexedDB: new IDBFactory(), IDBKeyRange }, name: `rec${n++}` });
+      const r = createRecorder({ db, source: browserLocation, lock: granted, flag: () => true });
+      const rec = await r.start(START);
+      let i = 0;
+      const walk = (seconds: number) => {
+        for (let k = 0; k < seconds; k++) {
+          vi.setSystemTime(Date.now() + 1000);
+          give({ timestamp: Date.now() - 200 - ahead, coords: { longitude: 149.1 + i++ * 1e-5, latitude: -35.3, accuracy: 5, altitude: null, speed: null, heading: null } });
+        }
+      };
+      walk(10);
+      vi.setSystemTime(Date.now() + 660_000 + putForward);
+      ahead += putForward;
+      walk(10);
+      await r.pause();
+      vi.setSystemTime(Date.now() + 5000);
+      await r.unpause();
+      walk(20);
+      expect(await r.points(rec.id)).toHaveLength(40);
+      const done = await r.finish();
+      expect(done.gaps.map((g) => g.to - g.from)).toEqual(putForward ? [661_000, putForward + 1000] : [661_000]); // the clock's own jump looks like one
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for a good position after the page was hidden, however long ago a rough one was taken", async () => {
+    const { clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    clock.now = 1000;
+    gps.emit(fix(1000));
+    r.pageHidden();
+    clock.now = 900_000;
+    r.pageVisible();
+    gps.emit(fix(300_000, 2, { accuracy: 200 }));
+    clock.now = 901_000;
+    gps.emit(fix(901_000, 500, { accuracy: 500 })); // 450 m off
+    clock.now = 902_000;
+    gps.emit(fix(902_000, 3));
+    expect((await r.points(rec.id)).map((p) => p.t)).toEqual([1000, 902_000]);
+    expect(last().recording?.gaps).toMatchObject([{ from: 1000, to: 902_000 }]);
+  });
+
+  it("keeps positions after a pause when the phone's clock is then put back", async () => {
+    const { clock, gps, r } = setup();
+    const rec = await r.start(START);
+    clock.now = 600_000;
+    await r.pause();
+    clock.now = 605_000;
+    await r.unpause();
+    clock.now = 10_000;
+    gps.emit(fix(10_000));
+    expect(await r.points(rec.id)).toHaveLength(1);
+  });
+
+  it("doesn't store a position taken during a pause that comes after it", async () => {
+    const { clock, gps, r, last } = setup();
+    const rec = await r.start(START);
+    clock.now = 1000;
+    gps.emit(fix(1000));
+    clock.now = 2000;
+    await r.pause();
+    clock.now = 10_000;
+    await r.unpause();
+    gps.emit(fix(9000));
+    expect(await r.points(rec.id)).toHaveLength(1);
+    expect(last().lastFix?.t).toBe(9000); // shown, as while paused
+    clock.now = 11_000;
+    gps.emit(fix(11_000));
+    expect((await r.points(rec.id)).map((p) => p.t)).toEqual([1000, 11_000]);
   });
 
   it("says when a point can't be saved, and doesn't show a fix it couldn't keep", async () => {
